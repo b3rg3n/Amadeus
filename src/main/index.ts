@@ -1,14 +1,18 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, nativeTheme, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
+  LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
+  REMOVE_PLUSVIBE_KEY_CHANNEL,
+  SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { SettingsStore } from './settings-store';
+import { PlusVibeKeyStore } from './plusvibe-key-store';
 import { supportsSystemBackground } from './window-background';
 
 const SOLID_BACKGROUND = '#101114';
@@ -19,6 +23,12 @@ app.whenReady().then(async () => {
     devServerUrl || pathToFileURL(join(__dirname, '../renderer/index.html')),
   ).href;
   const settings = new SettingsStore(app.getPath('userData'));
+  const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), {
+    // Persistent storage is supported on the app's target platform (Windows).
+    isAsyncEncryptionAvailable: async () => process.platform === 'win32' && safeStorage.isAsyncEncryptionAvailable(),
+    encryptStringAsync: (value) => safeStorage.encryptStringAsync(value),
+    decryptStringAsync: (value) => safeStorage.decryptStringAsync(value),
+  });
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
@@ -81,6 +91,18 @@ app.whenReady().then(async () => {
       activeBackground = saved.windowBackground;
     }
     return saved;
+  });
+  ipcMain.handle(LOAD_PLUSVIBE_CONNECTION_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return plusVibe.loadConnection();
+  });
+  ipcMain.handle(SAVE_PLUSVIBE_KEY_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return plusVibe.saveKey(input);
+  });
+  ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return plusVibe.removeKey();
   });
 
   await window.loadURL(rendererUrl);

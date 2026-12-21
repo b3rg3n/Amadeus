@@ -474,16 +474,16 @@ code {
   }
 }
 
-.appearance-settings h2 {
+.appearance-settings h2, .plusvibe-settings h2 {
   font-size: 16px;
 }
 
-.appearance-settings p {
+.appearance-settings p, .plusvibe-settings p {
   margin-top: 4px;
   color: var(--muted);
 }
 
-.appearance-settings fieldset {
+.appearance-settings fieldset, .plusvibe-settings fieldset {
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -492,13 +492,24 @@ code {
   border: 0;
 }
 
-.appearance-settings input[type='text'] {
-  width: 120px;
+.appearance-settings input[type='text'], .plusvibe-settings input[type='password'] {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--background-fill);
   font-family: Consolas, monospace;
+}
+
+.appearance-settings input[type='text'] {
+  width: 120px;
+}
+
+.plusvibe-settings input[type='password'] {
+  width: 100%;
+}
+
+.connection-close {
+  margin-top: 12px;
 }
 
 .appearance-settings [aria-invalid='true'] {

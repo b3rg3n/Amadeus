@@ -5,6 +5,7 @@ import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { demoCode } from './demo-session';
 import { Dialog } from './dialog';
+import { PlusVibeSettings } from './plusvibe-settings';
 import './styles.css';
 
 function App() {
@@ -17,6 +18,8 @@ function App() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [systemBackgroundAvailable, setSystemBackgroundAvailable] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [connectionOpen, setConnectionOpen] = useState(false);
+  const [connectionBusy, setConnectionBusy] = useState(false);
 
   useEffect(() => {
     void window.amadeus.getVersion().then(
@@ -84,6 +87,9 @@ function App() {
           <div className="session-other">Обзор проекта</div>
         </div>
         <footer className="sidebar-footer">
+          <button type="button" aria-haspopup="dialog" aria-controls="plusvibe-dialog" onClick={() => setConnectionOpen(true)}>
+            Подключение PlusVibeAPI
+          </button>
           <button
             type="button"
             disabled={!settings}
@@ -192,6 +198,17 @@ function App() {
           onSave={saveSettings}
           onClose={cancelSettings}
         />
+      </Dialog>
+      <Dialog
+        id="plusvibe-dialog"
+        labelledBy="plusvibe-title"
+        open={connectionOpen}
+        onCancel={() => { if (!connectionBusy) setConnectionOpen(false); }}
+      >
+        {connectionOpen && <PlusVibeSettings onBusyChange={setConnectionBusy} />}
+        <button type="button" className="connection-close" disabled={connectionBusy} onClick={() => setConnectionOpen(false)}>
+          Закрыть
+        </button>
       </Dialog>
     </div>
   );

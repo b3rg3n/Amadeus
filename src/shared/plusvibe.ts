@@ -1,0 +1,16 @@
+import { z } from 'zod';
+
+export const PLUSVIBE_PROFILE = {
+  id: 'plusvibe',
+  name: 'PlusVibeAPI',
+  kind: 'plusvibe',
+  baseURL: 'https://plusvibeapi.ru/v1',
+} as const;
+
+export const MAX_API_KEY_LENGTH = 4096;
+export const apiKeySchema = z.string().trim().min(1).max(MAX_API_KEY_LENGTH).regex(/^[!-~]+$/);
+
+export interface PlusVibeConnection {
+  profile: typeof PLUSVIBE_PROFILE & { hasKey: boolean };
+  keyStorage: 'none' | 'encrypted' | 'memory' | 'unavailable';
+}
