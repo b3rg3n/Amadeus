@@ -12,6 +12,7 @@ function App() {
   const [settings, setSettings] = useState<Settings>();
   const [preview, setPreview] = useState<Settings>();
   const [loadFailed, setLoadFailed] = useState(false);
+  const [systemBackgroundAvailable, setSystemBackgroundAvailable] = useState(false);
   const [saving, setSaving] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
@@ -25,6 +26,7 @@ function App() {
 
   useEffect(() => {
     void window.amadeus.loadSettings().then(setSettings, () => setLoadFailed(true));
+    void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
   }, []);
 
   function closeSettings() {
@@ -50,7 +52,12 @@ function App() {
   } as CSSProperties;
 
   return (
-    <div className="app-shell" style={appearanceStyle}>
+    <div
+      className={systemBackgroundAvailable ? 'app-shell app-shell-with-titlebar' : 'app-shell'}
+      data-window-background={systemBackgroundAvailable && settings?.windowBackground === 'system' ? 'system' : 'solid'}
+      style={appearanceStyle}
+    >
+      {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
       <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" hidden={!sidebarOpen}>
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">A</span>
@@ -119,6 +126,7 @@ function App() {
               <AppearanceSettings
                 preview={preview}
                 saving={saving}
+                systemBackgroundAvailable={systemBackgroundAvailable}
                 onPreview={setPreview}
                 onSave={saveSettings}
                 onClose={closeSettings}

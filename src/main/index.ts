@@ -1,18 +1,43 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
-import { GET_VERSION_CHANNEL, LOAD_SETTINGS_CHANNEL, SAVE_SETTINGS_CHANNEL } from '../shared/amadeus';
+import { app, BrowserWindow, ipcMain, nativeTheme, type IpcMainInvokeEvent } from 'electron';
+import {
+  GET_VERSION_CHANNEL,
+  LOAD_SETTINGS_CHANNEL,
+  SAVE_SETTINGS_CHANNEL,
+  SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
+} from '../shared/amadeus';
+import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { SettingsStore } from './settings-store';
+import { supportsSystemBackground } from './window-background';
+
+const SOLID_BACKGROUND = '#101114';
 
 app.whenReady().then(async () => {
   const devServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
   const rendererUrl = new URL(
     devServerUrl || pathToFileURL(join(__dirname, '../renderer/index.html')),
   ).href;
+  const settings = new SettingsStore(app.getPath('userData'));
+  const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
+  const initialSettings = await settings.load().catch((error: unknown) => {
+    console.error('Не удалось прочитать настройки окна:', error);
+    return DEFAULT_SETTINGS;
+  });
+  const startsWithSystemBackground = systemBackgroundAvailable && initialSettings.windowBackground === 'system';
+
+  nativeTheme.themeSource = 'dark';
   const window = new BrowserWindow({
     title: 'Amadeus',
     width: 1024,
     height: 700,
+    backgroundColor: startsWithSystemBackground ? '#00000000' : SOLID_BACKGROUND,
+    // Electron extends the system material into the client area of a window without a standard title bar.
+    ...(systemBackgroundAvailable && {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#00000000', symbolColor: '#F3F4F6', height: 36 },
+      backgroundMaterial: startsWithSystemBackground ? 'mica' : 'none',
+    }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -33,7 +58,7 @@ app.whenReady().then(async () => {
     }
   }
 
-  const settings = new SettingsStore(app.getPath('userData'));
+  let activeBackground: Settings['windowBackground'] = startsWithSystemBackground ? 'system' : 'solid';
   ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
     assertTrustedSender(event);
     return app.getVersion();
@@ -42,9 +67,20 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     return settings.load();
   });
-  ipcMain.handle(SAVE_SETTINGS_CHANNEL, (event, input: unknown) => {
+  ipcMain.handle(SUPPORTS_SYSTEM_BACKGROUND_CHANNEL, (event) => {
     assertTrustedSender(event);
-    return settings.save(input);
+    return systemBackgroundAvailable;
+  });
+  ipcMain.handle(SAVE_SETTINGS_CHANNEL, async (event, input: unknown) => {
+    assertTrustedSender(event);
+    const saved = await settings.save(input);
+    if (systemBackgroundAvailable && saved.windowBackground !== activeBackground && !window.isDestroyed()) {
+      const useSystemBackground = saved.windowBackground === 'system';
+      window.setBackgroundMaterial(useSystemBackground ? 'mica' : 'none');
+      window.setBackgroundColor(useSystemBackground ? '#00000000' : SOLID_BACKGROUND);
+      activeBackground = saved.windowBackground;
+    }
+    return saved;
   });
 
   await window.loadURL(rendererUrl);

@@ -3,11 +3,11 @@ import { settingsSchema } from './settings';
 
 describe('Схема настроек', () => {
   it('использует #E4002B и 100% по умолчанию', () => {
-    expect(settingsSchema.parse({})).toEqual({ accent: '#E4002B', surfaceOpacity: 100 });
+    expect(settingsSchema.parse({})).toEqual({ accent: '#E4002B', surfaceOpacity: 100, windowBackground: 'solid' });
   });
 
   it('принимает шестизначный HEX-цвет', () => {
-    expect(settingsSchema.parse({ accent: '#12ab34' })).toEqual({ accent: '#12ab34', surfaceOpacity: 100 });
+    expect(settingsSchema.parse({ accent: '#12ab34' }).accent).toBe('#12ab34');
   });
 
   it('отклоняет некорректный акцент', () => {
@@ -20,5 +20,9 @@ describe('Схема настроек', () => {
 
   it.each([64, 101, 65.5, '80'])('отклоняет некорректную непрозрачность %s', (surfaceOpacity) => {
     expect(settingsSchema.safeParse({ surfaceOpacity }).success).toBe(false);
+  });
+
+  it('отклоняет неизвестный режим фона окна', () => {
+    expect(settingsSchema.safeParse({ windowBackground: 'acrylic' }).success).toBe(false);
   });
 });

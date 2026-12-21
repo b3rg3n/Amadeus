@@ -2,6 +2,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../shared/settings';
 import { SettingsStore } from './settings-store';
 
 describe('Хранилище настроек', () => {
@@ -20,20 +21,20 @@ describe('Хранилище настроек', () => {
   });
 
   it('возвращает настройки по умолчанию при первом запуске', async () => {
-    await expect(store.load()).resolves.toEqual({ accent: '#E4002B', surfaceOpacity: 100 });
+    await expect(store.load()).resolves.toEqual(DEFAULT_SETTINGS);
     expect(await readdir(directory)).toEqual([]);
   });
 
   it('загружает сохранённые настройки после перезапуска', async () => {
-    const settings = { accent: '#12AB34', surfaceOpacity: 72 };
+    const settings = { accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system' };
     await expect(store.save(settings)).resolves.toEqual(settings);
     await expect(new SettingsStore(directory).load()).resolves.toEqual(settings);
     expect(await readdir(directory)).toEqual(['settings.json']);
   });
 
-  it('загружает файл предыдущей версии без непрозрачности', async () => {
-    await writeFile(filePath, '{"accent":"#123456"}', 'utf8');
-    await expect(store.load()).resolves.toEqual({ accent: '#123456', surfaceOpacity: 100 });
+  it('загружает файл предыдущей версии без режима фона окна', async () => {
+    await writeFile(filePath, '{"accent":"#123456","surfaceOpacity":80}', 'utf8');
+    await expect(store.load()).resolves.toEqual({ accent: '#123456', surfaceOpacity: 80, windowBackground: 'solid' });
     expect(await readdir(directory)).toEqual(['settings.json']);
   });
 
@@ -41,14 +42,14 @@ describe('Хранилище настроек', () => {
     'создаёт резервную копию повреждённого файла: %s',
     async (content) => {
       await writeFile(filePath, content, 'utf8');
-      await expect(store.load()).resolves.toEqual({ accent: '#E4002B', surfaceOpacity: 100 });
+      await expect(store.load()).resolves.toEqual(DEFAULT_SETTINGS);
 
       const files = await readdir(directory);
       expect(files).toEqual([expect.stringMatching(/^settings\.json\.corrupt-.*\.bak$/)]);
       const backup = join(directory, files[0]);
       expect(await readFile(backup, 'utf8')).toBe(content);
 
-      const settings = { accent: '#12AB34', surfaceOpacity: 65 };
+      const settings = { ...DEFAULT_SETTINGS, accent: '#12AB34', surfaceOpacity: 65 };
       await store.save(settings);
       await expect(new SettingsStore(directory).load()).resolves.toEqual(settings);
       expect(await readFile(backup, 'utf8')).toBe(content);
@@ -62,12 +63,12 @@ describe('Хранилище настроек', () => {
     const files = (await readdir(directory)).filter((name) => name.endsWith('.bak'));
     expect(files).toHaveLength(1);
     expect(await readFile(join(directory, files[0]), 'utf8')).toBe('{');
-    await expect(store.load()).resolves.toEqual({ accent: '#123456', surfaceOpacity: 100 });
+    await expect(store.load()).resolves.toEqual({ ...DEFAULT_SETTINGS, accent: '#123456' });
   });
 
   it('отклоняет неверные данные и сохраняет порядок параллельных операций', async () => {
-    const firstSettings = { accent: '#123456', surfaceOpacity: 85 };
-    const lastSettings = { accent: '#ABCDEF', surfaceOpacity: 95 };
+    const firstSettings = { ...DEFAULT_SETTINGS, accent: '#123456', surfaceOpacity: 85 };
+    const lastSettings = { ...DEFAULT_SETTINGS, accent: '#ABCDEF', surfaceOpacity: 95 };
     const firstSave = store.save(firstSettings);
     const invalidSave = store.save({ accent: 'red' });
     const intermediateLoad = store.load();

@@ -7,12 +7,14 @@ export const MAX_SURFACE_OPACITY = 100;
 export const DEFAULT_SETTINGS = {
   accent: '#E4002B',
   surfaceOpacity: MAX_SURFACE_OPACITY,
+  windowBackground: 'solid',
 } as const;
 
 export const settingsSchema = z.object({
   accent: z.string().regex(HEX_ACCENT_PATTERN).default(DEFAULT_SETTINGS.accent),
   surfaceOpacity: z.number().int().min(MIN_SURFACE_OPACITY).max(MAX_SURFACE_OPACITY)
     .default(DEFAULT_SETTINGS.surfaceOpacity),
+  windowBackground: z.enum(['solid', 'system']).default(DEFAULT_SETTINGS.windowBackground),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;

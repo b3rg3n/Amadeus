@@ -20,12 +20,15 @@ const palette = [
 interface AppearanceSettingsProps {
   preview: Settings;
   saving: boolean;
+  systemBackgroundAvailable: boolean;
   onPreview: (settings: Settings) => void;
   onSave: (settings: Settings) => Promise<void>;
   onClose: () => void;
 }
 
-export function AppearanceSettings({ preview, saving, onPreview, onSave, onClose }: AppearanceSettingsProps) {
+export function AppearanceSettings({
+  preview, saving, systemBackgroundAvailable, onPreview, onSave, onClose,
+}: AppearanceSettingsProps) {
   const [hex, setHex] = useState(preview.accent);
   const [saveError, setSaveError] = useState(false);
   const hexInput = useRef<HTMLInputElement>(null);
@@ -57,7 +60,7 @@ export function AppearanceSettings({ preview, saving, onPreview, onSave, onClose
   return (
     <section className="appearance-settings" id="appearance-settings" aria-labelledby="appearance-title">
       <h2 id="appearance-title">Внешний вид</h2>
-      <p>Изменения сразу видны в рабочей области.</p>
+      <p>Цвет и непрозрачность сразу видны в рабочей области.</p>
       <form onSubmit={save}>
         <fieldset disabled={saving}>
           <legend className="visually-hidden">Цвет и прозрачность</legend>
@@ -107,6 +110,26 @@ export function AppearanceSettings({ preview, saving, onPreview, onSave, onClose
             aria-valuetext={`${preview.surfaceOpacity}%`}
             onChange={(event) => onPreview({ ...preview, surfaceOpacity: event.currentTarget.valueAsNumber })}
           />
+
+          <label htmlFor="appearance-window-background">Фон окна</label>
+          <select
+            id="appearance-window-background"
+            value={systemBackgroundAvailable ? preview.windowBackground : 'solid'}
+            disabled={!systemBackgroundAvailable}
+            aria-describedby="window-background-hint"
+            onChange={(event) => onPreview({
+              ...preview,
+              windowBackground: event.currentTarget.value === 'system' ? 'system' : 'solid',
+            })}
+          >
+            <option value="solid">Обычный</option>
+            <option value="system">Системный (Mica)</option>
+          </select>
+          <p id="window-background-hint">
+            {systemBackgroundAvailable
+              ? 'Режим фона меняется после сохранения. Ползунок управляет только поверхностями приложения; эффект Mica зависит от настроек Windows, в том числе от «Эффектов прозрачности».'
+              : 'Фон Mica доступен начиная с Windows 11 22H2. Сейчас используется обычный фон.'}
+          </p>
 
           <div className="appearance-actions">
             <button type="button" onClick={() => {
