@@ -7,6 +7,7 @@ import {
   LIST_PLUSVIBE_MODELS_CHANNEL,
   REFRESH_PLUSVIBE_BILLING_CHANNEL,
   PLUSVIBE_BILLING_CHANNEL,
+  LIST_PLUSVIBE_GENERATIONS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
@@ -36,6 +37,7 @@ const amadeus: AmadeusApi = {
   removePlusVibeKey: () => ipcRenderer.invoke(REMOVE_PLUSVIBE_KEY_CHANNEL),
   listPlusVibeModels: () => ipcRenderer.invoke(LIST_PLUSVIBE_MODELS_CHANNEL),
   refreshPlusVibeBilling: () => ipcRenderer.invoke(REFRESH_PLUSVIBE_BILLING_CHANNEL),
+  listPlusVibeGenerations: (query) => ipcRenderer.invoke(LIST_PLUSVIBE_GENERATIONS_CHANNEL, query),
   onPlusVibeBilling(listener) {
     const handler = (_event: Electron.IpcRendererEvent, billing: PlusVibeBilling | undefined) => listener(billing);
     ipcRenderer.on(PLUSVIBE_BILLING_CHANNEL, handler);

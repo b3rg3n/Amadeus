@@ -177,7 +177,7 @@ function App() {
             <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
             <h1 id="session-title">{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
-          <Billing />
+          <Billing connectionRevision={connectionRevision} />
         </header>
 
         <SessionFeed key={session?.id} session={session} ready={Boolean(data)} />

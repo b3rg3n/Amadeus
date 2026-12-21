@@ -286,6 +286,44 @@ code {
   color: var(--muted);
 }
 
+#billing-dialog {
+  width: min(760px, calc(100% - 32px));
+}
+
+.billing-history {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.billing-history-table {
+  width: 100%;
+  overflow: auto;
+}
+
+.billing-history-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.billing-history-table th, .billing-history-table td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.billing-history-table td:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+.billing-history-table :is(th, td):nth-child(n+3) {
+  text-align: right;
+  white-space: nowrap;
+}
+
 .message-feed {
   height: 100%;
   overflow: auto;

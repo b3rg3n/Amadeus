@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import type { BillingMetric, PlusVibeBilling } from '../shared/plusvibe-billing';
+import { requestPlusVibeBilling } from './plusvibe-billing-request';
 
 const AUTO_REFRESH_INTERVAL = 15_000;
-const REQUEST_TIMEOUT = 5_000;
 const summaryUrl = new URL('/api/key/usage', PLUSVIBE_PROFILE.baseURL);
 const balanceUrl = `${PLUSVIBE_PROFILE.baseURL}/balance`;
 const amount = z.number().optional().catch(undefined);
@@ -66,7 +66,7 @@ export class PlusVibeBillingService {
       const key = await this.loadKey();
       if (signal.aborted) return;
       if (key) {
-        const summary = await this.request(summaryUrl, key, signal, summarySchema);
+        const summary = await requestPlusVibeBilling(this.fetchRequest, summaryUrl, key, signal, summarySchema);
         values = {
           balance: summary?.balanceRub,
           spendToday: summary?.spendTodayRub,
@@ -74,7 +74,7 @@ export class PlusVibeBillingService {
           requestsToday: summary?.requestsToday,
         };
         if (!signal.aborted && values.balance === undefined) {
-          values.balance = (await this.request(balanceUrl, key, signal, balanceSchema))?.balance_rub;
+          values.balance = (await requestPlusVibeBilling(this.fetchRequest, balanceUrl, key, signal, balanceSchema))?.balance_rub;
         }
         const count = metrics.filter((metric) => values[metric] !== undefined).length;
         status = count === metrics.length ? 'ready' : count ? 'partial' : 'unavailable';
@@ -98,23 +98,5 @@ export class PlusVibeBillingService {
     }
     this.readings = readings;
     this.publish({ status, readings });
-  }
-
-  private async request<T>(url: string | URL, key: string, signal: AbortSignal, schema: z.ZodType<T>): Promise<T | undefined> {
-    try {
-      const response = await this.fetchRequest(url, {
-        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
-        redirect: 'error',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return;
-      }
-      const parsed = schema.safeParse(await response.json());
-      if (parsed.success) return parsed.data;
-    } catch {
-      // Billing failures never affect the chat and the response is not logged.
-    }
   }
 }

@@ -9,6 +9,7 @@ import {
   LIST_PLUSVIBE_MODELS_CHANNEL,
   REFRESH_PLUSVIBE_BILLING_CHANNEL,
   PLUSVIBE_BILLING_CHANNEL,
+  LIST_PLUSVIBE_GENERATIONS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
@@ -35,6 +36,8 @@ import { listPlusVibeModels } from './plusvibe-models';
 import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { PlusVibeBillingService } from './plusvibe-billing';
+import { listPlusVibeGenerations } from './plusvibe-generations';
+import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 
 const SOLID_BACKGROUND = '#101114';
@@ -128,7 +131,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_PLUSVIBE_KEY_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const connection = await plusVibe.saveKey(input);
-    billing.reset();
+    resetBilling();
     publishBilling(undefined);
     void billing.refresh();
     return connection;
@@ -136,7 +139,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, async (event) => {
     assertTrustedSender(event);
     const connection = await plusVibe.removeKey();
-    billing.reset();
+    resetBilling();
     publishBilling({ status: 'no-key', readings: {} });
     return connection;
   });
@@ -150,6 +153,20 @@ app.whenReady().then(async () => {
     if (canSendEvent()) webContents.send(PLUSVIBE_BILLING_CHANNEL, snapshot);
   }
   const billing = new PlusVibeBillingService(() => plusVibe.loadKey(), publishBilling);
+  let generationsController = new AbortController();
+  function resetBilling() {
+    billing.reset();
+    generationsController.abort();
+    generationsController = new AbortController();
+  }
+  ipcMain.handle(LIST_PLUSVIBE_GENERATIONS_CHANNEL, async (event, input: unknown) => {
+    assertTrustedSender(event);
+    const query = generationsQuerySchema.parse(input);
+    const { signal } = generationsController;
+    const key = await plusVibe.loadKey();
+    if (signal.aborted) return { ok: false, reason: 'unavailable' };
+    return listPlusVibeGenerations(key, query, signal);
+  });
   ipcMain.handle(REFRESH_PLUSVIBE_BILLING_CHANNEL, (event) => {
     assertTrustedSender(event);
     return billing.refresh();
@@ -216,7 +233,7 @@ app.whenReady().then(async () => {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
-    billing.reset();
+    resetBilling();
     void interruptChat().catch(notifyHistoryError).finally(() => app.quit());
   });
   ipcMain.handle(START_CHAT_CHANNEL, async (event, input: unknown) => {

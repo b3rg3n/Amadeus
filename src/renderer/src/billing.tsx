@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BillingMetric, BillingReading, PlusVibeBilling } from '../../shared/plusvibe-billing';
 import { Dialog } from './dialog';
+import { BillingHistory } from './billing-history';
 
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 4 });
 const count = new Intl.NumberFormat('ru-RU');
@@ -17,7 +18,7 @@ function Reading({ reading, format = rubles }: { reading?: BillingReading; forma
   return <>{format.format(reading.value)}{reading.stale && <small title={timestamp.format(reading.updatedAt)}> (устарело)</small>}</>;
 }
 
-export function Billing() {
+export function Billing({ connectionRevision }: { connectionRevision: number }) {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<PlusVibeBilling>();
   const [refreshing, setRefreshing] = useState(false);
@@ -72,6 +73,7 @@ export function Billing() {
           <button className="accent-button" type="button" disabled={refreshing || snapshot?.status === 'no-key'} onClick={() => void refresh()}>Обновить</button>
           <button type="button" onClick={() => setOpen(false)}>Закрыть</button>
         </div>
+        {open && <BillingHistory key={connectionRevision} />}
       </Dialog>
     </div>
   );
