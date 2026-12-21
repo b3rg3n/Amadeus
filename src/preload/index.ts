@@ -5,6 +5,8 @@ import {
   START_CHAT_CHANNEL,
   STOP_CHAT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
+  REFRESH_PLUSVIBE_BILLING_CHANNEL,
+  PLUSVIBE_BILLING_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
@@ -22,6 +24,7 @@ import {
   type AmadeusApi,
 } from '../shared/amadeus';
 import type { ChatEvent } from '../shared/chat';
+import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 
 const amadeus: AmadeusApi = {
   getVersion: () => ipcRenderer.invoke(GET_VERSION_CHANNEL),
@@ -32,6 +35,12 @@ const amadeus: AmadeusApi = {
   savePlusVibeKey: (key) => ipcRenderer.invoke(SAVE_PLUSVIBE_KEY_CHANNEL, key),
   removePlusVibeKey: () => ipcRenderer.invoke(REMOVE_PLUSVIBE_KEY_CHANNEL),
   listPlusVibeModels: () => ipcRenderer.invoke(LIST_PLUSVIBE_MODELS_CHANNEL),
+  refreshPlusVibeBilling: () => ipcRenderer.invoke(REFRESH_PLUSVIBE_BILLING_CHANNEL),
+  onPlusVibeBilling(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, billing: PlusVibeBilling | undefined) => listener(billing);
+    ipcRenderer.on(PLUSVIBE_BILLING_CHANNEL, handler);
+    return () => { ipcRenderer.removeListener(PLUSVIBE_BILLING_CHANNEL, handler); };
+  },
   startChat: (request) => ipcRenderer.invoke(START_CHAT_CHANNEL, request),
   stopChat: (ids) => ipcRenderer.invoke(STOP_CHAT_CHANNEL, ids),
   openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),

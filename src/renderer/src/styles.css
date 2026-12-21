@@ -264,6 +264,28 @@ code {
   white-space: nowrap;
 }
 
+.billing-summary {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.billing-summary > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.billing-summary dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.billing small {
+  color: var(--muted);
+}
+
 .message-feed {
   height: 100%;
   overflow: auto;

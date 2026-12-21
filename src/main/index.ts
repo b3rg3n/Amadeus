@@ -7,6 +7,8 @@ import {
   START_CHAT_CHANNEL,
   STOP_CHAT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
+  REFRESH_PLUSVIBE_BILLING_CHANNEL,
+  PLUSVIBE_BILLING_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
@@ -32,6 +34,8 @@ import { PlusVibeKeyStore } from './plusvibe-key-store';
 import { listPlusVibeModels } from './plusvibe-models';
 import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
+import { PlusVibeBillingService } from './plusvibe-billing';
+import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 
 const SOLID_BACKGROUND = '#101114';
 
@@ -121,13 +125,20 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     return plusVibe.loadConnection();
   });
-  ipcMain.handle(SAVE_PLUSVIBE_KEY_CHANNEL, (event, input: unknown) => {
+  ipcMain.handle(SAVE_PLUSVIBE_KEY_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
-    return plusVibe.saveKey(input);
+    const connection = await plusVibe.saveKey(input);
+    billing.reset();
+    publishBilling(undefined);
+    void billing.refresh();
+    return connection;
   });
-  ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, (event) => {
+  ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, async (event) => {
     assertTrustedSender(event);
-    return plusVibe.removeKey();
+    const connection = await plusVibe.removeKey();
+    billing.reset();
+    publishBilling({ status: 'no-key', readings: {} });
+    return connection;
   });
   ipcMain.handle(LIST_PLUSVIBE_MODELS_CHANNEL, async (event) => {
     assertTrustedSender(event);
@@ -135,6 +146,14 @@ app.whenReady().then(async () => {
   });
 
   const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
+  function publishBilling(snapshot: PlusVibeBilling | undefined) {
+    if (canSendEvent()) webContents.send(PLUSVIBE_BILLING_CHANNEL, snapshot);
+  }
+  const billing = new PlusVibeBillingService(() => plusVibe.loadKey(), publishBilling);
+  ipcMain.handle(REFRESH_PLUSVIBE_BILLING_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return billing.refresh();
+  });
   function notifyHistoryError() {
     if (canSendEvent()) webContents.send(HISTORY_ERROR_CHANNEL);
   }
@@ -173,6 +192,7 @@ app.whenReady().then(async () => {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {
+      billing.afterChat();
       void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
@@ -196,6 +216,7 @@ app.whenReady().then(async () => {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    billing.reset();
     void interruptChat().catch(notifyHistoryError).finally(() => app.quit());
   });
   ipcMain.handle(START_CHAT_CHANNEL, async (event, input: unknown) => {

@@ -1,0 +1,66 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { PlusVibeBillingService } from './plusvibe-billing';
+
+afterEach(() => vi.useRealTimers());
+
+it('uses the documented URL and fields, including zero, and preserves stale readings on failure', async () => {
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ balanceRub: 0, spendTodayRub: 0, spendMonthRub: 18.305, requestsToday: 0 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ balance_rub: 42, currency: 'RUB' }))
+    .mockRejectedValue(new Error('offline'));
+  const publish = vi.fn();
+  const service = new PlusVibeBillingService(async () => 'fixture-key', publish, fetchRequest);
+  await service.refresh();
+  expect(String(fetchRequest.mock.calls[0][0])).toBe('https://plusvibeapi.ru/api/key/usage');
+  expect(fetchRequest.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer fixture-key' }, redirect: 'error' });
+  const [initial] = publish.mock.lastCall!;
+  expect(initial).toMatchObject({ status: 'ready', readings: {
+    balance: { value: 0, stale: false }, spendToday: { value: 0 }, spendMonth: { value: 18.305 }, requestsToday: { value: 0 },
+  } });
+  await service.refresh();
+  expect(fetchRequest.mock.calls[2][0]).toBe('https://plusvibeapi.ru/v1/balance');
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'partial', readings: {
+    ...initial.readings,
+    balance: expect.objectContaining({ value: 42, stale: false }),
+    spendToday: { ...initial.readings.spendToday, stale: true },
+    spendMonth: { ...initial.readings.spendMonth, stale: true },
+    requestsToday: { ...initial.readings.requestsToday, stale: true },
+  } }));
+  await service.refresh();
+  expect(publish.mock.lastCall![0]).toMatchObject({ status: 'unavailable', readings: { balance: { value: 42, stale: true } } });
+});
+
+it('deduplicates in-flight requests and coalesces chat completions into a delayed refresh', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const fetchRequest = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ balanceRub: 5 }));
+  const publish = vi.fn();
+  const service = new PlusVibeBillingService(async () => 'fixture-key', publish, fetchRequest);
+  const refresh = service.refresh();
+  expect(service.refresh()).toBe(refresh);
+  await refresh;
+  service.afterChat();
+  service.afterChat();
+  await vi.advanceTimersByTimeAsync(14_999);
+  expect(fetchRequest).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetchRequest).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenLastCalledWith({ status: 'partial', readings: { balance: expect.objectContaining({ value: 5 }) } });
+});
+
+it('discards old-key results and makes no request after key removal', async () => {
+  let key: string | undefined = 'old-key';
+  let finish!: (response: Response) => void;
+  const fetchRequest = vi.fn<typeof fetch>().mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  const publish = vi.fn();
+  const service = new PlusVibeBillingService(async () => key, publish, fetchRequest);
+  const oldRefresh = service.refresh();
+  await Promise.resolve();
+  service.reset();
+  key = undefined;
+  await service.refresh();
+  finish(Response.json({ balanceRub: 99 }));
+  await oldRefresh;
+  expect(fetchRequest).toHaveBeenCalledTimes(1);
+  expect(publish).toHaveBeenCalledExactlyOnceWith({ status: 'no-key', readings: {} });
+});

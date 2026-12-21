@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
+import { Billing } from './billing';
 import { Dialog } from './dialog';
 import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
@@ -176,10 +177,7 @@ function App() {
             <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
             <h1 id="session-title">{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
-          <div className="billing">
-            <span>Баланс <strong>1 250,00 ₽</strong></span>
-            <button type="button" disabled>Расходы</button>
-          </div>
+          <Billing />
         </header>
 
         <SessionFeed key={session?.id} session={session} ready={Boolean(data)} />
