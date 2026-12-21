@@ -1,7 +1,15 @@
 import { expect, it, vi } from 'vitest';
-import { listPlusVibeModels } from './plusvibe-models';
+import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
 
 const key = 'fake-key-for-local-tests';
+
+it('использует стандартный каталог совместимого API и не отправляет ключ в режиме без авторизации', async () => {
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ object: 'list', data: [{ id: 'local-model' }] }));
+  await expect(listOpenAIModels('http://127.0.0.1:32456/v1', null, false, fetchRequest)).resolves.toEqual({ ok: true, modelIds: ['local-model'] });
+  const [url, init] = fetchRequest.mock.calls[0];
+  expect(String(url)).toBe('http://127.0.0.1:32456/v1/models');
+  expect(new Headers(init?.headers).has('Authorization')).toBe(false);
+});
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status });

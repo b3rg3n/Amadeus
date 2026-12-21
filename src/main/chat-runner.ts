@@ -15,12 +15,12 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest): void {
+  start(request: ChatRequest, connection?: { baseURL: string; key: string | null | undefined }): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
     const run = { ids: { sessionId, runId }, controller: new AbortController() };
     this.active = run;
-    void this.run(request, run);
+    void this.run(request, run, connection);
   }
 
   stop(ids: RunIdentity): void {
@@ -38,13 +38,13 @@ export class ChatRunner {
     run?.controller.abort();
   }
 
-  private async run(request: ChatRequest, run: NonNullable<ChatRunner['active']>): Promise<void> {
+  private async run(request: ChatRequest, run: NonNullable<ChatRunner['active']>, connection?: { baseURL: string; key: string | null | undefined }): Promise<void> {
     let terminal: ChatEvent;
     try {
-      const key = await this.loadKey();
+      const key = connection ? connection.key : await this.loadKey();
       if (this.active !== run) return;
-      if (key) {
-        for await (const event of this.stream(key, request, run.controller.signal)) {
+      if (key !== undefined) {
+        for await (const event of this.stream(key, request, run.controller.signal, undefined, connection?.baseURL)) {
           if (this.active !== run) return;
           this.emit(event);
         }

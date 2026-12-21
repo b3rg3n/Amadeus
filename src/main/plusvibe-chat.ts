@@ -1,14 +1,16 @@
 import type { ChatEvent, ChatRequest } from '../shared/chat';
-import { createPlusVibeClient } from './plusvibe-client';
+import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import { createOpenAIClient } from './plusvibe-client';
 
 export async function* streamPlusVibeChat(
-  apiKey: string,
+  apiKey: string | null,
   request: ChatRequest,
   signal: AbortSignal,
   fetchRequest = globalThis.fetch,
+  baseURL: string = PLUSVIBE_PROFILE.baseURL,
 ): AsyncGenerator<Extract<ChatEvent, { type: 'text' | 'usage' }>> {
   const { modelId, messages, sessionId, runId } = request;
-  const client = createPlusVibeClient(apiKey, 60_000, fetchRequest);
+  const client = createOpenAIClient(baseURL, apiKey, 60_000, fetchRequest);
   const stream = await client.chat.completions.create({
     model: modelId,
     messages,

@@ -8,6 +8,10 @@ import {
   STOP_CHAT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
   LIST_PLUSVIBE_PRICING_CHANNEL,
+  LOAD_COMPATIBLE_PROFILE_CHANNEL,
+  SAVE_COMPATIBLE_PROFILE_CHANNEL,
+  LIST_COMPATIBLE_MODELS_CHANNEL,
+  SET_PLUSVIBE_BILLING_ACTIVE_CHANNEL,
   REFRESH_PLUSVIBE_BILLING_CHANNEL,
   PLUSVIBE_BILLING_CHANNEL,
   LIST_PLUSVIBE_GENERATIONS_CHANNEL,
@@ -32,8 +36,8 @@ import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { SettingsStore } from './settings-store';
-import { PlusVibeKeyStore } from './plusvibe-key-store';
-import { listPlusVibeModels } from './plusvibe-models';
+import { PlusVibeKeyStore, type KeyEncryption } from './plusvibe-key-store';
+import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
 import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { PlusVibeBillingService } from './plusvibe-billing';
@@ -41,6 +45,9 @@ import { listPlusVibeGenerations } from './plusvibe-generations';
 import { listPlusVibePricing } from './plusvibe-pricing';
 import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
+import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import { compatibleProfileIdSchema } from '../shared/compatible-provider';
+import { CompatibleProfileStore } from './compatible-profile-store';
 
 const SOLID_BACKGROUND = '#101114';
 
@@ -52,12 +59,14 @@ app.whenReady().then(async () => {
     devServerUrl || pathToFileURL(join(__dirname, '../renderer/index.html')),
   ).href;
   const settings = new SettingsStore(app.getPath('userData'));
-  const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), {
+  const encryption: KeyEncryption = {
     // Persistent storage is supported on the app's target platform (Windows).
     isAsyncEncryptionAvailable: async () => process.platform === 'win32' && safeStorage.isAsyncEncryptionAvailable(),
     encryptStringAsync: (value) => safeStorage.encryptStringAsync(value),
     decryptStringAsync: (value) => safeStorage.decryptStringAsync(value),
-  });
+  };
+  const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
+  const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
@@ -135,7 +144,7 @@ app.whenReady().then(async () => {
     const connection = await plusVibe.saveKey(input);
     resetBilling();
     publishBilling(undefined);
-    void billing.refresh();
+    if (billingActive) void billing.refresh();
     return connection;
   });
   ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, async (event) => {
@@ -149,11 +158,25 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     return listPlusVibeModels(await plusVibe.loadKey());
   });
+  ipcMain.handle(LOAD_COMPATIBLE_PROFILE_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return compatible.load();
+  });
+  ipcMain.handle(SAVE_COMPATIBLE_PROFILE_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return compatible.save(input);
+  });
+  ipcMain.handle(LIST_COMPATIBLE_MODELS_CHANNEL, async (event, input: unknown) => {
+    assertTrustedSender(event);
+    const { baseURL, key } = await compatible.credentials(compatibleProfileIdSchema.parse(input));
+    return listOpenAIModels(baseURL, key);
+  });
 
   const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
   function publishBilling(snapshot: PlusVibeBilling | undefined) {
-    if (canSendEvent()) webContents.send(PLUSVIBE_BILLING_CHANNEL, snapshot);
+    if (billingActive && canSendEvent()) webContents.send(PLUSVIBE_BILLING_CHANNEL, snapshot);
   }
+  let billingActive = true;
   const billing = new PlusVibeBillingService(() => plusVibe.loadKey(), publishBilling);
   let billingRequests = new AbortController();
   function resetBilling() {
@@ -161,14 +184,22 @@ app.whenReady().then(async () => {
     billingRequests.abort();
     billingRequests = new AbortController();
   }
+  ipcMain.handle(SET_PLUSVIBE_BILLING_ACTIVE_CHANNEL, (event, active: unknown) => {
+    assertTrustedSender(event);
+    if (typeof active !== 'boolean') throw new Error('Некорректное состояние биллинга');
+    billingActive = active;
+    if (!active) resetBilling();
+  });
   ipcMain.handle(LIST_PLUSVIBE_PRICING_CHANNEL, async (event) => {
     assertTrustedSender(event);
+    if (!billingActive) return;
     const { signal } = billingRequests;
     return listPlusVibePricing(await plusVibe.loadKey(), signal);
   });
   ipcMain.handle(LIST_PLUSVIBE_GENERATIONS_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const query = generationsQuerySchema.parse(input);
+    if (!billingActive) return { ok: false, reason: 'unavailable' };
     const { signal } = billingRequests;
     const key = await plusVibe.loadKey();
     if (signal.aborted) return { ok: false, reason: 'unavailable' };
@@ -176,7 +207,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle(REFRESH_PLUSVIBE_BILLING_CHANNEL, (event) => {
     assertTrustedSender(event);
-    return billing.refresh();
+    if (billingActive) return billing.refresh();
   });
   function notifyHistoryError() {
     if (canSendEvent()) webContents.send(HISTORY_ERROR_CHANNEL);
@@ -210,13 +241,14 @@ app.whenReady().then(async () => {
     return workspace.deleteSession(sessionIdSchema.parse(input));
   });
 
+  let plusVibeRun = false;
   const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
     const saved = workspace.recordEvent(event);
     if (event.type === 'text' || event.type === 'usage') {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {
-      billing.afterChat();
+      if (plusVibeRun && billingActive) billing.afterChat();
       void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
@@ -252,9 +284,14 @@ app.whenReady().then(async () => {
     const generation = rendererGeneration;
     preparing = true;
     try {
+      const providerId = request.data.providerId ?? PLUSVIBE_PROFILE.id;
+      const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
+      const connection = isPlusVibe ? undefined : await compatible.credentials(providerId);
       const storedRequest = await workspace.beginChat(request.data);
-      if (!quitting && generation === rendererGeneration && canSendEvent()) chat.start(storedRequest);
-      else await workspace.interrupt();
+      if (!quitting && generation === rendererGeneration && canSendEvent()) {
+        plusVibeRun = isPlusVibe;
+        chat.start(storedRequest, connection);
+      } else await workspace.interrupt();
     } finally {
       preparing = false;
     }

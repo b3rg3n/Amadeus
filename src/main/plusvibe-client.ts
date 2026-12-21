@@ -1,15 +1,26 @@
 import OpenAI, { APIConnectionError, APIError } from 'openai';
 import type { ChatError } from '../shared/chat';
-import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 
-export function createPlusVibeClient(apiKey: string, timeout: number, fetchRequest = globalThis.fetch) {
+export function createOpenAIClient(baseURL: string, apiKey: string | null, timeout: number, fetchRequest = globalThis.fetch) {
+  const origin = new URL(baseURL).origin;
   return new OpenAI({
-    apiKey,
-    baseURL: PLUSVIBE_PROFILE.baseURL,
+    apiKey: apiKey ?? 'unused',
+    baseURL,
+    organization: null,
+    project: null,
+    adminAPIKey: null,
     timeout,
     maxRetries: 0,
     logLevel: 'off',
-    fetch: (input, options) => fetchRequest(input, { ...options, redirect: 'error' }),
+    fetch: (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.origin !== origin) throw new Error('Адрес запроса не совпадает с профилем');
+      // Only this profile's credentials may leave the process, including when SDK environment defaults are set.
+      const headers = new Headers({ Accept: 'application/json' });
+      if (options?.body) headers.set('Content-Type', 'application/json');
+      if (apiKey !== null) headers.set('Authorization', `Bearer ${apiKey}`);
+      return fetchRequest(input, { ...options, headers, redirect: 'error' });
+    },
   });
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { PlusVibeModelsResult } from '../../shared/plusvibe';
 import type { PlusVibePricing } from '../../shared/plusvibe-pricing';
 import { findModelPrice } from './model-price';
+import type { CompatibleProfile } from '../../shared/compatible-provider';
 
 const priceFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 15 });
 
@@ -19,9 +20,10 @@ interface ModelPickerProps {
   onSelect: (id: string) => void;
   onCatalogChange: (ids: string[]) => void;
   disabled: boolean;
+  profile?: CompatibleProfile;
 }
 
-export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled }: ModelPickerProps) {
+export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
   const [result, setResult] = useState<PlusVibeModelsResult>();
   const [pricing, setPricing] = useState<PlusVibePricing | null>();
   const [refreshCount, setRefreshCount] = useState(0);
@@ -34,15 +36,17 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled }:
       setResult(next);
       onCatalogChange(next.ok ? next.modelIds : []);
     }
-    void window.amadeus.listPlusVibeModels().then(finish, () => finish({ ok: false, reason: 'unavailable' }));
+    const request = profile ? window.amadeus.listCompatibleModels(profile.id) : window.amadeus.listPlusVibeModels();
+    void request.then(finish, () => finish({ ok: false, reason: 'unavailable' }));
     function finishPricing(next?: PlusVibePricing) {
       if (!ignore) setPricing(next ?? null);
     }
-    void window.amadeus.listPlusVibePricing().then(finishPricing, () => finishPricing());
+    if (!profile) void window.amadeus.listPlusVibePricing().then(finishPricing, () => finishPricing());
     return () => { ignore = true; };
   }, [refreshCount]);
 
   const models = result?.ok ? result.modelIds : [];
+  const manual = profile && !models.length;
   const filter = query.trim().toLowerCase();
   const matches = models.filter((id) => id.toLowerCase().includes(filter));
   const price = pricing && selectedId ? findModelPrice(pricing, selectedId) : undefined;
@@ -50,27 +54,28 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled }:
     : price?.providerAlias ? `по умолчанию (${price.providerAlias})` : 'по умолчанию';
   let status = '';
   if (!result) status = 'Загружаем модели…';
-  else if (!result.ok) status = errorMessages[result.reason];
-  else if (!models.length) status = 'Нет доступных чат-моделей.';
+  else if (!result.ok) status = profile ? (result.reason === 'no-key' ? 'Введите ключ в настройках профиля.' : 'Список моделей недоступен. Введите ID вручную.') : errorMessages[result.reason];
+  else if (!models.length) status = profile ? 'Список пуст. Введите ID модели вручную.' : 'Нет доступных чат-моделей.';
   else if (!matches.length) status = 'По этому ID ничего не найдено.';
 
   return (
     <div className="model-picker">
       <div className="model-picker-controls">
-        <input
-          type="search"
-          aria-label="Поиск модели по ID"
-          placeholder="Найти модель по ID"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-        />
-        <select aria-label="Модель" aria-describedby={selectedId ? 'model-price' : undefined} value={selectedId} disabled={disabled || !models.length} onChange={(event) => onSelect(event.currentTarget.value)}>
-          <option value="" disabled>Выберите модель</option>
-          {selectedId && models.includes(selectedId) && !matches.includes(selectedId) && (
-            <option value={selectedId} hidden>{selectedId}</option>
-          )}
-          {matches.map((id) => <option key={id} value={id}>{id}</option>)}
-        </select>
+        {manual ? (
+          <input aria-label="ID модели" placeholder="Введите ID модели" maxLength={1024} value={selectedId}
+            disabled={disabled} onChange={(event) => onSelect(event.currentTarget.value)} />
+        ) : <>
+          <input type="search" aria-label="Поиск модели по ID" placeholder="Найти модель по ID" value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)} />
+          <select aria-label="Модель" aria-describedby={!profile && selectedId ? 'model-price' : undefined}
+            value={selectedId} disabled={disabled || !models.length} onChange={(event) => onSelect(event.currentTarget.value)}>
+            <option value="" disabled>Выберите модель</option>
+            {selectedId && models.includes(selectedId) && !matches.includes(selectedId) && (
+              <option value={selectedId} hidden>{selectedId}</option>
+            )}
+            {matches.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+        </>}
         <button type="button" disabled={disabled || !result} onClick={() => {
           onCatalogChange([]);
           setResult(undefined);
@@ -79,7 +84,7 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled }:
         }}>Обновить модели</button>
       </div>
       <p role="status">{status}</p>
-      {selectedId && <p id="model-price" role="status">
+      {!profile && selectedId && <p id="model-price" role="status">
         {pricing && price ? <>
           Ориентир за 1 млн токенов ({pricing.currency}): вход {priceFormat.format(price.inputPerMillion)}, выход {priceFormat.format(price.outputPerMillion)}.
           {' '}Вариант: {variantLabel}.

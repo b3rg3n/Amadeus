@@ -5,6 +5,7 @@ import type { Project, Selection, Session, StartSessionChat, Workspace } from '.
 import type { PlusVibeBilling } from './plusvibe-billing';
 import type { GenerationsQuery, GenerationsResult } from './plusvibe-generations';
 import type { PlusVibePricing } from './plusvibe-pricing';
+import type { CompatibleProfile, CompatibleProfileInput } from './compatible-provider';
 
 export const GET_VERSION_CHANNEL = 'amadeus:getVersion';
 export const LOAD_SETTINGS_CHANNEL = 'amadeus:loadSettings';
@@ -15,6 +16,10 @@ export const SAVE_PLUSVIBE_KEY_CHANNEL = 'amadeus:savePlusVibeKey';
 export const REMOVE_PLUSVIBE_KEY_CHANNEL = 'amadeus:removePlusVibeKey';
 export const LIST_PLUSVIBE_MODELS_CHANNEL = 'amadeus:listPlusVibeModels';
 export const LIST_PLUSVIBE_PRICING_CHANNEL = 'amadeus:listPlusVibePricing';
+export const LOAD_COMPATIBLE_PROFILE_CHANNEL = 'amadeus:loadCompatibleProfile';
+export const SAVE_COMPATIBLE_PROFILE_CHANNEL = 'amadeus:saveCompatibleProfile';
+export const LIST_COMPATIBLE_MODELS_CHANNEL = 'amadeus:listCompatibleModels';
+export const SET_PLUSVIBE_BILLING_ACTIVE_CHANNEL = 'amadeus:setPlusVibeBillingActive';
 export const REFRESH_PLUSVIBE_BILLING_CHANNEL = 'amadeus:refreshPlusVibeBilling';
 export const PLUSVIBE_BILLING_CHANNEL = 'amadeus:plusVibeBilling';
 export const LIST_PLUSVIBE_GENERATIONS_CHANNEL = 'amadeus:listPlusVibeGenerations';
@@ -40,6 +45,10 @@ export interface AmadeusApi {
   removePlusVibeKey(): Promise<PlusVibeConnection>;
   listPlusVibeModels(): Promise<PlusVibeModelsResult>;
   listPlusVibePricing(): Promise<PlusVibePricing | undefined>;
+  loadCompatibleProfile(): Promise<CompatibleProfile | undefined>;
+  saveCompatibleProfile(profile: CompatibleProfileInput): Promise<CompatibleProfile>;
+  listCompatibleModels(id: string): Promise<PlusVibeModelsResult>;
+  setPlusVibeBillingActive(active: boolean): Promise<void>;
   refreshPlusVibeBilling(): Promise<void>;
   onPlusVibeBilling(listener: (billing: PlusVibeBilling | undefined) => void): () => void;
   listPlusVibeGenerations(query: GenerationsQuery): Promise<GenerationsResult>;

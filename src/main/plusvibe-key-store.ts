@@ -3,36 +3,35 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { apiKeySchema, PLUSVIBE_PROFILE, type PlusVibeConnection } from '../shared/plusvibe';
 
-type KeyEncryption = Pick<Electron.SafeStorage, 'isAsyncEncryptionAvailable' | 'encryptStringAsync' | 'decryptStringAsync'>;
+export type KeyEncryption = Pick<Electron.SafeStorage, 'isAsyncEncryptionAvailable' | 'encryptStringAsync' | 'decryptStringAsync'>;
+type KeyStorage = PlusVibeConnection['keyStorage'];
 
-export class PlusVibeKeyStore {
+export class ProviderKeyStore {
   private readonly filePath: string;
   private memoryKey?: string;
   private pending = Promise.resolve();
 
-  constructor(private readonly directory: string, private readonly encryption: KeyEncryption) {
-    this.filePath = join(directory, `${PLUSVIBE_PROFILE.id}-key.bin`);
+  constructor(private readonly directory: string, private readonly encryption: KeyEncryption, id: string, private readonly baseURL: string) {
+    this.filePath = join(directory, `${id}-key.bin`);
   }
 
-  loadConnection(): Promise<PlusVibeConnection> {
-    return this.enqueue(async () => {
-      return this.connection((await this.read()).keyStorage);
-    });
+  loadStorage(): Promise<KeyStorage> {
+    return this.enqueue(async () => (await this.read()).keyStorage);
   }
 
   loadKey(): Promise<string | undefined> {
     return this.enqueue(async () => (await this.read()).key);
   }
 
-  saveKey(input: unknown): Promise<PlusVibeConnection> {
+  save(input: unknown): Promise<KeyStorage> {
     return this.enqueue(async () => {
       const parsed = apiKeySchema.safeParse(input);
-      if (!parsed.success) throw new Error('Некорректный ключ PlusVibeAPI');
+      if (!parsed.success) throw new Error('Некорректный API-ключ');
 
       let encrypted: Buffer | undefined;
       try {
         if (await this.encryption.isAsyncEncryptionAvailable()) {
-          encrypted = await this.encryption.encryptStringAsync(`${PLUSVIBE_PROFILE.baseURL}\n${parsed.data}`);
+          encrypted = await this.encryption.encryptStringAsync(`${this.baseURL}\n${parsed.data}`);
         }
       } catch {
         // A key that cannot be encrypted is allowed only in this process's memory.
@@ -41,7 +40,7 @@ export class PlusVibeKeyStore {
       if (!encrypted?.length) {
         await rm(this.filePath, { force: true });
         this.memoryKey = parsed.data;
-        return this.connection('memory');
+        return 'memory';
       }
 
       await mkdir(this.directory, { recursive: true });
@@ -53,19 +52,19 @@ export class PlusVibeKeyStore {
         await rm(temporaryPath, { force: true }).catch(() => {});
       }
       this.memoryKey = undefined;
-      return this.connection('encrypted');
+      return 'encrypted';
     });
   }
 
-  removeKey(): Promise<PlusVibeConnection> {
-    return this.enqueue(async () => {
+  remove(): Promise<KeyStorage> {
+    return this.enqueue<KeyStorage>(async () => {
       await rm(this.filePath, { force: true });
       this.memoryKey = undefined;
-      return this.connection('none');
+      return 'none';
     });
   }
 
-  private async read(): Promise<{ keyStorage: PlusVibeConnection['keyStorage']; key?: string }> {
+  private async read(): Promise<{ keyStorage: KeyStorage; key?: string }> {
     if (this.memoryKey) return { keyStorage: 'memory', key: this.memoryKey };
 
     let encrypted: Buffer;
@@ -79,7 +78,7 @@ export class PlusVibeKeyStore {
     try {
       if (await this.encryption.isAsyncEncryptionAvailable()) {
         const { result } = await this.encryption.decryptStringAsync(encrypted);
-        const prefix = `${PLUSVIBE_PROFILE.baseURL}\n`;
+        const prefix = `${this.baseURL}\n`;
         if (result.startsWith(prefix)) {
           const parsed = apiKeySchema.safeParse(result.slice(prefix.length));
           if (parsed.success) return { keyStorage: 'encrypted', key: parsed.data };
@@ -91,13 +90,27 @@ export class PlusVibeKeyStore {
     return { keyStorage: 'unavailable' };
   }
 
-  private connection(keyStorage: PlusVibeConnection['keyStorage']): PlusVibeConnection {
-    return { profile: { ...PLUSVIBE_PROFILE, hasKey: keyStorage === 'encrypted' || keyStorage === 'memory' }, keyStorage };
-  }
-
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.pending.then(operation);
     this.pending = result.then(() => {}, () => {});
     return result;
+  }
+}
+
+export class PlusVibeKeyStore extends ProviderKeyStore {
+  constructor(directory: string, encryption: KeyEncryption) {
+    super(directory, encryption, PLUSVIBE_PROFILE.id, PLUSVIBE_PROFILE.baseURL);
+  }
+
+  async loadConnection(): Promise<PlusVibeConnection> { return this.connection(await this.loadStorage()); }
+  async saveKey(input: unknown): Promise<PlusVibeConnection> {
+    const key = apiKeySchema.safeParse(input);
+    if (!key.success) throw new Error('Некорректный ключ PlusVibeAPI');
+    return this.connection(await this.save(key.data));
+  }
+  async removeKey(): Promise<PlusVibeConnection> { return this.connection(await this.remove()); }
+
+  private connection(keyStorage: KeyStorage): PlusVibeConnection {
+    return { profile: { ...PLUSVIBE_PROFILE, hasKey: keyStorage === 'encrypted' || keyStorage === 'memory' }, keyStorage };
   }
 }

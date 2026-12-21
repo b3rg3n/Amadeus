@@ -4,6 +4,9 @@ import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
+import { CompatibleSettings } from './compatible-settings';
+import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
+import type { CompatibleProfile } from '../../shared/compatible-provider';
 import { Dialog } from './dialog';
 import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
@@ -25,6 +28,13 @@ function App() {
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connectionRevision, setConnectionRevision] = useState(0);
+  const [compatible, setCompatible] = useState<CompatibleProfile>();
+  const [compatibleOpen, setCompatibleOpen] = useState(false);
+  const [compatibleBusy, setCompatibleBusy] = useState(false);
+  const [compatibleRevision, setCompatibleRevision] = useState(0);
+  const [compatibleActive, setCompatibleActive] = useState(false);
+  const [providerSwitching, setProviderSwitching] = useState(false);
+  const [providerError, setProviderError] = useState('');
   const [models, setModels] = useState<Record<string, string>>({});
   const [catalog, setCatalog] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -35,10 +45,28 @@ function App() {
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
-  const rememberedModel = session ? models[session.id] ?? session.modelId : '';
-  const modelId = catalog.includes(rememberedModel) ? rememberedModel : '';
+  const activeProfile = compatibleActive ? compatible : undefined;
+  const providerId = activeProfile?.id ?? PLUSVIBE_PROFILE.id;
+  const modelSlot = `${session?.id}:${providerId}`;
+  const rememberedModel = session ? models[modelSlot] ?? (session.providerId === providerId ? session.modelId : '') : '';
+  const modelId = (activeProfile && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : '';
   const draft = session ? drafts[session.id] ?? '' : '';
-  const canSend = Boolean(session && modelId && draft.trim() && !history.runningId && !history.busy);
+  const canSend = Boolean(session && modelId.trim() && draft.trim() && !history.runningId && !history.busy && !providerSwitching
+    && (!activeProfile?.useKey || activeProfile.hasKey));
+
+  async function selectProvider(nextCompatible: boolean) {
+    setProviderError('');
+    setProviderSwitching(true);
+    try {
+      await window.amadeus.setPlusVibeBillingActive(!nextCompatible);
+      setCatalog([]);
+      setCompatibleActive(nextCompatible);
+    } catch {
+      setProviderError('Не удалось переключить провайдера.');
+    } finally {
+      setProviderSwitching(false);
+    }
+  }
 
   function setDraft(value: string) {
     if (session) setDrafts((current) => ({ ...current, [session.id]: value }));
@@ -50,7 +78,7 @@ function App() {
   }
 
   function sendMessage() {
-    if (canSend && session && history.send(session.id, modelId, draft)) setDraft('');
+    if (canSend && session && history.send(session.id, providerId, modelId.trim(), draft)) setDraft('');
   }
 
   useEffect(() => {
@@ -62,6 +90,7 @@ function App() {
 
   useEffect(() => {
     void window.amadeus.loadSettings().then(setSettings, () => setLoadFailed(true));
+    void window.amadeus.loadCompatibleProfile().then(setCompatible, () => setProviderError('Не удалось загрузить профиль API.'));
     void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
   }, []);
 
@@ -143,6 +172,14 @@ function App() {
           {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
         <footer className="sidebar-footer">
+          <select aria-label="Провайдер API" value={providerId} disabled={!compatible || providerSwitching} onChange={(event) => {
+            void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
+          }}>
+            <option value={PLUSVIBE_PROFILE.id}>{PLUSVIBE_PROFILE.name}</option>
+            {compatible && <option value={compatible.id}>{compatible.name}</option>}
+          </select>
+          <button type="button" aria-haspopup="dialog" aria-controls="compatible-dialog" disabled={providerSwitching} onClick={() => setCompatibleOpen(true)}>Другой API</button>
+          {providerError && <small role="alert">{providerError}</small>}
           <button type="button" aria-haspopup="dialog" aria-controls="plusvibe-dialog" onClick={() => setConnectionOpen(true)}>
             Подключение PlusVibeAPI
           </button>
@@ -177,7 +214,7 @@ function App() {
             <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
             <h1 id="session-title">{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
-          <Billing connectionRevision={connectionRevision} />
+          {!compatibleActive && <Billing connectionRevision={connectionRevision} />}
         </header>
 
         <SessionFeed key={session?.id} session={session} ready={Boolean(data)} />
@@ -203,10 +240,11 @@ function App() {
                 <option>Чат</option>
               </select>
               <ModelPicker
-                key={connectionRevision}
+                key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}`}
+                profile={activeProfile}
                 selectedId={modelId}
                 onSelect={(id) => {
-                  if (session) setModels((current) => ({ ...current, [session.id]: id }));
+                  if (session) setModels((current) => ({ ...current, [modelSlot]: id }));
                 }}
                 onCatalogChange={setCatalog}
                 disabled={!session || Boolean(history.runningId)}
@@ -247,6 +285,15 @@ function App() {
           onClose={cancelSettings}
         />
       </Dialog>
+      <Dialog id="compatible-dialog" labelledBy="compatible-title" open={compatibleOpen} onCancel={() => { if (!compatibleBusy) setCompatibleOpen(false); }}>
+        {compatibleOpen && <CompatibleSettings profile={compatible} busy={compatibleBusy} setBusy={setCompatibleBusy}
+          onClose={() => setCompatibleOpen(false)} onSaved={(profile) => {
+            if (compatibleActive) setCatalog([]);
+            setCompatible(profile);
+            setCompatibleRevision((revision) => revision + 1);
+            setCompatibleOpen(false);
+          }} />}
+      </Dialog>
       <Dialog
         id="plusvibe-dialog"
         labelledBy="plusvibe-title"
@@ -256,8 +303,8 @@ function App() {
         {connectionOpen && <PlusVibeSettings
           onBusyChange={setConnectionBusy}
           onKeyChange={() => {
-            setCatalog([]);
-            setModels({});
+            if (!compatibleActive) setCatalog([]);
+            setModels((current) => Object.fromEntries(Object.entries(current).filter(([slot]) => !slot.endsWith(`:${PLUSVIBE_PROFILE.id}`))));
             setConnectionRevision((revision) => revision + 1);
           }}
         />}

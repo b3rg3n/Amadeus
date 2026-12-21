@@ -4,12 +4,12 @@ import { MessageMarkdown } from './message-markdown';
 import { useFeedScroll } from './use-feed-scroll';
 
 const chatErrors: Record<ChatError, string> = {
-  'no-key': 'Добавьте API-ключ PlusVibeAPI.',
-  unauthorized: 'PlusVibeAPI не принял ключ. Проверьте или замените его.',
+  'no-key': 'Добавьте API-ключ в настройках подключения.',
+  unauthorized: 'Провайдер не принял ключ. Проверьте или замените его.',
   forbidden: 'У ключа нет доступа к этой модели.',
   'rate-limited': 'Слишком много запросов. Попробуйте позже.',
-  network: 'Не удалось связаться с PlusVibeAPI. Проверьте подключение к сети.',
-  unavailable: 'Не удалось начать чат или получить полный ответ PlusVibeAPI.',
+  network: 'Не удалось связаться с провайдером. Проверьте адрес API и подключение к сети.',
+  unavailable: 'Не удалось начать чат или получить полный ответ провайдера.',
 };
 
 export function SessionFeed({ session, ready }: { session?: Session; ready: boolean }) {

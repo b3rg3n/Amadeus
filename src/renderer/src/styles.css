@@ -205,6 +205,12 @@ code {
   background: var(--background-fill);
 }
 
+.session-dialog-form .compatible-auth input {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
+
 .sidebar-footer {
   margin-top: auto;
 }

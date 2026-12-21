@@ -116,13 +116,16 @@ export class WorkspaceStore {
         throw new Error('Запуск уже существует');
       }
       const messages: ChatMessage[] = [];
+      const providerId = input.providerId ?? PLUSVIBE_PROFILE.id;
       for (const turn of session.turns) {
-        if (turn.answer) messages.push({ role: 'user', content: turn.prompt }, { role: 'assistant', content: turn.answer });
+        if (turn.answer && (turn.providerId ?? PLUSVIBE_PROFILE.id) === providerId) {
+          messages.push({ role: 'user', content: turn.prompt }, { role: 'assistant', content: turn.answer });
+        }
       }
       messages.push({ role: 'user', content: input.prompt });
       await this.saveSession({
-        ...session, modelId: input.modelId, updatedAt: new Date().toISOString(),
-        turns: [...session.turns, { runId: input.runId, prompt: input.prompt, answer: '', status: 'running' }],
+        ...session, providerId, modelId: input.modelId, updatedAt: new Date().toISOString(),
+        turns: [...session.turns, { runId: input.runId, providerId, prompt: input.prompt, answer: '', status: 'running' }],
       });
       return { sessionId: input.sessionId, runId: input.runId, modelId: input.modelId, messages };
     });
