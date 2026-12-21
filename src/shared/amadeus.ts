@@ -6,6 +6,7 @@ import type { PlusVibeBilling } from './plusvibe-billing';
 import type { GenerationsQuery, GenerationsResult } from './plusvibe-generations';
 import type { PlusVibePricing } from './plusvibe-pricing';
 import type { CompatibleProfile, CompatibleProfileInput } from './compatible-provider';
+import type { EditDecision } from './edit-preview';
 
 export const GET_VERSION_CHANNEL = 'amadeus:getVersion';
 export const LOAD_SETTINGS_CHANNEL = 'amadeus:loadSettings';
@@ -25,6 +26,7 @@ export const PLUSVIBE_BILLING_CHANNEL = 'amadeus:plusVibeBilling';
 export const LIST_PLUSVIBE_GENERATIONS_CHANNEL = 'amadeus:listPlusVibeGenerations';
 export const START_CHAT_CHANNEL = 'amadeus:startChat';
 export const STOP_CHAT_CHANNEL = 'amadeus:stopChat';
+export const DECIDE_EDIT_CHANNEL = 'amadeus:decideEdit';
 export const CHAT_EVENT_CHANNEL = 'amadeus:chatEvent';
 export const OPEN_MESSAGE_LINK_CHANNEL = 'amadeus:openMessageLink';
 export const LOAD_WORKSPACE_CHANNEL = 'amadeus:loadWorkspace';
@@ -54,6 +56,7 @@ export interface AmadeusApi {
   listPlusVibeGenerations(query: GenerationsQuery): Promise<GenerationsResult>;
   startChat(request: StartSessionChat): Promise<boolean>;
   stopChat(ids: RunIdentity): Promise<void>;
+  decideEdit(input: EditDecision): Promise<void>;
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   openMessageLink(url: string): Promise<void>;
   loadWorkspace(): Promise<Workspace>;

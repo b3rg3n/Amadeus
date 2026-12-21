@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatEvent, RunIdentity } from '../../shared/chat';
 import type { ChatMode } from '../../shared/chat-mode';
+import type { EditPreview } from '../../shared/edit-preview';
 import type { Selection, Session, Workspace } from '../../shared/workspace';
 
 export function useWorkspace() {
@@ -10,6 +11,7 @@ export function useWorkspace() {
   const [historyError, setHistoryError] = useState(false);
   const [runningId, setRunningId] = useState<string>();
   const [stopping, setStopping] = useState(false);
+  const [pendingEdit, setPendingEdit] = useState<(RunIdentity & { preview: EditPreview })>();
   const active = useRef<{ ids: RunIdentity; started: Promise<boolean> } | undefined>(undefined);
 
   function updateSession(id: string, update: (session: Session) => Session) {
@@ -21,10 +23,15 @@ export function useWorkspace() {
   function acceptEvent(event: ChatEvent) {
     const run = active.current;
     if (!run || event.sessionId !== run.ids.sessionId || event.runId !== run.ids.runId || event.type === 'usage') return;
+    if (event.type === 'editPreview') {
+      setPendingEdit({ ...run.ids, preview: event.preview });
+      return;
+    }
     if (event.type !== 'text') {
       active.current = undefined;
       setRunningId(undefined);
       setStopping(false);
+      setPendingEdit(undefined);
     }
     updateSession(event.sessionId, (session) => ({ ...session, turns: session.turns.map((turn) => {
       if (turn.runId !== event.runId) return turn;
@@ -146,5 +153,10 @@ export function useWorkspace() {
     });
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId, stopping, load, select, openProject, createSession, renameSession, deleteSession, send, stop };
+  async function decideEdit(edit: RunIdentity & { preview: EditPreview }, decision: 'approve' | 'reject') {
+    await window.amadeus.decideEdit({ sessionId: edit.sessionId, runId: edit.runId, proposalId: edit.preview.proposalId, decision });
+    setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
+  }
+
+  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId, stopping, pendingEdit, decideEdit, load, select, openProject, createSession, renameSession, deleteSession, send, stop };
 }

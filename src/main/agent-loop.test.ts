@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -26,6 +26,42 @@ function calls(ids: string[]) {
     index, id, type: 'function', function: { name: 'list_files', arguments: '{}' },
   })) } });
 }
+
+it('отклоняет неоднозначную замену, ждёт решения по точной замене и возвращает отказ без записи', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-edit-'));
+  try {
+    const path = join(root, 'note.txt');
+    const original = 'first\r\nrepeat repeat\r\nlast';
+    await writeFile(path, original);
+    const proposal = (id: string, oldText: string) => stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+      index: 0, id, type: 'function', function: { name: 'propose_edit', arguments: JSON.stringify({ path: 'note.txt', old_text: oldText, new_text: 'updated' }) },
+    }] } });
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(proposal('ambiguous', 'repeat'))
+      .mockResolvedValueOnce(proposal('exact', 'last'))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Отказ принят.' }, finish_reason: 'stop' }));
+    const { input, events, runner } = fixture(fetchRequest);
+    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)));
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
+    const event = events.at(-1);
+    if (event?.type !== 'editPreview') throw new Error('Missing preview');
+    expect(event.preview).toMatchObject({ path: 'note.txt', line: 3, oldText: 'last', newText: 'updated' });
+    expect(await readFile(path, 'utf8')).toBe(original);
+    expect(fetchRequest).toHaveBeenCalledTimes(2);
+    const decision = { sessionId: input.sessionId, runId: input.runId, proposalId: event.preview.proposalId, decision: 'reject' as const };
+    expect(() => runner.decideEdit({ ...decision, proposalId: randomUUID() })).toThrow('не активно');
+    runner.decideEdit(decision);
+    expect(() => runner.decideEdit(decision)).toThrow('не активно');
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    const result = (request: number) => JSON.parse(String(fetchRequest.mock.calls[request][1]?.body)).messages.at(-1);
+    expect(JSON.parse(result(1).content)).toEqual({ error: 'Исходный фрагмент встречается несколько раз' });
+    expect(result(2).tool_call_id).toBe('exact');
+    expect(JSON.parse(result(2).content)).toEqual({ status: 'rejected', applied: false });
+    expect(await readFile(path, 'utf8')).toBe(original);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('собирает перемежающиеся фрагменты, проверяет аргументы и возвращает результаты в порядке вызовов', async () => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-agent-'));

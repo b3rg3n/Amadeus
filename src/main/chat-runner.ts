@@ -3,7 +3,9 @@ import { AgentLimitError, MAX_TOOL_CALLS, streamPlusVibeChat } from './plusvibe-
 import { plusVibeErrorReason } from './plusvibe-client';
 import type { ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
-import { isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName } from './project-tools';
+import { EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName } from './project-tools';
+import { randomUUID } from 'node:crypto';
+import type { EditDecision, EditPreview } from '../shared/edit-preview';
 import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 
 const MAX_MODEL_REQUESTS = 8;
@@ -11,6 +13,7 @@ type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools };
+  private pendingEdit?: { ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
     private readonly loadKey: () => Promise<string | undefined>,
@@ -45,6 +48,36 @@ export class ChatRunner {
       if (!tools) throw new Error('Нет разрешения на чтение проекта');
       return tools.execute(name, input, signal);
     });
+  }
+
+  decideEdit(input: EditDecision): void {
+    const pending = this.pendingEdit;
+    if (!pending || pending.proposalId !== input.proposalId || pending.ids.sessionId !== input.sessionId || pending.ids.runId !== input.runId) {
+      throw new Error('Предложение больше не активно');
+    }
+    this.invokeTool(input, 'propose_edit', () => {
+      this.pendingEdit = undefined;
+      pending.resolve(input.decision);
+    });
+  }
+
+  private async reviewEdit(ids: RunIdentity, preview: Omit<EditPreview, 'proposalId'>, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const proposalId = randomUUID();
+    let abort: () => void = () => {};
+    try {
+      const decision = await new Promise<EditDecision['decision']>((resolve, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        this.pendingEdit = { ids, proposalId, resolve };
+        this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...preview } });
+      });
+      signal.throwIfAborted();
+      return decision === 'reject' ? { status: 'rejected', applied: false } : { status: 'approved', applied: false, message: 'Preview approved; disk writes are not available.' };
+    } finally {
+      signal.removeEventListener('abort', abort);
+      if (this.pendingEdit?.proposalId === proposalId) this.pendingEdit = undefined;
+    }
   }
 
   stop(ids: RunIdentity): void {
@@ -83,7 +116,7 @@ export class ChatRunner {
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
     const messages: ChatCompletionMessageParam[] = [...request.messages];
-    const tools = run.mode !== 'chat' && run.projectTools ? projectToolDefinitions() : undefined;
+    const tools = run.mode !== 'chat' && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
     const { signal } = run.controller;
     let used = 0;
 
@@ -124,11 +157,20 @@ export class ChatRunner {
     const parsed = projectToolSchemas[name].safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
     try {
+      if (name === 'propose_edit') {
+        const preview = await this.invokeTool(ids, name, (toolSignal) => {
+          const tools = this.active?.projectTools;
+          if (!tools) throw new Error('Нет разрешения на чтение проекта');
+          return tools.previewEdit(parsed.data, toolSignal);
+        });
+        return JSON.stringify(await this.reviewEdit(ids, preview, signal));
+      }
       const result = await this.executeProjectTool(ids, name, parsed.data);
       signal.throwIfAborted();
       return JSON.stringify(result);
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof EditPreviewError) return JSON.stringify({ error: error.message });
       return JSON.stringify({ error: 'Не удалось выполнить инструмент для указанного пути' });
     }
   }

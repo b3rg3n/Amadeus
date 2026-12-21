@@ -7,8 +7,12 @@ const allowedTools: Record<ChatMode, readonly string[]> = {
   agent: [...readTools, 'propose_edit'],
 };
 
+export function isToolAllowed(mode: ChatMode, name: unknown): boolean {
+  return typeof name === 'string' && allowedTools[mode].includes(name);
+}
+
 export function assertToolAllowed(mode: ChatMode, name: unknown): void {
-  if (typeof name !== 'string' || !allowedTools[mode].includes(name)) {
+  if (!isToolAllowed(mode, name)) {
     throw new Error('Инструмент недоступен в этом режиме');
   }
 }

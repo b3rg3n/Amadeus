@@ -2,6 +2,10 @@ import { constants } from 'node:fs';
 import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { join, isAbsolute, win32, relative, sep } from 'node:path';
 import { z } from 'zod';
+import type { ChatMode } from '../shared/chat-mode';
+import { isToolAllowed } from './tool-permissions';
+
+export class EditPreviewError extends Error {}
 
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_RESULT_CHARS = 20_000;
@@ -13,6 +17,7 @@ export const projectToolSchemas = {
   list_files: z.strictObject({ path: pathSchema.optional() }),
   search_text: z.strictObject({ query: z.string().min(1).max(256), path: pathSchema.optional() }),
   read_file: z.strictObject({ path: pathSchema.min(1) }),
+  propose_edit: z.strictObject({ path: pathSchema.min(1), old_text: z.string().min(1).max(8000), new_text: z.string().max(8000) }),
 };
 export type ProjectToolName = keyof typeof projectToolSchemas;
 
@@ -20,10 +25,11 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
+  propose_edit: 'Preview one exact replacement in an existing text file. old_text must occur exactly once. Waits for the user’s decision; does not write to disk.',
 };
 
-export function projectToolDefinitions() {
-  return (Object.keys(projectToolSchemas) as ProjectToolName[]).map((name) => ({
+export function projectToolDefinitions(mode: ChatMode) {
+  return (Object.keys(projectToolSchemas) as ProjectToolName[]).filter((name) => isToolAllowed(mode, name)).map((name) => ({
     type: 'function' as const,
     function: { name, description: toolDescriptions[name], parameters: z.toJSONSchema(projectToolSchemas[name]) },
   }));
@@ -60,6 +66,7 @@ export class ProjectTools {
         const text = await this.read(path, signal);
         return { path, text: text.slice(0, MAX_RESULT_CHARS), truncated: text.length > MAX_RESULT_CHARS };
       }
+      case 'propose_edit': return this.previewEdit(input, signal);
       case 'list_files': {
         const { path = '' } = projectToolSchemas.list_files.parse(input);
         const { files, truncated } = await this.collect(path, signal);
@@ -89,6 +96,16 @@ export class ProjectTools {
       }
       default: throw new Error('Неизвестный инструмент');
     }
+  }
+
+  async previewEdit(input: unknown, signal: AbortSignal) {
+    const { path, old_text, new_text } = projectToolSchemas.propose_edit.parse(input);
+    const text = await this.read(path, signal);
+    const offset = text.indexOf(old_text);
+    if (offset === -1) throw new EditPreviewError('Исходный фрагмент не найден');
+    if (text.indexOf(old_text, offset + 1) !== -1) throw new EditPreviewError('Исходный фрагмент встречается несколько раз');
+    if (old_text === new_text) throw new EditPreviewError('Фрагменты совпадают');
+    return { path, line: text.slice(0, offset).split(/\r\n|\n|\r/).length, oldText: old_text, newText: new_text };
   }
 
   private async resolve(path: string) {

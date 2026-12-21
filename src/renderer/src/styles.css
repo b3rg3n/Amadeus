@@ -535,6 +535,28 @@ code {
   font-size: 12px;
 }
 
+.edit-preview {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.edit-preview pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 8px 0;
+}
+
+.edit-preview :is(del, ins) {
+  display: block;
+  padding: 4px 8px;
+  text-decoration: none;
+}
+
+.edit-preview del { background: #47272c; color: #ffd6d9; }
+.edit-preview ins { background: #183b2c; color: #d0f5de; }
+
 .model-picker {
   flex: 1 1 280px;
   min-width: 0;

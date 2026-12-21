@@ -1,4 +1,6 @@
-import type { ChatError } from '../../shared/chat';
+import type { ChatError, RunIdentity } from '../../shared/chat';
+import type { EditDecision, EditPreview } from '../../shared/edit-preview';
+import { EditPreviewCard } from './edit-preview-card';
 import type { Session } from '../../shared/workspace';
 import { MessageMarkdown } from './message-markdown';
 import { useFeedScroll } from './use-feed-scroll';
@@ -13,7 +15,12 @@ const chatErrors: Record<ChatError, string> = {
   'agent-limit': 'Достигнут лимит задачи: до 8 запросов модели и 20 вызовов инструментов.',
 };
 
-export function SessionFeed({ session, ready }: { session?: Session; ready: boolean }) {
+type PendingEdit = RunIdentity & { preview: EditPreview };
+
+export function SessionFeed({ session, ready, pendingEdit, onEditDecision }: {
+  session?: Session; ready: boolean; pendingEdit?: PendingEdit;
+  onEditDecision: (edit: PendingEdit, decision: EditDecision['decision']) => Promise<void>;
+}) {
   const { feedRef, contentRef, atEnd, jumpToEnd } = useFeedScroll();
 
   return (
@@ -32,7 +39,9 @@ export function SessionFeed({ session, ready }: { session?: Session; ready: bool
               <article className="message message-assistant">
                 <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
                 {turn.answer && <MessageMarkdown text={turn.answer} />}
-                {turn.status === 'running' && !turn.answer && <p role="status">Ожидаем ответ…</p>}
+                {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
+                  ? <EditPreviewCard key={pendingEdit.preview.proposalId} preview={pendingEdit.preview} onDecision={(decision) => onEditDecision(pendingEdit, decision)} />
+                  : turn.status === 'running' && !turn.answer && <p role="status">Ожидаем ответ…</p>}
                 {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
                 {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
                 {turn.status === 'interrupted' && <p role="status">Ответ прерван.</p>}

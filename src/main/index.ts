@@ -6,6 +6,7 @@ import {
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
   STOP_CHAT_CHANNEL,
+  DECIDE_EDIT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
   LIST_PLUSVIBE_PRICING_CHANNEL,
   LOAD_COMPATIBLE_PROFILE_CHANNEL,
@@ -31,6 +32,7 @@ import {
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
 import { runIdentitySchema } from '../shared/chat';
+import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
@@ -265,7 +267,7 @@ app.whenReady().then(async () => {
   let plusVibeRun = false;
   const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
     const saved = workspace.recordEvent(event);
-    if (event.type === 'text' || event.type === 'usage') {
+    if (event.type === 'text' || event.type === 'usage' || event.type === 'editPreview') {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {
@@ -341,6 +343,10 @@ app.whenReady().then(async () => {
     const ids = runIdentitySchema.safeParse(input);
     if (!ids.success) throw new Error('Некорректный идентификатор запуска');
     chat.stop(ids.data);
+  });
+  ipcMain.handle(DECIDE_EDIT_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    chat.decideEdit(editDecisionSchema.parse(input));
   });
   ipcMain.handle(OPEN_MESSAGE_LINK_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);

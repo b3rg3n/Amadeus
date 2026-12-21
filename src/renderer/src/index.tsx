@@ -231,7 +231,7 @@ function App() {
           {!compatibleActive && <Billing connectionRevision={connectionRevision} />}
         </header>
 
-        <SessionFeed key={session?.id} session={session} ready={Boolean(data)} />
+        <SessionFeed key={session?.id} session={session} ready={Boolean(data)} pendingEdit={history.pendingEdit} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
@@ -280,7 +280,7 @@ function App() {
             <p id="chat-mode-description" className="chat-mode-description">
               {modeUnavailable || (mode === 'chat' ? 'Чат без инструментов.' : mode === 'plan'
                 ? 'План: модель может просматривать список файлов, искать и читать текст проекта.'
-                : 'Агент: модель может читать проект. Предложение правок будет подключено на следующем шаге.')}
+                : 'Агент: модель может читать проект и предлагать правки на просмотр.')}
             </p>
             {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
           </form>

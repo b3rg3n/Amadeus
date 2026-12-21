@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { EditPreview } from './edit-preview';
 
 export const runIdentitySchema = z.object({ sessionId: z.uuid(), runId: z.uuid() });
 
@@ -15,6 +16,7 @@ export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited'
 export type ChatEvent = RunIdentity & (
   | { type: 'text'; text: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | { type: 'editPreview'; preview: EditPreview }
   | { type: 'done' }
   | { type: 'cancelled' }
   | { type: 'error'; reason: ChatError }
