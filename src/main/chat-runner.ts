@@ -3,9 +3,9 @@ import { AgentLimitError, MAX_TOOL_CALLS, streamPlusVibeChat } from './plusvibe-
 import { plusVibeErrorReason } from './plusvibe-client';
 import type { ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
-import { EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName } from './project-tools';
+import { EditConflictError, EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName, type PreparedEdit } from './project-tools';
 import { randomUUID } from 'node:crypto';
-import type { EditDecision, EditPreview } from '../shared/edit-preview';
+import type { EditDecision, EditOutcome } from '../shared/edit-preview';
 import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 
 const MAX_MODEL_REQUESTS = 8;
@@ -61,7 +61,7 @@ export class ChatRunner {
     });
   }
 
-  private async reviewEdit(ids: RunIdentity, preview: Omit<EditPreview, 'proposalId'>, signal: AbortSignal) {
+  private async reviewEdit(ids: RunIdentity, edit: PreparedEdit, tools: ProjectTools, signal: AbortSignal) {
     signal.throwIfAborted();
     const proposalId = randomUUID();
     let abort: () => void = () => {};
@@ -70,10 +70,22 @@ export class ChatRunner {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
         this.pendingEdit = { ids, proposalId, resolve };
-        this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...preview } });
+        this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...edit.preview } });
       });
       signal.throwIfAborted();
-      return decision === 'reject' ? { status: 'rejected', applied: false } : { status: 'approved', applied: false, message: 'Preview approved; disk writes are not available.' };
+      let outcome: EditOutcome = 'rejected';
+      if (decision === 'approve') {
+        try {
+          await tools.applyEdit(edit, signal);
+          outcome = 'applied';
+        } catch (error) {
+          signal.throwIfAborted();
+          outcome = error instanceof EditConflictError ? 'conflict' : 'failed';
+        }
+      }
+      this.emit({ ...ids, type: 'editOutcome', path: edit.preview.path, outcome });
+      return { status: outcome, applied: outcome === 'applied',
+        ...(outcome === 'conflict' && { message: 'The file changed after preview. Read it again and propose a new diff.' }) };
     } finally {
       signal.removeEventListener('abort', abort);
       if (this.pendingEdit?.proposalId === proposalId) this.pendingEdit = undefined;
@@ -158,12 +170,12 @@ export class ChatRunner {
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
     try {
       if (name === 'propose_edit') {
-        const preview = await this.invokeTool(ids, name, (toolSignal) => {
+        const { edit, tools } = await this.invokeTool(ids, name, async (toolSignal) => {
           const tools = this.active?.projectTools;
           if (!tools) throw new Error('Нет разрешения на чтение проекта');
-          return tools.previewEdit(parsed.data, toolSignal);
+          return { tools, edit: await tools.previewEdit(parsed.data, toolSignal) };
         });
-        return JSON.stringify(await this.reviewEdit(ids, preview, signal));
+        return JSON.stringify(await this.reviewEdit(ids, edit, tools, signal));
       }
       const result = await this.executeProjectTool(ids, name, parsed.data);
       signal.throwIfAborted();

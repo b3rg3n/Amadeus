@@ -231,7 +231,7 @@ function App() {
           {!compatibleActive && <Billing connectionRevision={connectionRevision} />}
         </header>
 
-        <SessionFeed key={session?.id} session={session} ready={Boolean(data)} pendingEdit={history.pendingEdit} onEditDecision={history.decideEdit} />
+        <SessionFeed key={session?.id} session={session} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>

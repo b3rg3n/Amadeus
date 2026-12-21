@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { EditPreview } from './edit-preview';
+import type { EditOutcome, EditPreview } from './edit-preview';
 
 export const runIdentitySchema = z.object({ sessionId: z.uuid(), runId: z.uuid() });
 
@@ -17,6 +17,7 @@ export type ChatEvent = RunIdentity & (
   | { type: 'text'; text: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number }
   | { type: 'editPreview'; preview: EditPreview }
+  | { type: 'editOutcome'; path: string; outcome: EditOutcome }
   | { type: 'done' }
   | { type: 'cancelled' }
   | { type: 'error'; reason: ChatError }

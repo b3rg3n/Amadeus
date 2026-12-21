@@ -140,7 +140,7 @@ export class WorkspaceStore {
 
   recordEvent(event: ChatEvent): Promise<void> {
     return this.enqueue(async () => {
-      if (event.type === 'usage' || event.type === 'editPreview') return;
+      if (event.type === 'usage' || event.type === 'editPreview' || event.type === 'editOutcome') return;
       const session = this.sessions.get(event.sessionId);
       const turn = session?.turns.at(-1);
       if (!session || turn?.runId !== event.runId || turn.status !== 'running') return;

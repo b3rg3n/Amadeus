@@ -267,7 +267,7 @@ app.whenReady().then(async () => {
   let plusVibeRun = false;
   const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
     const saved = workspace.recordEvent(event);
-    if (event.type === 'text' || event.type === 'usage' || event.type === 'editPreview') {
+    if (event.type === 'text' || event.type === 'usage' || event.type === 'editPreview' || event.type === 'editOutcome') {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {

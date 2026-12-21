@@ -1,11 +1,19 @@
-import { constants } from 'node:fs';
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { lstat, open, opendir, realpath } from 'node:fs/promises';
-import { join, isAbsolute, win32, relative, sep } from 'node:path';
+import { dirname, join, isAbsolute, win32, relative, sep } from 'node:path';
 import { z } from 'zod';
 import type { ChatMode } from '../shared/chat-mode';
 import { isToolAllowed } from './tool-permissions';
 
 export class EditPreviewError extends Error {}
+export class EditConflictError extends Error {}
+
+export interface PreparedEdit {
+  preview: { path: string; line: number; oldText: string; newText: string };
+  original: { target: string; text: string; info: Stats };
+  replacement: string;
+}
 
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_RESULT_CHARS = 20_000;
@@ -25,7 +33,7 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
-  propose_edit: 'Preview one exact replacement in an existing text file. old_text must occur exactly once. Waits for the user’s decision; does not write to disk.',
+  propose_edit: 'Propose one replacement in an existing text file. old_text must occur exactly once. The change is applied only if the user approves and the file is unchanged.',
 };
 
 export function projectToolDefinitions(mode: ChatMode) {
@@ -66,7 +74,7 @@ export class ProjectTools {
         const text = await this.read(path, signal);
         return { path, text: text.slice(0, MAX_RESULT_CHARS), truncated: text.length > MAX_RESULT_CHARS };
       }
-      case 'propose_edit': return this.previewEdit(input, signal);
+      case 'propose_edit': return (await this.previewEdit(input, signal)).preview;
       case 'list_files': {
         const { path = '' } = projectToolSchemas.list_files.parse(input);
         const { files, truncated } = await this.collect(path, signal);
@@ -98,14 +106,49 @@ export class ProjectTools {
     }
   }
 
-  async previewEdit(input: unknown, signal: AbortSignal) {
+  async previewEdit(input: unknown, signal: AbortSignal): Promise<PreparedEdit> {
     const { path, old_text, new_text } = projectToolSchemas.propose_edit.parse(input);
-    const text = await this.read(path, signal);
-    const offset = text.indexOf(old_text);
+    const original = await this.readSnapshot(path, signal);
+    const { text } = original;
+    const eol = text.match(/\r\n|\n|\r/)?.[0] ?? '\n';
+    const oldText = text.includes(old_text) ? old_text : old_text.replace(/\r\n|\n|\r/g, eol);
+    const offset = text.indexOf(oldText);
     if (offset === -1) throw new EditPreviewError('Исходный фрагмент не найден');
-    if (text.indexOf(old_text, offset + 1) !== -1) throw new EditPreviewError('Исходный фрагмент встречается несколько раз');
-    if (old_text === new_text) throw new EditPreviewError('Фрагменты совпадают');
-    return { path, line: text.slice(0, offset).split(/\r\n|\n|\r/).length, oldText: old_text, newText: new_text };
+    if (text.indexOf(oldText, offset + 1) !== -1) throw new EditPreviewError('Исходный фрагмент встречается несколько раз');
+    const end = offset + oldText.length;
+    if ([offset, end].some((position) => text.slice(position - 1, position + 1) === '\r\n')) {
+      throw new EditPreviewError('Фрагмент разрывает перевод строки');
+    }
+    const newText = new_text.replace(/\r\n|\n|\r/g, oldText.match(/\r\n|\n|\r/)?.[0] ?? eol);
+    if (oldText === newText) throw new EditPreviewError('Фрагменты совпадают');
+    const replacement = text.slice(0, offset) + newText + text.slice(end);
+    if (Buffer.byteLength(replacement) > MAX_FILE_BYTES) throw new EditPreviewError('Результат слишком большой');
+    if (invalidText(replacement)) throw new EditPreviewError('Результат содержит бинарные данные или ключ');
+    return { original, replacement, preview: { path, line: text.slice(0, offset).split(/\r\n|\n|\r/).length, oldText, newText } };
+  }
+
+  async applyEdit(edit: PreparedEdit, signal: AbortSignal): Promise<void> {
+    const current = await this.readSnapshot(edit.preview.path, signal).catch(() => { throw new EditConflictError(); });
+    const { original, replacement } = edit;
+    const { target, info } = current;
+    if (target !== original.target || current.text !== original.text || !sameFile(info, original.info)) throw new EditConflictError();
+    const temporary = join(dirname(target), `.amadeus-edit-${randomUUID()}.tmp`);
+    signal.throwIfAborted();
+    const staged = openSync(temporary, 'wx', info.mode & 0o777);
+    try {
+      try { writeFileSync(staged, replacement); } finally { closeSync(staged); }
+      if (process.platform !== 'win32') chmodSync(temporary, info.mode & 0o777);
+      // Check again after staging, immediately before the atomic replacement.
+      try {
+        if (!matchesSnapshot(original)) throw new EditConflictError();
+      } catch {
+        throw new EditConflictError();
+      }
+      signal.throwIfAborted();
+      renameSync(temporary, target);
+    } finally {
+      try { rmSync(temporary, { force: true }); } catch { /* Best-effort cleanup after a filesystem error. */ }
+    }
   }
 
   private async resolve(path: string) {
@@ -126,6 +169,11 @@ export class ProjectTools {
   }
 
   private async read(path: string, signal: AbortSignal): Promise<string> {
+    // Preserve the existing tool output contract for files with a UTF-8 BOM.
+    return (await this.readSnapshot(path, signal)).text.replace(/^\ufeff/, '');
+  }
+
+  private async readSnapshot(path: string, signal: AbortSignal) {
     const { target, info } = await this.resolve(path);
     if (!info.isFile() || info.nlink !== 1 || info.size > MAX_FILE_BYTES) throw new Error('Файл недоступен или слишком большой');
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -144,12 +192,12 @@ export class ProjectTools {
         length += bytesRead;
       }
       if (length > MAX_FILE_BYTES) throw new Error('Файл слишком большой');
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
-      if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) || /-----BEGIN [^-\r\n]*PRIVATE KEY-----/.test(text)) throw new Error('Бинарный файл или ключ');
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, length));
+      if (invalidText(text)) throw new Error('Бинарный файл или ключ');
       const final = await this.resolve(path);
-      if (final.info.ino !== opened.ino || final.info.dev !== opened.dev) throw new Error('Файл изменился');
+      if (!sameFile(final.info, opened)) throw new Error('Файл изменился');
       signal.throwIfAborted();
-      return text;
+      return { target, text, info: final.info };
     } finally {
       await handle.close();
     }
@@ -187,4 +235,31 @@ export class ProjectTools {
     await walk(parts(path).join('/'), 0);
     return { files, truncated };
   }
+}
+
+function matchesSnapshot({ target, text, info }: PreparedEdit['original']): boolean {
+  if (realpathSync(target) !== target || !sameFile(lstatSync(target), info)) return false;
+  const file = openSync(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    if (!sameFile(fstatSync(file), info)) return false;
+    const buffer = Buffer.alloc(info.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const bytes = readSync(file, buffer, length, buffer.length - length, length);
+      if (!bytes) break;
+      length += bytes;
+    }
+    return buffer.subarray(0, length).equals(Buffer.from(text)) && realpathSync(target) === target && sameFile(lstatSync(target), info);
+  } finally {
+    closeSync(file);
+  }
+}
+
+function sameFile(a: Stats, b: Stats): boolean {
+  return a.isFile() && a.nlink === 1 && a.ino === b.ino && a.dev === b.dev && a.size === b.size
+    && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.mode === b.mode;
+}
+
+function invalidText(text: string): boolean {
+  return /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) || /-----BEGIN [^-\r\n]*PRIVATE KEY-----/.test(text);
 }

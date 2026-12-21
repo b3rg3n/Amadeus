@@ -23,7 +23,7 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
       <del>{preview.oldText.split(/\r\n|\n|\r/).map((line) => `− ${line}`).join('\n')}</del>
       {preview.newText && <ins>{preview.newText.split(/\r\n|\n|\r/).map((line) => `+ ${line}`).join('\n')}</ins>}
     </code></pre>
-    <p>В предпросмотре подтверждение не записывает изменения на диск.</p>
+    <p>«Применить» запишет правку, если файл не изменился после предпросмотра.</p>
     {failed && <p role="alert">Не удалось отправить решение.</p>}
     <div className="appearance-actions">
       <button type="button" disabled={busy} onClick={() => void decide('reject')}>Отклонить</button>

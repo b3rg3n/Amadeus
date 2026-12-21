@@ -27,6 +27,48 @@ function calls(ids: string[]) {
   })) } });
 }
 
+it.each(['applied', 'conflict', 'cancelled'] as const)('применение правки: %s', async (outcome) => {
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-apply-'));
+  try {
+    const path = join(root, 'note.txt');
+    const original = '\ufefffirst\r\nold\r\nend\r\n';
+    await writeFile(path, original);
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+        index: 0, type: 'function', id: 'edit', function: {
+          name: 'propose_edit', arguments: JSON.stringify({ path: 'note.txt', old_text: 'old\nend', new_text: 'new\nend' }),
+        },
+      }] } }))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
+    const { input, events, runner } = fixture(fetchRequest);
+    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)));
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
+    const event = events.at(-1);
+    if (event?.type !== 'editPreview') throw new Error('Missing preview');
+    const decision = { sessionId: input.sessionId, runId: input.runId, proposalId: event.preview.proposalId, decision: 'approve' as const };
+    expect(await readFile(path, 'utf8')).toBe(original);
+    if (outcome === 'cancelled') {
+      runner.stop(input);
+      expect(() => runner.decideEdit(decision)).toThrow();
+      expect(await readFile(path, 'utf8')).toBe(original);
+      expect(fetchRequest).toHaveBeenCalledOnce();
+      return;
+    }
+    const external = original.replace('first', 'other');
+    if (outcome === 'conflict') await writeFile(path, external);
+    runner.decideEdit(decision);
+    expect(() => runner.decideEdit(decision)).toThrow('не активно');
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'editOutcome', outcome }));
+    const tool = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages.at(-1);
+    expect(JSON.parse(tool.content)).toMatchObject({ status: outcome, applied: outcome === 'applied' });
+    if (outcome === 'conflict') expect(JSON.parse(tool.content).message).toContain('new diff');
+    expect(await readFile(path, 'utf8')).toBe(outcome === 'conflict' ? external : original.replace('old', 'new'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('отклоняет неоднозначную замену, ждёт решения по точной замене и возвращает отказ без записи', async () => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-edit-'));
   try {

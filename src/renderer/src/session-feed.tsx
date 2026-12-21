@@ -1,5 +1,5 @@
-import type { ChatError, RunIdentity } from '../../shared/chat';
-import type { EditDecision, EditPreview } from '../../shared/edit-preview';
+import type { ChatError, ChatEvent, RunIdentity } from '../../shared/chat';
+import type { EditDecision, EditOutcome, EditPreview } from '../../shared/edit-preview';
 import { EditPreviewCard } from './edit-preview-card';
 import type { Session } from '../../shared/workspace';
 import { MessageMarkdown } from './message-markdown';
@@ -16,9 +16,14 @@ const chatErrors: Record<ChatError, string> = {
 };
 
 type PendingEdit = RunIdentity & { preview: EditPreview };
+const editMessages: Record<EditOutcome, string> = {
+  applied: 'Правка применена', rejected: 'Правка отклонена',
+  conflict: 'Файл изменился. Модель получила запрос на новый diff', failed: 'Не удалось записать правку',
+};
 
-export function SessionFeed({ session, ready, pendingEdit, onEditDecision }: {
+export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDecision }: {
   session?: Session; ready: boolean; pendingEdit?: PendingEdit;
+  editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
   onEditDecision: (edit: PendingEdit, decision: EditDecision['decision']) => Promise<void>;
 }) {
   const { feedRef, contentRef, atEnd, jumpToEnd } = useFeedScroll();
@@ -39,6 +44,7 @@ export function SessionFeed({ session, ready, pendingEdit, onEditDecision }: {
               <article className="message message-assistant">
                 <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
                 {turn.answer && <MessageMarkdown text={turn.answer} />}
+                {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
                   ? <EditPreviewCard key={pendingEdit.preview.proposalId} preview={pendingEdit.preview} onDecision={(decision) => onEditDecision(pendingEdit, decision)} />
                   : turn.status === 'running' && !turn.answer && <p role="status">Ожидаем ответ…</p>}

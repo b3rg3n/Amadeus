@@ -12,6 +12,7 @@ export function useWorkspace() {
   const [runningId, setRunningId] = useState<string>();
   const [stopping, setStopping] = useState(false);
   const [pendingEdit, setPendingEdit] = useState<(RunIdentity & { preview: EditPreview })>();
+  const [editOutcome, setEditOutcome] = useState<Extract<ChatEvent, { type: 'editOutcome' }>>();
   const active = useRef<{ ids: RunIdentity; started: Promise<boolean> } | undefined>(undefined);
 
   function updateSession(id: string, update: (session: Session) => Session) {
@@ -25,6 +26,10 @@ export function useWorkspace() {
     if (!run || event.sessionId !== run.ids.sessionId || event.runId !== run.ids.runId || event.type === 'usage') return;
     if (event.type === 'editPreview') {
       setPendingEdit({ ...run.ids, preview: event.preview });
+      return;
+    }
+    if (event.type === 'editOutcome') {
+      setEditOutcome(event);
       return;
     }
     if (event.type !== 'text') {
@@ -121,6 +126,7 @@ export function useWorkspace() {
     const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode });
     active.current = { ids, started };
     setRunningId(sessionId);
+    setEditOutcome(undefined);
     setError('');
     updateSession(sessionId, (session) => ({
       ...session, providerId, modelId, updatedAt: new Date().toISOString(),
@@ -158,5 +164,5 @@ export function useWorkspace() {
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId, stopping, pendingEdit, decideEdit, load, select, openProject, createSession, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId, stopping, pendingEdit, editOutcome, decideEdit, load, select, openProject, createSession, renameSession, deleteSession, send, stop };
 }
