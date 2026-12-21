@@ -17,7 +17,7 @@ export const startSessionChatSchema = z.object({
   modelId: modelIdSchema, prompt: z.string().refine((text) => Boolean(text.trim())),
 });
 
-const chatErrorSchema = z.enum(['no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable'] satisfies ChatError[]);
+const chatErrorSchema = z.enum(['no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable', 'agent-limit'] satisfies ChatError[]);
 export const sessionSchema = z.object({
   id: sessionIdSchema,
   projectId: z.uuid(),

@@ -24,7 +24,7 @@ export function createOpenAIClient(baseURL: string, apiKey: string | null, timeo
   });
 }
 
-export function plusVibeErrorReason(error: unknown): Exclude<ChatError, 'no-key'> {
+export function plusVibeErrorReason(error: unknown): Exclude<ChatError, 'no-key' | 'agent-limit'> {
   if (error instanceof APIConnectionError) return 'network';
   if (error instanceof APIError) {
     switch (error.status) {

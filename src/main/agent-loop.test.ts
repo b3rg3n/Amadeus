@@ -1,0 +1,92 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import type { ChatEvent, ChatRequest } from '../shared/chat';
+import { ChatRunner } from './chat-runner';
+import { streamPlusVibeChat } from './plusvibe-chat';
+import { ProjectTools } from './project-tools';
+
+function fixture(fetchRequest: typeof fetch) {
+  const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
+  const events: ChatEvent[] = [];
+  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round));
+  return { input, events, runner };
+}
+
+function stream(...chunks: { delta: object; finish_reason?: string }[]) {
+  const data = chunks.map((chunk) => `data: ${JSON.stringify({ choices: [{ index: 0, ...chunk }] })}\n\n`).join('');
+  return new Response(`${data}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+}
+
+function calls(ids: string[]) {
+  return stream({ finish_reason: 'tool_calls', delta: { tool_calls: ids.map((id, index) => ({
+    index, id, type: 'function', function: { name: 'list_files', arguments: '{}' },
+  })) } });
+}
+
+it('собирает перемежающиеся фрагменты, проверяет аргументы и возвращает результаты в порядке вызовов', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-agent-'));
+  try {
+    await writeFile(join(root, 'note.txt'), 'fixture file contents');
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream({ delta: { content: 'Читаю. ', tool_calls: [
+        { index: 1, id: 'bad', type: 'function', function: { name: 'read_file', arguments: '{"path":5}' } },
+        { index: 0, id: 'ca', type: 'function', function: { name: 'read_', arguments: '{"path":"note' } },
+      ] } }, { delta: { tool_calls: [
+        { index: 0, id: 'll', function: { name: 'file', arguments: '.txt"}' } },
+        { index: 2, id: 'invalid', type: 'function', function: { name: 'list_files', arguments: '{' } },
+        { index: 3, id: 'denied', type: 'function', function: { name: 'write_file', arguments: '{}' } },
+      ] }, finish_reason: 'tool_calls' }))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Файл прочитан.' }, finish_reason: 'stop' }));
+    const { input, events, runner } = fixture(fetchRequest);
+    const tools = new ProjectTools(await realpath(root));
+    const execute = vi.spyOn(tools, 'execute');
+    runner.start(input, undefined, 'plan', tools);
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    expect(execute).toHaveBeenCalledExactlyOnceWith('read_file', { path: 'note.txt' }, expect.any(AbortSignal));
+    const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
+    expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(['list_files', 'search_text', 'read_file']);
+    const next = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages;
+    expect(next[1]).toMatchObject({ role: 'assistant', content: 'Читаю. ', tool_calls: [{ id: 'call' }, { id: 'bad' }, { id: 'invalid' }, { id: 'denied' }] });
+    expect(next.slice(2).map((item: { tool_call_id: string }) => item.tool_call_id)).toEqual(['call', 'bad', 'invalid', 'denied']);
+    expect(JSON.parse(next[2].content)).toMatchObject({ text: 'fixture file contents' });
+    for (const item of next.slice(3)) expect(JSON.parse(item.content)).toHaveProperty('error');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each([{ batch: 1, requests: 8, executed: 7 }, { batch: 10, requests: 3, executed: 20 }])(
+  'останавливает бесконечный сценарий: пакет из $batch вызовов', async ({ batch, requests, executed }) => {
+    const fetchRequest = vi.fn<typeof fetch>().mockImplementation(async () => calls(Array.from({ length: batch }, (_, index) => `call-${index}`)));
+    const { input, events, runner } = fixture(fetchRequest);
+    const tools = new ProjectTools('unused');
+    const execute = vi.spyOn(tools, 'execute').mockResolvedValue({ files: [] });
+    runner.start(input, undefined, 'agent', tools);
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'agent-limit' }));
+    expect(fetchRequest).toHaveBeenCalledTimes(requests);
+    expect(execute).toHaveBeenCalledTimes(executed);
+  },
+);
+
+it('отменяет активный инструмент и не запускает второй вызов или продолжение', async () => {
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(['first', 'second']));
+  const { input, events, runner } = fixture(fetchRequest);
+  const tools = new ProjectTools('unused');
+  let finish!: () => void;
+  const execute = vi.spyOn(tools, 'execute').mockImplementation((_, __, signal) => new Promise((resolve) => {
+    finish = () => resolve({ files: [] });
+    signal.addEventListener('abort', finish, { once: true });
+  }));
+  runner.start(input, undefined, 'plan', tools);
+  await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
+  runner.stop(input);
+  expect(execute.mock.calls[0][2].aborted).toBe(true);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(execute).toHaveBeenCalledOnce();
+  expect(fetchRequest).toHaveBeenCalledOnce();
+  expect(events).toEqual([{ sessionId: input.sessionId, runId: input.runId, type: 'cancelled' }]);
+});

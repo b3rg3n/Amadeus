@@ -1,9 +1,13 @@
 import type { ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
-import { streamPlusVibeChat } from './plusvibe-chat';
+import { AgentLimitError, MAX_TOOL_CALLS, streamPlusVibeChat } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
 import type { ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
-import type { ProjectTools, ProjectToolName } from './project-tools';
+import { isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName } from './project-tools';
+import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+
+const MAX_MODEL_REQUESTS = 8;
+type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools };
@@ -18,7 +22,7 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: { baseURL: string; key: string | null | undefined }, mode: ChatMode = 'chat', projectTools?: ProjectTools): void {
+  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
     const run = { ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools };
@@ -58,25 +62,74 @@ export class ChatRunner {
     run?.controller.abort();
   }
 
-  private async run(request: ChatRequest, run: NonNullable<ChatRunner['active']>, connection?: { baseURL: string; key: string | null | undefined }): Promise<void> {
+  private async run(request: ChatRequest, run: NonNullable<ChatRunner['active']>, connection?: ChatConnection): Promise<void> {
     let terminal: ChatEvent;
     try {
       const key = connection ? connection.key : await this.loadKey();
       if (this.active !== run) return;
       if (key !== undefined) {
-        for await (const event of this.stream(key, request, run.controller.signal, undefined, connection?.baseURL)) {
-          if (this.active !== run) return;
-          this.emit(event);
-        }
+        await this.complete(key, request, run, connection?.baseURL);
         terminal = { ...run.ids, type: 'done' };
       } else {
         terminal = { ...run.ids, type: 'error', reason: 'no-key' };
       }
     } catch (error) {
-      terminal = { ...run.ids, type: 'error', reason: plusVibeErrorReason(error) };
+      terminal = { ...run.ids, type: 'error', reason: error instanceof AgentLimitError ? 'agent-limit' : plusVibeErrorReason(error) };
     }
     if (this.active !== run) return;
     this.active = undefined;
     this.emit(terminal);
+  }
+
+  private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
+    const messages: ChatCompletionMessageParam[] = [...request.messages];
+    const tools = run.mode !== 'chat' && run.projectTools ? projectToolDefinitions() : undefined;
+    const { signal } = run.controller;
+    let used = 0;
+
+    for (let round = 1; round <= MAX_MODEL_REQUESTS; round++) {
+      signal.throwIfAborted();
+      let continuation = false;
+      for await (const event of this.stream(key, request, signal, undefined, baseURL, tools && { messages, tools })) {
+        signal.throwIfAborted();
+        if (event.type !== 'toolCalls') {
+          this.emit(event);
+          continue;
+        }
+        if (!tools || continuation) throw new Error('Неожиданный вызов инструмента');
+        if (round === MAX_MODEL_REQUESTS || used + event.calls.length > MAX_TOOL_CALLS) throw new AgentLimitError();
+        used += event.calls.length;
+        continuation = true;
+
+        messages.push({ role: 'assistant', content: event.content || null, tool_calls: event.calls });
+        for (const call of event.calls) {
+          signal.throwIfAborted();
+          const content = await this.toolResult(run.ids, call, signal);
+          messages.push({ role: 'tool', tool_call_id: call.id, content });
+        }
+      }
+      if (!continuation) return;
+    }
+  }
+
+  private async toolResult(ids: RunIdentity, call: ChatCompletionMessageFunctionToolCall, signal: AbortSignal): Promise<string> {
+    const { name, arguments: raw } = call.function;
+    if (!isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
+    let input: unknown;
+    try {
+      input = JSON.parse(raw);
+    } catch {
+      return JSON.stringify({ error: 'Аргументы должны быть корректным JSON' });
+    }
+    const parsed = projectToolSchemas[name].safeParse(input);
+    if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
+    try {
+      const result = await this.executeProjectTool(ids, name, parsed.data);
+      signal.throwIfAborted();
+      return JSON.stringify(result);
+    } catch {
+      signal.throwIfAborted();
+      return JSON.stringify({ error: 'Не удалось выполнить инструмент для указанного пути' });
+    }
   }
 }

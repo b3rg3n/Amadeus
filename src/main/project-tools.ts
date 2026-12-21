@@ -16,6 +16,23 @@ export const projectToolSchemas = {
 };
 export type ProjectToolName = keyof typeof projectToolSchemas;
 
+const toolDescriptions: Record<ProjectToolName, string> = {
+  list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
+  search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
+  read_file: 'Read a text file by its project-relative path.',
+};
+
+export function projectToolDefinitions() {
+  return (Object.keys(projectToolSchemas) as ProjectToolName[]).map((name) => ({
+    type: 'function' as const,
+    function: { name, description: toolDescriptions[name], parameters: z.toJSONSchema(projectToolSchemas[name]) },
+  }));
+}
+
+export function isProjectToolName(name: string): name is ProjectToolName {
+  return Object.hasOwn(projectToolSchemas, name);
+}
+
 function excluded(name: string): boolean {
   return /^(?:\.git|node_modules|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.amadeus)$/i.test(name)
     || /^\.env/i.test(name)

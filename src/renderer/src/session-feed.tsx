@@ -10,6 +10,7 @@ const chatErrors: Record<ChatError, string> = {
   'rate-limited': 'Слишком много запросов. Попробуйте позже.',
   network: 'Не удалось связаться с провайдером. Проверьте адрес API и подключение к сети.',
   unavailable: 'Не удалось начать чат или получить полный ответ провайдера.',
+  'agent-limit': 'Достигнут лимит задачи: до 8 запросов модели и 20 вызовов инструментов.',
 };
 
 export function SessionFeed({ session, ready }: { session?: Session; ready: boolean }) {

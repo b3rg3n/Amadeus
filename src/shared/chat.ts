@@ -10,7 +10,7 @@ export const chatRequestSchema = runIdentitySchema.extend({
 export type RunIdentity = z.infer<typeof runIdentitySchema>;
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 export type ChatMessage = ChatRequest['messages'][number];
-export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable';
+export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' | 'agent-limit';
 
 export type ChatEvent = RunIdentity & (
   | { type: 'text'; text: string }
