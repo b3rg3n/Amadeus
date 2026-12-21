@@ -13,9 +13,16 @@ export type ChatRequest = z.infer<typeof chatRequestSchema>;
 export type ChatMessage = ChatRequest['messages'][number];
 export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' | 'agent-limit';
 
+export const chatActivitySchema = z.object({
+  text: z.string().max(1024),
+  time: z.iso.datetime(),
+});
+export type ChatActivity = z.infer<typeof chatActivitySchema>;
+
 export type ChatEvent = RunIdentity & (
   | { type: 'text'; text: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | { type: 'activity'; activity: ChatActivity }
   | { type: 'editPreview'; preview: EditPreview }
   | { type: 'editOutcome'; path: string; outcome: EditOutcome }
   | { type: 'done' }

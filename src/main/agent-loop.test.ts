@@ -166,5 +166,5 @@ it('отменяет активный инструмент и не запуск�
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(execute).toHaveBeenCalledOnce();
   expect(fetchRequest).toHaveBeenCalledOnce();
-  expect(events).toEqual([{ sessionId: input.sessionId, runId: input.runId, type: 'cancelled' }]);
+  expect(events.filter((event) => event.type !== 'activity')).toEqual([{ sessionId: input.sessionId, runId: input.runId, type: 'cancelled' }]);
 });

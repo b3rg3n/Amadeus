@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChatError } from './chat';
+import { chatActivitySchema, type ChatError } from './chat';
 import { modelIdSchema } from './compatible-provider';
 import { PLUSVIBE_PROFILE } from './plusvibe';
 import { chatModeSchema } from './chat-mode';
@@ -31,6 +31,7 @@ export const sessionSchema = z.object({
     mode: chatModeSchema.optional(),
     prompt: z.string(),
     answer: z.string(),
+    activity: z.array(chatActivitySchema).optional(),
     status: z.enum(['running', 'done', 'cancelled', 'error', 'interrupted']),
     error: chatErrorSchema.optional(),
   })),

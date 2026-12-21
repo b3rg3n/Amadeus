@@ -32,7 +32,7 @@ export function useWorkspace() {
       setEditOutcome(event);
       return;
     }
-    if (event.type !== 'text') {
+    if (event.type !== 'text' && event.type !== 'activity') {
       active.current = undefined;
       setRunningId(undefined);
       setStopping(false);
@@ -41,6 +41,7 @@ export function useWorkspace() {
     updateSession(event.sessionId, (session) => ({ ...session, turns: session.turns.map((turn) => {
       if (turn.runId !== event.runId) return turn;
       if (event.type === 'text') return { ...turn, answer: turn.answer + event.text };
+      if (event.type === 'activity') return { ...turn, activity: [...(turn.activity ?? []), event.activity] };
       return { ...turn, status: event.type, error: event.type === 'error' ? event.reason : undefined };
     }) }));
   }

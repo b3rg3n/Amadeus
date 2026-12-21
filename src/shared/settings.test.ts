@@ -14,11 +14,11 @@ describe('Схема настроек', () => {
     expect(settingsSchema.safeParse({ accent: '#E4002G' }).success).toBe(false);
   });
 
-  it.each([65, 82, 100])('принимает непрозрачность %s%%', (surfaceOpacity) => {
+  it.each([20, 65, 82, 100])('принимает непрозрачность %s%%', (surfaceOpacity) => {
     expect(settingsSchema.parse({ surfaceOpacity }).surfaceOpacity).toBe(surfaceOpacity);
   });
 
-  it.each([64, 101, 65.5, '80'])('отклоняет некорректную непрозрачность %s', (surfaceOpacity) => {
+  it.each([19, 101, 65.5, '80'])('отклоняет некорректную непрозрачность %s', (surfaceOpacity) => {
     expect(settingsSchema.safeParse({ surfaceOpacity }).success).toBe(false);
   });
 

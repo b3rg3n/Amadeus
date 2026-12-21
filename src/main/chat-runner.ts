@@ -134,10 +134,17 @@ export class ChatRunner {
 
     for (let round = 1; round <= MAX_MODEL_REQUESTS; round++) {
       signal.throwIfAborted();
+      this.activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
       let continuation = false;
+      let receiving = false;
       for await (const event of this.stream(key, request, signal, undefined, baseURL, tools && { messages, tools })) {
         signal.throwIfAborted();
         if (event.type !== 'toolCalls') {
+          if (event.type === 'text' && !receiving) {
+            receiving = true;
+            this.activity(run.ids, 'Получаем ответ');
+          }
+          if (event.type === 'usage') this.activity(run.ids, `Токены: вход ${event.inputTokens}, выход ${event.outputTokens}`);
           this.emit(event);
           continue;
         }
@@ -150,11 +157,17 @@ export class ChatRunner {
         for (const call of event.calls) {
           signal.throwIfAborted();
           const content = await this.toolResult(run.ids, call, signal);
+          signal.throwIfAborted();
+          this.activity(run.ids, JSON.parse(content).error ? 'Инструмент вернул ошибку' : 'Результат инструмента получен');
           messages.push({ role: 'tool', tool_call_id: call.id, content });
         }
       }
       if (!continuation) return;
     }
+  }
+
+  private activity(ids: RunIdentity, text: string): void {
+    this.emit({ ...ids, type: 'activity', activity: { text, time: new Date().toISOString() } });
   }
 
   private async toolResult(ids: RunIdentity, call: ChatCompletionMessageFunctionToolCall, signal: AbortSignal): Promise<string> {
@@ -169,6 +182,8 @@ export class ChatRunner {
     const parsed = projectToolSchemas[name].safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
     try {
+      const labels = { list_files: 'Просмотр файлов', search_text: 'Поиск по проекту', read_file: 'Чтение файла', propose_edit: 'Подготовка правки' };
+      this.activity(ids, `${labels[name]}${parsed.data.path ? `: ${parsed.data.path.slice(0, 800)}` : ''}`);
       if (name === 'propose_edit') {
         const { edit, tools } = await this.invokeTool(ids, name, async (toolSignal) => {
           const tools = this.active?.projectTools;

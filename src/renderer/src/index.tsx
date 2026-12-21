@@ -38,6 +38,7 @@ function App() {
   const [providerError, setProviderError] = useState('');
   const [models, setModels] = useState<Record<string, string>>({});
   const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
+  const [modelRefresh, setModelRefresh] = useState(0);
   const [modeChoice, setModeChoice] = useState<{ sessionId: string; providerId: string; modelId: string; mode: ChatMode }>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
@@ -187,12 +188,32 @@ function App() {
           {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
         <footer className="sidebar-footer">
+          <label className="sidebar-mode">Режим
+            <select aria-label="Режим" aria-describedby="chat-mode-description" value={mode} disabled={!session || Boolean(history.runningId) || providerSwitching}
+              onChange={(event) => {
+                const choice = chatModeSchema.safeParse(event.currentTarget.value);
+                if (session && choice.success) setModeChoice({ sessionId: session.id, providerId, modelId, mode: choice.data });
+              }}>
+              <option value="chat">Чат</option>
+              <option value="plan" disabled={Boolean(modeUnavailable)}>План</option>
+              <option value="agent" disabled={Boolean(modeUnavailable)}>Агент</option>
+            </select>
+          </label>
+          <p id="chat-mode-description" className="chat-mode-description">
+            {modeUnavailable || (mode === 'chat' ? 'Чат без инструментов.' : mode === 'plan'
+              ? 'План: модель может просматривать список файлов, искать и читать текст проекта.'
+              : 'Агент: модель может читать проект и предлагать правки на просмотр.')}
+          </p>
           <select aria-label="Провайдер API" value={providerId} disabled={!compatible || providerSwitching} onChange={(event) => {
             void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
           }}>
             <option value={PLUSVIBE_PROFILE.id}>{PLUSVIBE_PROFILE.name}</option>
             {compatible && <option value={compatible.id}>{compatible.name}</option>}
           </select>
+          <button type="button" disabled={!modelCatalog || Boolean(history.runningId) || providerSwitching} onClick={() => {
+            setCatalog(undefined);
+            setModelRefresh((revision) => revision + 1);
+          }}>Обновить модели</button>
           <button type="button" aria-haspopup="dialog" aria-controls="compatible-dialog" disabled={providerSwitching} onClick={() => setCompatibleOpen(true)}>LM Studio / Другой API</button>
           {providerError && <small role="alert">{providerError}</small>}
           <button type="button" aria-haspopup="dialog" aria-controls="plusvibe-dialog" onClick={() => setConnectionOpen(true)}>
@@ -251,24 +272,15 @@ function App() {
               }}
             />
             <div className="composer-toolbar">
-              <select aria-label="Режим" aria-describedby="chat-mode-description" value={mode} disabled={!session || Boolean(history.runningId) || providerSwitching}
-                onChange={(event) => {
-                  const choice = chatModeSchema.safeParse(event.currentTarget.value);
-                  if (session && choice.success) setModeChoice({ sessionId: session.id, providerId, modelId, mode: choice.data });
-                }}>
-                <option value="chat">Чат</option>
-                <option value="plan" disabled={Boolean(modeUnavailable)}>План</option>
-                <option value="agent" disabled={Boolean(modeUnavailable)}>Агент</option>
-              </select>
               <ModelPicker
-                key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}`}
+                key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}:${modelRefresh}`}
                 profile={activeProfile}
                 selectedId={modelId}
                 onSelect={(id) => {
                   if (session) setModels((current) => ({ ...current, [modelSlot]: id }));
                 }}
                 onCatalogChange={setCatalog}
-                disabled={!session || Boolean(history.runningId)}
+                disabled={!session || Boolean(history.runningId) || providerSwitching}
               />
               {history.runningId ? (
                 <button type="button" className="accent-button" disabled={history.stopping} onClick={history.stop}>Стоп</button>
@@ -278,11 +290,6 @@ function App() {
                 </button>
               )}
             </div>
-            <p id="chat-mode-description" className="chat-mode-description">
-              {modeUnavailable || (mode === 'chat' ? 'Чат без инструментов.' : mode === 'plan'
-                ? 'План: модель может просматривать список файлов, искать и читать текст проекта.'
-                : 'Агент: модель может читать проект и предлагать правки на просмотр.')}
-            </p>
             {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
           </form>
         </footer>

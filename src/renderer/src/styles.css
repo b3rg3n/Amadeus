@@ -20,6 +20,36 @@
   box-sizing: border-box;
 }
 
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  min-height: 28px;
+  min-width: 28px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 42%, transparent);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--accent, var(--muted));
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
 body, h1, h2, p, pre {
   margin: 0;
 }
@@ -47,7 +77,7 @@ button:enabled, select, summary {
 }
 
 button:enabled:hover, select:hover, summary:hover {
-  background: var(--hover-fill);
+  background-color: var(--hover-fill);
 }
 
 button:disabled {
@@ -76,6 +106,14 @@ code {
 
 .app-shell[data-window-background='system'] {
   background: transparent;
+  --panel-fill: color-mix(in srgb, var(--panel) calc(var(--surface-opacity) * .65), transparent);
+  --hover-fill: color-mix(in srgb, #41434b 50%, transparent);
+  --active-fill: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.app-shell[data-window-background='system'] .sidebar {
+  background: transparent;
+  border-right-color: transparent;
 }
 
 .app-shell-with-titlebar {
@@ -219,11 +257,34 @@ code {
   padding-inline: 12px;
 }
 
+.sidebar-mode {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sidebar-mode select {
+  width: 100%;
+  color: var(--text);
+  font-size: 14px;
+}
+
 .workspace {
   display: grid;
   flex: 1;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
+  min-height: 0;
+  margin: 8px 8px 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--background-fill);
+  overflow: hidden;
+}
+
+.sidebar[inert] + .workspace {
+  margin-left: 8px;
 }
 
 .workspace-header {
@@ -352,10 +413,7 @@ code {
 }
 
 .message {
-  padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-fill);
+  min-width: 0;
   overflow-wrap: anywhere;
   animation: message-enter var(--panel-motion) ease-out;
 }
@@ -372,7 +430,7 @@ code {
 }
 
 .chat-turn + .chat-turn {
-  margin-top: 16px;
+  margin-top: 24px;
 }
 
 .chat-text {
@@ -381,25 +439,86 @@ code {
 
 .message-user {
   width: fit-content;
-  max-width: 88%;
+  max-width: 82%;
   margin-left: auto;
-  background: color-mix(in srgb, #202127 var(--surface-opacity), transparent);
+  padding: 10px 14px;
+  border-radius: 18px 18px 5px 18px;
+  background: color-mix(in srgb, var(--accent) 18%, #24252b);
 }
 
-.message h2 {
+.message-assistant {
+  padding: 0 8px 0 0;
+}
+
+.message-author {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
-  font-size: 13px;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
   font-weight: 600;
 }
 
 .message-mark {
   width: 24px;
   height: 24px;
-  border-radius: 4px;
+  border-radius: 50%;
   font-size: 12px;
+}
+
+.activity-log {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.activity-log summary {
+  width: fit-content;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.activity-count {
+  margin-left: 8px;
+  opacity: .8;
+}
+
+.activity-indicator {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes activity-pulse {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+
+.activity-log ol {
+  max-height: 180px;
+  overflow: auto;
+  list-style: none;
+  padding: 2px 8px;
+  margin: 4px 0 0 10px;
+  border-left: 1px solid var(--border);
+}
+
+.activity-log li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.activity-log time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: .8;
 }
 
 .code-block {
@@ -432,8 +551,6 @@ code {
 .composer-dock {
   position: relative;
   padding: 12px 24px 16px;
-  border-top: 1px solid var(--border);
-  background: var(--background-fill);
 }
 
 .jump-to-end {
@@ -500,7 +617,7 @@ code {
 .composer {
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 16px;
   background: var(--panel-fill);
 }
 
@@ -521,16 +638,12 @@ code {
 .composer-toolbar {
   display: flex;
   align-items: flex-start;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
 }
 
-.composer-toolbar select {
-  background: var(--background-fill);
-}
-
 .chat-mode-description {
-  margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -558,27 +671,43 @@ code {
 .edit-preview ins { background: #183b2c; color: #d0f5de; }
 
 .model-picker {
-  flex: 1 1 280px;
+  flex: 0 1 380px;
   min-width: 0;
 }
 
 .model-picker-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
 }
 
 .model-picker-controls input, .model-picker-controls select {
-  flex: 1 1 132px;
+  width: 100%;
   min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--panel-fill);
+}
+
+.model-picker-controls select {
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23a5a9b5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+}
+
+.model-picker-controls select:enabled:hover {
+  background-color: var(--hover-fill);
+}
+
+.model-picker-controls select option {
+  color: var(--text);
+  background: var(--panel);
 }
 
 .model-picker-controls input {
-  min-height: 36px;
   padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--background-fill);
 }
 
 .model-picker p:not(:empty) {
@@ -726,7 +855,7 @@ code {
 
 .send-button {
   width: 36px;
-  margin-left: auto;
+  flex: none;
   padding: 0;
   font-size: 20px;
   line-height: 1;
@@ -761,7 +890,7 @@ code {
     --panel-motion: 0ms;
   }
 
-  .message {
+  .message, .activity-indicator {
     animation: none;
   }
 }

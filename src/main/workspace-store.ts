@@ -150,6 +150,11 @@ export class WorkspaceStore {
         this.scheduleCheckpoint();
         return;
       }
+      if (event.type === 'activity') {
+        (turn.activity ??= []).push(event.activity);
+        this.scheduleCheckpoint();
+        return;
+      }
       turn.status = event.type;
       if (event.type === 'error') turn.error = event.reason;
       await this.saveSession(session);

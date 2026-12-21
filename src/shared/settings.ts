@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const HEX_ACCENT_PATTERN = /^#[0-9a-fA-F]{6}$/;
-export const MIN_SURFACE_OPACITY = 65;
+export const MIN_SURFACE_OPACITY = 20;
 export const MAX_SURFACE_OPACITY = 100;
 
 export const DEFAULT_SETTINGS = {

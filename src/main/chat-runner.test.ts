@@ -26,7 +26,10 @@ it('передаёт три SSE-фрагмента, usage и ровно одно
   const input = request();
   runner.start(input);
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
-  expect(events.map((event) => event.type)).toEqual(['text', 'text', 'text', 'usage', 'done']);
+  expect(events.map((event) => event.type)).toEqual(['activity', 'activity', 'text', 'text', 'text', 'activity', 'usage', 'done']);
+  expect(events.filter((event) => event.type === 'activity').map((event) => event.activity.text)).toEqual([
+    'Запрос отправляется модели', 'Получаем ответ', 'Токены: вход 4, выход 3',
+  ]);
   expect(events.filter((event) => event.type === 'text').map((event) => event.text).join('')).toBe('Первый второй третий');
   for (const event of events) expect(event).toMatchObject({ sessionId: input.sessionId, runId: input.runId });
   expect(fetchRequest).toHaveBeenCalledOnce();
@@ -55,7 +58,7 @@ it('отменяет только совпадающий запуск и отб�
   const input = request();
   runner.start(input);
   expect(() => runner.start(request())).toThrow('Другой ответ');
-  await vi.waitFor(() => expect(events).toHaveLength(1));
+  await vi.waitFor(() => expect(events.some((event) => event.type === 'text')).toBe(true));
   runner.stop(request());
   expect(activeSignal?.aborted).toBe(false);
   runner.stop(input);
@@ -63,7 +66,7 @@ it('отменяет только совпадающий запуск и отб�
   expect(activeSignal?.aborted).toBe(true);
   release();
   await vi.waitFor(() => expect(closed).toBe(true));
-  expect(events).toEqual([
+  expect(events.filter((event) => event.type !== 'activity')).toEqual([
     { sessionId: input.sessionId, runId: input.runId, type: 'text', text: 'Получено' },
     { sessionId: input.sessionId, runId: input.runId, type: 'cancelled' },
   ]);
@@ -75,7 +78,7 @@ it('не повторяет платный запрос после ошибки 
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
     (key, input, signal) => streamPlusVibeChat(key, input, signal, fetchRequest));
   runner.start(request());
-  await vi.waitFor(() => expect(events).toEqual([expect.objectContaining({ type: 'error', reason: 'unavailable' })]));
+  await vi.waitFor(() => expect(events.filter((event) => event.type !== 'activity')).toEqual([expect.objectContaining({ type: 'error', reason: 'unavailable' })]));
   expect(fetchRequest).toHaveBeenCalledOnce();
 });
 

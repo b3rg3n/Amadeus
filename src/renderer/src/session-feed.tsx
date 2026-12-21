@@ -1,4 +1,4 @@
-import type { ChatError, ChatEvent, RunIdentity } from '../../shared/chat';
+import type { ChatActivity, ChatError, ChatEvent, RunIdentity } from '../../shared/chat';
 import type { EditDecision, EditOutcome, EditPreview } from '../../shared/edit-preview';
 import { EditPreviewCard } from './edit-preview-card';
 import type { Session } from '../../shared/workspace';
@@ -21,6 +21,25 @@ const editMessages: Record<EditOutcome, string> = {
   conflict: 'Файл изменился. Модель получила запрос на новый diff', failed: 'Не удалось записать правку',
 };
 
+const activityTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+function ActivityLog({ entries, running, reviewing }: { entries: ChatActivity[]; running: boolean; reviewing: boolean }) {
+  if (!running && !entries.length) return null;
+  return <details className="activity-log" open={running || undefined}>
+    <summary>
+      {running && <span className="activity-indicator" aria-hidden="true" />}
+      <span role="status">{running ? reviewing ? 'Ожидает решения по правке' : 'Работает…' : 'Журнал работы'}</span>
+      {entries.length > 0 && <span className="activity-count">{entries.length}</span>}
+    </summary>
+    {entries.length > 0 && <ol aria-label="Этапы запроса">
+      {entries.map((entry, index) => <li key={index}>
+        <time dateTime={entry.time}>{activityTime.format(new Date(entry.time))}</time>
+        <span>{entry.text}</span>
+      </li>)}
+    </ol>}
+  </details>;
+}
+
 export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDecision }: {
   session?: Session; ready: boolean; pendingEdit?: PendingEdit;
   editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
@@ -38,16 +57,17 @@ export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDe
           {session?.turns.map((turn) => (
             <div className="chat-turn" key={turn.runId}>
               <article className="message message-user">
-                <h2>Вы</h2>
+                <h2 className="visually-hidden">Вы</h2>
                 <p className="chat-text">{turn.prompt}</p>
               </article>
               <article className="message message-assistant">
-                <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
+                <h2 className="message-author"><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
+                <ActivityLog entries={turn.activity ?? []} running={turn.status === 'running'} reviewing={pendingEdit?.runId === turn.runId} />
                 {turn.answer && <MessageMarkdown text={turn.answer} />}
                 {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
                   ? <EditPreviewCard key={pendingEdit.preview.proposalId} preview={pendingEdit.preview} onDecision={(decision) => onEditDecision(pendingEdit, decision)} />
-                  : turn.status === 'running' && !turn.answer && <p role="status">Ожидаем ответ…</p>}
+                  : null}
                 {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
                 {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
                 {turn.status === 'interrupted' && <p role="status">Ответ прерван.</p>}

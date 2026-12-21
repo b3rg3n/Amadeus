@@ -75,7 +75,7 @@ export function useFeedScroll() {
 
     function onWheel(event: WheelEvent) {
       if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-      const nested = (event.target as Element | null)?.closest('pre, .markdown-table');
+      const nested = (event.target as Element | null)?.closest('pre, .markdown-table, .activity-log ol');
       if (nested && (event.deltaY < 0 ? nested.scrollTop > 0 : nested.scrollHeight - nested.clientHeight - nested.scrollTop > 1)) return;
 
       if (reducedMotion.matches || !event.cancelable) {
