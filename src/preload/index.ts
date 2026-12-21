@@ -8,6 +8,13 @@ import {
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
+  LOAD_WORKSPACE_CHANNEL,
+  OPEN_PROJECT_CHANNEL,
+  SELECT_WORKSPACE_CHANNEL,
+  CREATE_SESSION_CHANNEL,
+  RENAME_SESSION_CHANNEL,
+  DELETE_SESSION_CHANNEL,
+  HISTORY_ERROR_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
@@ -28,6 +35,17 @@ const amadeus: AmadeusApi = {
   startChat: (request) => ipcRenderer.invoke(START_CHAT_CHANNEL, request),
   stopChat: (ids) => ipcRenderer.invoke(STOP_CHAT_CHANNEL, ids),
   openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),
+  loadWorkspace: () => ipcRenderer.invoke(LOAD_WORKSPACE_CHANNEL),
+  openProject: () => ipcRenderer.invoke(OPEN_PROJECT_CHANNEL),
+  selectWorkspace: (selection) => ipcRenderer.invoke(SELECT_WORKSPACE_CHANNEL, selection),
+  createSession: (projectId) => ipcRenderer.invoke(CREATE_SESSION_CHANNEL, projectId),
+  renameSession: (sessionId, title) => ipcRenderer.invoke(RENAME_SESSION_CHANNEL, { sessionId, title }),
+  deleteSession: (sessionId) => ipcRenderer.invoke(DELETE_SESSION_CHANNEL, sessionId),
+  onHistoryError(listener) {
+    const handler = () => listener();
+    ipcRenderer.on(HISTORY_ERROR_CHANNEL, handler);
+    return () => { ipcRenderer.removeListener(HISTORY_ERROR_CHANNEL, handler); };
+  },
   onChatEvent(listener) {
     const handler = (_event: Electron.IpcRendererEvent, payload: ChatEvent) => listener(payload);
     ipcRenderer.on(CHAT_EVENT_CHANNEL, handler);

@@ -11,6 +11,10 @@ export class ChatRunner {
     private readonly stream = streamPlusVibeChat,
   ) {}
 
+  get running(): boolean {
+    return this.active !== undefined;
+  }
+
   start(request: ChatRequest): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;

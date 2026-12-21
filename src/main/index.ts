@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
@@ -10,21 +10,32 @@ import {
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
+  LOAD_WORKSPACE_CHANNEL,
+  OPEN_PROJECT_CHANNEL,
+  SELECT_WORKSPACE_CHANNEL,
+  CREATE_SESSION_CHANNEL,
+  RENAME_SESSION_CHANNEL,
+  DELETE_SESSION_CHANNEL,
+  HISTORY_ERROR_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
-import { chatRequestSchema, runIdentitySchema } from '../shared/chat';
+import { runIdentitySchema } from '../shared/chat';
 import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
+import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore } from './plusvibe-key-store';
 import { listPlusVibeModels } from './plusvibe-models';
 import { supportsSystemBackground } from './window-background';
+import { WorkspaceStore } from './workspace-store';
 
 const SOLID_BACKGROUND = '#101114';
+
+if (!app.requestSingleInstanceLock()) app.exit(0);
 
 app.whenReady().then(async () => {
   const devServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
@@ -66,6 +77,11 @@ app.whenReady().then(async () => {
   });
 
   const { webContents } = window;
+  app.on('second-instance', () => {
+    if (window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
   webContents.on('will-frame-navigate', (event) => event.preventDefault());
   webContents.on('will-redirect', (event) => event.preventDefault());
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -118,19 +134,85 @@ app.whenReady().then(async () => {
     return listPlusVibeModels(await plusVibe.loadKey());
   });
 
-  const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
-    if (!webContents.isDestroyed() && webContents.getURL() === rendererUrl) webContents.send(CHAT_EVENT_CHANNEL, event);
-  });
-  webContents.on('render-process-gone', () => chat.dispose());
-  webContents.on('destroyed', () => chat.dispose());
-  webContents.on('did-start-navigation', (event) => {
-    if (event.isMainFrame && !event.isSameDocument) chat.dispose();
-  });
-  ipcMain.handle(START_CHAT_CHANNEL, (event, input: unknown) => {
+  const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
+  function notifyHistoryError() {
+    if (canSendEvent()) webContents.send(HISTORY_ERROR_CHANNEL);
+  }
+  const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError);
+
+  ipcMain.handle(LOAD_WORKSPACE_CHANNEL, (event) => {
     assertTrustedSender(event);
-    const request = chatRequestSchema.safeParse(input);
+    return workspace.load();
+  });
+  ipcMain.handle(OPEN_PROJECT_CHANNEL, async (event) => {
+    assertTrustedSender(event);
+    const result = await dialog.showOpenDialog(window, { title: 'Открыть папку проекта', properties: ['openDirectory'] });
+    if (!result.canceled && result.filePaths[0]) return workspace.openProject(result.filePaths[0]);
+  });
+  ipcMain.handle(SELECT_WORKSPACE_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return workspace.select(selectionSchema.parse(input));
+  });
+  ipcMain.handle(CREATE_SESSION_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return workspace.createSession(sessionIdSchema.parse(input));
+  });
+  ipcMain.handle(RENAME_SESSION_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    const { sessionId, title } = renameSessionSchema.parse(input);
+    return workspace.renameSession(sessionId, title);
+  });
+  ipcMain.handle(DELETE_SESSION_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return workspace.deleteSession(sessionIdSchema.parse(input));
+  });
+
+  const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
+    const saved = workspace.recordEvent(event);
+    if (event.type === 'text' || event.type === 'usage') {
+      void saved.catch(notifyHistoryError);
+      if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
+    } else {
+      void saved.catch(notifyHistoryError).then(() => {
+        if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
+      });
+    }
+  });
+  let preparing = false;
+  let rendererGeneration = 0;
+  let quitting = false;
+  function interruptChat() {
+    rendererGeneration++;
+    chat.dispose();
+    return workspace.interrupt();
+  }
+  webContents.on('render-process-gone', () => { void interruptChat().catch(notifyHistoryError); });
+  webContents.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument && (chat.running || preparing)) {
+      void interruptChat().catch(notifyHistoryError);
+    }
+  });
+  app.on('before-quit', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
+    void interruptChat().catch(notifyHistoryError).finally(() => app.quit());
+  });
+  ipcMain.handle(START_CHAT_CHANNEL, async (event, input: unknown) => {
+    assertTrustedSender(event);
+    const request = startSessionChatSchema.safeParse(input);
     if (!request.success) throw new Error('Некорректный запрос чата');
-    chat.start(request.data);
+    if (quitting || preparing || chat.running) throw new Error('Другой ответ уже генерируется');
+
+    const generation = rendererGeneration;
+    preparing = true;
+    try {
+      const storedRequest = await workspace.beginChat(request.data);
+      if (!quitting && generation === rendererGeneration && canSendEvent()) chat.start(storedRequest);
+      else await workspace.interrupt();
+    } finally {
+      preparing = false;
+    }
   });
   ipcMain.handle(STOP_CHAT_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);

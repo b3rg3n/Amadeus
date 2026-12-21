@@ -179,6 +179,32 @@ code {
   color: var(--muted);
 }
 
+.session-list > button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.session-actions, .session-dialog-form {
+  display: grid;
+  gap: 8px;
+}
+
+.session-actions {
+  grid-template-columns: repeat(2, auto);
+  margin-top: 8px;
+}
+
+.session-dialog-form input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background-fill);
+}
+
 .sidebar-footer {
   margin-top: auto;
 }
@@ -239,30 +265,24 @@ code {
 }
 
 .message-feed {
+  height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 20px 24px 24px;
 }
 
+.feed-region {
+  position: relative;
+  min-height: 0;
+}
+
+.empty-feed {
+  color: var(--muted);
+}
+
 .feed-content, .composer {
   max-width: var(--content-width);
   margin-inline: auto;
-}
-
-.demo-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.demo-label span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
 }
 
 .message {
@@ -316,7 +336,7 @@ code {
   font-size: 12px;
 }
 
-.code-block, .activity, .edit-card {
+.code-block {
   margin-top: 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -343,47 +363,6 @@ code {
   white-space: pre;
 }
 
-.activity summary, .edit-card summary {
-  padding: 8px 12px;
-  border-radius: 6px;
-}
-
-.activity p, .edit-card p {
-  padding: 0 12px 8px;
-  color: var(--muted);
-}
-
-.edit-card {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.edit-actions {
-  display: flex;
-  gap: 8px;
-  padding: 4px;
-}
-
-.edit-actions button {
-  min-height: 32px;
-}
-
-.added, .removed {
-  margin-left: 4px;
-  font-family: Consolas, monospace;
-}
-
-.added {
-  color: #85d9a4;
-}
-
-.removed {
-  color: var(--focus);
-}
-
 .composer-dock {
   position: relative;
   padding: 12px 24px 16px;
@@ -394,7 +373,7 @@ code {
 .jump-to-end {
   position: absolute;
   right: 24px;
-  bottom: calc(100% + 8px);
+  bottom: 8px;
   z-index: 1;
   background: var(--panel);
 }

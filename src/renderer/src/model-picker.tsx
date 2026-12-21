@@ -13,11 +13,11 @@ const errorMessages: Record<Extract<PlusVibeModelsResult, { ok: false }>['reason
 interface ModelPickerProps {
   selectedId: string;
   onSelect: (id: string) => void;
-  onReadyChange: (ready: boolean) => void;
+  onCatalogChange: (ids: string[]) => void;
   disabled: boolean;
 }
 
-export function ModelPicker({ selectedId, onSelect, onReadyChange, disabled }: ModelPickerProps) {
+export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled }: ModelPickerProps) {
   const [result, setResult] = useState<PlusVibeModelsResult>();
   const [refreshCount, setRefreshCount] = useState(0);
   const [query, setQuery] = useState('');
@@ -27,8 +27,7 @@ export function ModelPicker({ selectedId, onSelect, onReadyChange, disabled }: M
     function finish(next: PlusVibeModelsResult) {
       if (ignore) return;
       setResult(next);
-      if (!next.ok || !next.modelIds.includes(selectedId)) onSelect('');
-      onReadyChange(next.ok && next.modelIds.length > 0);
+      onCatalogChange(next.ok ? next.modelIds : []);
     }
     void window.amadeus.listPlusVibeModels().then(finish, () => finish({ ok: false, reason: 'unavailable' }));
     return () => { ignore = true; };
@@ -61,7 +60,7 @@ export function ModelPicker({ selectedId, onSelect, onReadyChange, disabled }: M
           {matches.map((id) => <option key={id} value={id}>{id}</option>)}
         </select>
         <button type="button" disabled={disabled || !result} onClick={() => {
-          onReadyChange(false);
+          onCatalogChange([]);
           setResult(undefined);
           setRefreshCount((count) => count + 1);
         }}>Обновить модели</button>

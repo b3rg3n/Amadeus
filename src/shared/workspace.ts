@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import type { ChatError } from './chat';
+
+export const LOCAL_PROJECT_ID = '00000000-0000-4000-8000-000000000000';
+export const sessionTitleSchema = z.string().trim().min(1).max(120);
+export const projectSchema = z.object({ id: z.uuid(), name: z.string().min(1), path: z.string().min(1).nullable() });
+export const selectionSchema = z.object({ projectId: z.uuid(), sessionId: z.uuid().nullable() });
+export const sessionIdSchema = z.uuid();
+export const renameSessionSchema = z.object({ sessionId: sessionIdSchema, title: sessionTitleSchema });
+export const startSessionChatSchema = z.object({ sessionId: sessionIdSchema, runId: z.uuid(), modelId: z.string().min(1), prompt: z.string().refine((text) => Boolean(text.trim())) });
+
+const chatErrorSchema = z.enum(['no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable'] satisfies ChatError[]);
+export const sessionSchema = z.object({
+  id: sessionIdSchema,
+  projectId: z.uuid(),
+  providerId: z.string().min(1),
+  modelId: z.string(),
+  title: sessionTitleSchema,
+  updatedAt: z.iso.datetime(),
+  turns: z.array(z.object({
+    runId: z.uuid(),
+    prompt: z.string(),
+    answer: z.string(),
+    status: z.enum(['running', 'done', 'cancelled', 'error', 'interrupted']),
+    error: chatErrorSchema.optional(),
+  })),
+});
+
+export type Project = z.infer<typeof projectSchema>;
+export type Session = z.infer<typeof sessionSchema>;
+export type Selection = z.infer<typeof selectionSchema>;
+export type StartSessionChat = z.infer<typeof startSessionChatSchema>;
+export interface Workspace {
+  projects: Project[];
+  sessions: Session[];
+  selection: Selection;
+  skippedSessions: number;
+}

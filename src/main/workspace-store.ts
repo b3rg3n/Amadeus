@@ -1,0 +1,251 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { z } from 'zod';
+import type { ChatEvent, ChatMessage, ChatRequest } from '../shared/chat';
+import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import {
+  LOCAL_PROJECT_ID, projectSchema, selectionSchema, sessionSchema,
+  type Project, type Selection, type Session, type StartSessionChat, type Workspace,
+} from '../shared/workspace';
+
+const indexSchema = z.object({ projects: z.array(projectSchema), selection: selectionSchema });
+const localProject: Project = { id: LOCAL_PROJECT_ID, name: 'Локальный чат', path: null };
+const initialSelection: Selection = { projectId: LOCAL_PROJECT_ID, sessionId: null };
+
+async function readJson(path: string): Promise<unknown> {
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+async function writeJson(path: string, value: unknown): Promise<void> {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+export class WorkspaceStore {
+  private readonly indexPath: string;
+  private readonly sessionsDir: string;
+  private projects: Project[] = [localProject];
+  private selection = initialSelection;
+  private readonly sessions = new Map<string, Session>();
+  private skippedSessions = 0;
+  private initialized = false;
+  private pending = Promise.resolve();
+  private checkpoint?: ReturnType<typeof setTimeout>;
+
+  constructor(private readonly directory: string, private readonly onCheckpointError: () => void) {
+    this.indexPath = join(directory, 'workspace.json');
+    this.sessionsDir = join(directory, 'sessions');
+  }
+
+  load(): Promise<Workspace> {
+    return this.enqueue(() => structuredClone({
+      projects: this.projects, sessions: [...this.sessions.values()], selection: this.selection, skippedSessions: this.skippedSessions,
+    }));
+  }
+
+  openProject(path: string): Promise<{ project: Project; selection: Selection }> {
+    return this.enqueue(async () => {
+      const folder = await realpath(path);
+      if (!(await stat(folder)).isDirectory()) throw new Error('Выберите папку проекта');
+      const existing = this.projects.find((project) => project.path === folder);
+      const project = existing ?? { id: randomUUID(), name: basename(folder) || folder, path: folder };
+      const projects = existing ? this.projects : [...this.projects, project];
+      const selection = { projectId: project.id, sessionId: this.latestSession(project.id)?.id ?? null };
+      await this.saveIndex(projects, selection);
+      return { project, selection };
+    });
+  }
+
+  select(selection: Selection): Promise<Selection> {
+    return this.enqueue(async () => {
+      this.getProject(selection.projectId);
+      if (selection.sessionId && this.getSession(selection.sessionId).projectId !== selection.projectId) {
+        throw new Error('Сессия принадлежит другому проекту');
+      }
+      await this.saveIndex(this.projects, selection);
+      return selection;
+    });
+  }
+
+  createSession(projectId: string): Promise<Session> {
+    return this.enqueue(async () => {
+      this.getProject(projectId);
+      const session: Session = {
+        id: randomUUID(), projectId, providerId: PLUSVIBE_PROFILE.id, modelId: '',
+        title: 'Новая сессия', updatedAt: new Date().toISOString(), turns: [],
+      };
+      await this.saveSession(session);
+      return session;
+    });
+  }
+
+  renameSession(sessionId: string, title: string): Promise<void> {
+    return this.enqueue(async () => {
+      const session = this.getSession(sessionId);
+      await this.saveSession({ ...session, title });
+    });
+  }
+
+  deleteSession(sessionId: string): Promise<Selection> {
+    return this.enqueue(async () => {
+      const session = this.getSession(sessionId);
+      if (session.turns.at(-1)?.status === 'running') throw new Error('Сначала остановите ответ');
+
+      await rm(this.sessionPath(sessionId), { force: true });
+      this.sessions.delete(sessionId);
+      if (this.selection.sessionId === sessionId) {
+        this.selection = { projectId: session.projectId, sessionId: this.latestSession(session.projectId)?.id ?? null };
+        // A stale selection is recoverable from the remaining session files at startup.
+        await this.saveIndex(this.projects, this.selection).catch(this.onCheckpointError);
+      }
+      return this.selection;
+    });
+  }
+
+  beginChat(input: StartSessionChat): Promise<ChatRequest> {
+    return this.enqueue(async () => {
+      const session = this.getSession(input.sessionId);
+      if (session.turns.some((turn) => turn.runId === input.runId || turn.status === 'running')) {
+        throw new Error('Запуск уже существует');
+      }
+      const messages: ChatMessage[] = [];
+      for (const turn of session.turns) {
+        if (turn.answer) messages.push({ role: 'user', content: turn.prompt }, { role: 'assistant', content: turn.answer });
+      }
+      messages.push({ role: 'user', content: input.prompt });
+      await this.saveSession({
+        ...session, modelId: input.modelId, updatedAt: new Date().toISOString(),
+        turns: [...session.turns, { runId: input.runId, prompt: input.prompt, answer: '', status: 'running' }],
+      });
+      return { sessionId: input.sessionId, runId: input.runId, modelId: input.modelId, messages };
+    });
+  }
+
+  recordEvent(event: ChatEvent): Promise<void> {
+    return this.enqueue(async () => {
+      if (event.type === 'usage') return;
+      const session = this.sessions.get(event.sessionId);
+      const turn = session?.turns.at(-1);
+      if (!session || turn?.runId !== event.runId || turn.status !== 'running') return;
+
+      if (event.type === 'text') {
+        turn.answer += event.text;
+        this.scheduleCheckpoint();
+        return;
+      }
+      turn.status = event.type;
+      if (event.type === 'error') turn.error = event.reason;
+      await this.saveSession(session);
+    });
+  }
+
+  interrupt(): Promise<void> {
+    if (this.checkpoint) clearTimeout(this.checkpoint);
+    this.checkpoint = undefined;
+    return this.enqueue(async () => {
+      for (const session of this.sessions.values()) {
+        const turn = session.turns.at(-1);
+        if (turn?.status !== 'running') continue;
+        turn.status = 'interrupted';
+        await this.saveSession(session);
+      }
+    });
+  }
+
+  private scheduleCheckpoint(): void {
+    if (this.checkpoint) return;
+    this.checkpoint = setTimeout(() => {
+      this.checkpoint = undefined;
+      void this.enqueue(async () => {
+        for (const session of this.sessions.values()) {
+          if (session.turns.at(-1)?.status === 'running') await this.saveSession(session);
+        }
+      }).catch(this.onCheckpointError);
+    }, 250);
+  }
+
+  private async initialize(): Promise<void> {
+    await mkdir(this.sessionsDir, { recursive: true });
+    try {
+      const index = indexSchema.parse(await readJson(this.indexPath));
+      this.projects = index.projects;
+      this.selection = index.selection;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+
+    this.sessions.clear();
+    this.skippedSessions = 0;
+    for (const name of await readdir(this.sessionsDir)) {
+      if (!name.endsWith('.json')) continue;
+      let session: Session;
+      try {
+        session = sessionSchema.parse(await readJson(join(this.sessionsDir, name)));
+        if (`${session.id}.json` !== name || !this.projects.some((project) => project.id === session.projectId)) throw new Error('Сессия недоступна');
+      } catch {
+        this.skippedSessions++;
+        continue;
+      }
+      const turn = session.turns.at(-1);
+      if (turn?.status === 'running') {
+        turn.status = 'interrupted';
+        await this.saveSession(session);
+      } else {
+        this.sessions.set(session.id, session);
+      }
+    }
+
+    const projectId = this.projects.some((project) => project.id === this.selection.projectId) ? this.selection.projectId : LOCAL_PROJECT_ID;
+    const selected = this.selection.sessionId ? this.sessions.get(this.selection.sessionId) : undefined;
+    this.selection = { projectId, sessionId: selected?.projectId === projectId ? selected.id : this.latestSession(projectId)?.id ?? null };
+    this.initialized = true;
+  }
+
+  private getProject(id: string): Project {
+    const project = this.projects.find((item) => item.id === id);
+    if (!project) throw new Error('Проект не найден');
+    return project;
+  }
+
+  private getSession(id: string): Session {
+    const session = this.sessions.get(id);
+    if (!session) throw new Error('Сессия не найдена');
+    return session;
+  }
+
+  private latestSession(projectId: string): Session | undefined {
+    return [...this.sessions.values()].filter((session) => session.projectId === projectId)
+      .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt))[0];
+  }
+
+  private sessionPath(id: string): string {
+    return join(this.sessionsDir, `${id}.json`);
+  }
+
+  private async saveSession(session: Session): Promise<void> {
+    await writeJson(this.sessionPath(session.id), session);
+    this.sessions.set(session.id, session);
+  }
+
+  private async saveIndex(projects: Project[], selection: Selection): Promise<void> {
+    await writeJson(this.indexPath, { projects, selection });
+    this.projects = projects;
+    this.selection = selection;
+  }
+
+  private enqueue<T>(operation: () => T | Promise<T>): Promise<T> {
+    const result = this.pending.then(async () => {
+      if (!this.initialized) await this.initialize();
+      return operation();
+    });
+    this.pending = result.then(() => {}, () => {});
+    return result;
+  }
+}

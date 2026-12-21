@@ -1,26 +1,15 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ChatError } from '../../shared/chat';
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
-import { demoCode } from './demo-session';
 import { Dialog } from './dialog';
-import { MessageCode, MessageMarkdown } from './message-markdown';
 import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
-import { useChat } from './use-chat';
-import { useFeedScroll } from './use-feed-scroll';
+import { SessionDialog } from './session-dialog';
+import { SessionFeed } from './session-feed';
+import { useWorkspace } from './use-workspace';
 import './styles.css';
-
-const chatErrors: Record<ChatError, string> = {
-  'no-key': 'Добавьте API-ключ PlusVibeAPI.',
-  unauthorized: 'PlusVibeAPI не принял ключ. Проверьте или замените его.',
-  forbidden: 'У ключа нет доступа к этой модели.',
-  'rate-limited': 'Слишком много запросов. Попробуйте позже.',
-  network: 'Не удалось связаться с PlusVibeAPI. Проверьте подключение к сети.',
-  unavailable: 'Не удалось получить полный ответ PlusVibeAPI.',
-};
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -35,15 +24,32 @@ function App() {
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connectionRevision, setConnectionRevision] = useState(0);
-  const [modelId, setModelId] = useState('');
-  const [modelsReady, setModelsReady] = useState(false);
-  const [draft, setDraft] = useState('');
-  const chat = useChat();
-  const { feedRef, contentRef, atEnd, jumpToEnd } = useFeedScroll();
-  const canSend = modelsReady && Boolean(modelId && draft.trim()) && !chat.running;
+  const [models, setModels] = useState<Record<string, string>>({});
+  const [catalog, setCatalog] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
+  const history = useWorkspace();
+  const data = history.workspace;
+  const project = data?.projects.find((item) => item.id === data.selection.projectId);
+  const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
+  const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
+  const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
+  const rememberedModel = session ? models[session.id] ?? session.modelId : '';
+  const modelId = catalog.includes(rememberedModel) ? rememberedModel : '';
+  const draft = session ? drafts[session.id] ?? '' : '';
+  const canSend = Boolean(session && modelId && draft.trim() && !history.runningId && !history.busy);
+
+  function setDraft(value: string) {
+    if (session) setDrafts((current) => ({ ...current, [session.id]: value }));
+  }
+
+  function openSessionDialog(action: 'rename' | 'delete') {
+    history.clearError();
+    setSessionAction(action);
+  }
 
   function sendMessage() {
-    if (canSend && chat.send(modelId, draft)) setDraft('');
+    if (canSend && session && history.send(session.id, modelId, draft)) setDraft('');
   }
 
   useEffect(() => {
@@ -103,13 +109,37 @@ function App() {
           </div>
         </div>
         <div className="sidebar-actions">
-          <button type="button" disabled>Открыть папку</button>
-          <button type="button" disabled><span aria-hidden="true">+</span> Новая сессия</button>
+          <button type="button" disabled={!data || history.busy} onClick={() => void history.openProject()}>Открыть папку</button>
+          <select aria-label="Проект" value={project?.id ?? ''} disabled={!data || history.busy} onChange={(event) => {
+            const projectId = event.currentTarget.value;
+            const mostRecent = data?.sessions.filter((item) => item.projectId === projectId).sort(byDate)[0];
+            void history.select({ projectId, sessionId: mostRecent?.id ?? null });
+          }}>
+            {!data && <option value="">Проекты</option>}
+            {data?.projects.map((item) => <option key={item.id} value={item.id} title={item.path ?? undefined}>{item.name}</option>)}
+          </select>
+          <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
         </div>
         <div className="session-list">
-          <h2>Сегодня</h2>
-          <div className="session-active" aria-current="true">Исправить тест</div>
-          <div className="session-other">Обзор проекта</div>
+          <h2>Сессии</h2>
+          {projectSessions.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.id === session?.id ? 'session-active' : 'session-other'}
+              aria-current={item.id === session?.id}
+              disabled={history.busy}
+              onClick={() => void history.select({ projectId: item.projectId, sessionId: item.id })}
+            >{item.title}{item.id === history.runningId && ' …'}</button>
+          ))}
+          {session && <div className="session-actions">
+            <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename')}>Переименовать</button>
+            <button type="button" disabled={history.busy || session.id === history.runningId} onClick={() => openSessionDialog('delete')}>Удалить</button>
+          </div>}
+          {history.error && !sessionAction && <p role="alert">{history.error}</p>}
+          {!data && history.error && <button type="button" disabled={history.busy} onClick={() => void history.load()}>Повторить загрузку</button>}
+          {!!data?.skippedSessions && <p role="status">Не удалось открыть некоторые файлы сессий.</p>}
+          {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
         <footer className="sidebar-footer">
           <button type="button" aria-haspopup="dialog" aria-controls="plusvibe-dialog" onClick={() => setConnectionOpen(true)}>
@@ -143,8 +173,8 @@ function App() {
             </svg>
           </button>
           <div className="session-heading">
-            <span>Amadeus / Сессия</span>
-            <h1 id="session-title">{chat.turns.length ? 'Чат' : 'Исправить тест'}</h1>
+            <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
+            <h1 id="session-title">{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
           <div className="billing">
             <span>Баланс <strong>1 250,00 ₽</strong></span>
@@ -152,67 +182,9 @@ function App() {
           </div>
         </header>
 
-        <section ref={feedRef} className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
-          <div ref={contentRef} className="feed-content">
-            {chat.turns.length === 0 && (
-              <>
-                <p className="demo-label"><span aria-hidden="true" />Демонстрационная сессия</p>
-
-                <article className="message message-user">
-                  <h2>Вы</h2>
-                  <p>Проверь фильтрацию сессий и предложи тест, который не пропустит сессии из другого проекта.</p>
-                </article>
-
-                <article className="message message-assistant">
-                  <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
-                  <p>Добавим тест с двумя проектами: результат должен содержать только сессию выбранного проекта.</p>
-
-                  <MessageCode label="src/sessions.test.ts" code={demoCode} />
-
-                  <details className="activity">
-                    <summary>Чтение src/sessions.ts</summary>
-                    <p>В демонстрации прочитан код фильтрации сессий по проекту.</p>
-                  </details>
-
-                  <div className="edit-card">
-                    <details>
-                      <summary>Предложенные изменения <span className="added">+8</span> <span className="removed">−3</span></summary>
-                      <p>Добавить сценарий для двух проектов в <code>src/sessions.test.ts</code>.</p>
-                    </details>
-                    <div className="edit-actions">
-                      <button type="button" disabled>Отклонить</button>
-                      <button type="button" className="accent-button" disabled>Применить</button>
-                    </div>
-                  </div>
-                </article>
-              </>
-            )}
-            {chat.turns.map((turn) => (
-              <div className="chat-turn" key={turn.runId}>
-                <article className="message message-user">
-                  <h2>Вы</h2>
-                  <p className="chat-text">{turn.prompt}</p>
-                </article>
-                <article className="message message-assistant">
-                  <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
-                  {turn.answer && <MessageMarkdown text={turn.answer} />}
-                  {turn.status === 'running' && !turn.answer && <p role="status">Ожидаем ответ…</p>}
-                  {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
-                  {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
-                  {turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
-                </article>
-              </div>
-            ))}
-          </div>
-        </section>
+        <SessionFeed key={session?.id} session={session} ready={Boolean(data)} />
 
         <footer className="composer-dock">
-          {!atEnd && (
-            <button className="jump-to-end" type="button" onClick={() => {
-              feedRef.current?.focus({ preventScroll: true });
-              jumpToEnd();
-            }}>К последнему сообщению ↓</button>
-          )}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
             <label className="visually-hidden" htmlFor="message">Сообщение</label>
             <textarea
@@ -220,6 +192,7 @@ function App() {
               rows={2}
               placeholder="Напишите сообщение…"
               value={draft}
+              disabled={!session}
               onChange={(event) => setDraft(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -234,22 +207,36 @@ function App() {
               <ModelPicker
                 key={connectionRevision}
                 selectedId={modelId}
-                onSelect={setModelId}
-                onReadyChange={setModelsReady}
-                disabled={chat.running}
+                onSelect={(id) => {
+                  if (session) setModels((current) => ({ ...current, [session.id]: id }));
+                }}
+                onCatalogChange={setCatalog}
+                disabled={!session || Boolean(history.runningId)}
               />
-              {chat.running ? (
-                <button type="button" className="accent-button" disabled={chat.stopping} onClick={chat.stop}>Стоп</button>
+              {history.runningId ? (
+                <button type="button" className="accent-button" disabled={history.stopping} onClick={history.stop}>Стоп</button>
               ) : (
                 <button type="submit" className="accent-button send-button" disabled={!canSend} aria-label="Отправить сообщение">
                   <span aria-hidden="true">↑</span>
                 </button>
               )}
             </div>
-            {chat.stopFailed && <p role="alert">Не удалось остановить ответ. Попробуйте снова.</p>}
+            {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
           </form>
         </footer>
       </main>
+
+      <SessionDialog
+        action={sessionAction}
+        session={session}
+        busy={history.busy}
+        error={history.error}
+        onClose={() => setSessionAction(undefined)}
+        onConfirm={(title) => {
+          if (!session) return Promise.resolve(false);
+          return sessionAction === 'rename' ? history.renameSession(session.id, title) : history.deleteSession(session.id);
+        }}
+      />
 
       <Dialog id="appearance-dialog" labelledBy="appearance-title" open={settingsOpen} onCancel={cancelSettings}>
         <AppearanceSettings
@@ -271,8 +258,8 @@ function App() {
         {connectionOpen && <PlusVibeSettings
           onBusyChange={setConnectionBusy}
           onKeyChange={() => {
-            setModelsReady(false);
-            setModelId('');
+            setCatalog([]);
+            setModels({});
             setConnectionRevision((revision) => revision + 1);
           }}
         />}

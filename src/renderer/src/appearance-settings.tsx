@@ -55,6 +55,7 @@ export function AppearanceSettings({
   return (
     <div className="appearance-settings">
       <h2 id="appearance-title">Внешний вид</h2>
+      <p>История чатов хранится на этом устройстве без шифрования.</p>
       <p>Цвет и непрозрачность сразу видны в рабочей области.</p>
       <form onSubmit={save}>
         <fieldset disabled={saving}>

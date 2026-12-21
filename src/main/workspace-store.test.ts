@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LOCAL_PROJECT_ID } from '../shared/workspace';
+import { WorkspaceStore } from './workspace-store';
+
+let root: string;
+let store: WorkspaceStore;
+const checkpointError = vi.fn();
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'amadeus-history-'));
+  store = new WorkspaceStore(root, checkpointError);
+});
+
+afterEach(async () => {
+  await store.interrupt();
+  await rm(root, { recursive: true, force: true });
+});
+
+it('разделяет историю проектов и сохраняет выбранную сессию после перезапуска', async () => {
+  const firstPath = join(root, 'Project-A');
+  const secondPath = join(root, 'Project-B');
+  await Promise.all([mkdir(firstPath), mkdir(secondPath)]);
+  const { project: first } = await store.openProject(firstPath);
+  const firstSession = await store.createSession(first.id);
+  const { project: second } = await store.openProject(secondPath);
+  const secondSession = await store.createSession(second.id);
+  const ids = { sessionId: firstSession.id, runId: randomUUID() };
+  await store.beginChat({ ...ids, modelId: 'fixture/model', prompt: 'Вопрос проекта A' });
+  await expect(store.select({ projectId: second.id, sessionId: firstSession.id })).rejects.toThrow('другому проекту');
+  await store.select({ projectId: second.id, sessionId: secondSession.id });
+  await Promise.all([
+    store.recordEvent({ ...ids, type: 'text', text: 'Ответ A' }),
+    store.renameSession(firstSession.id, 'История A'),
+    store.recordEvent({ ...ids, type: 'done' }),
+    store.recordEvent({ ...ids, type: 'text', text: 'Поздний фрагмент' }),
+  ]);
+  const reopened = await new WorkspaceStore(root, checkpointError).load();
+  expect(reopened.selection).toEqual({ projectId: second.id, sessionId: secondSession.id });
+  expect(reopened.sessions.find((session) => session.id === firstSession.id)).toMatchObject({
+    title: 'История A', providerId: 'plusvibe', modelId: 'fixture/model', turns: [{ answer: 'Ответ A', status: 'done' }],
+  });
+  expect(reopened.sessions.find((session) => session.id === secondSession.id)?.turns).toEqual([]);
+  expect(await readdir(join(root, 'sessions'))).toHaveLength(2);
+  expect((await store.openProject(firstPath)).project.id).toBe(first.id);
+});
+
+it('восстанавливает промежуточный текст после прерывания и удаляет только выбранную сессию', async () => {
+  const session = await store.createSession(LOCAL_PROJECT_ID);
+  const other = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId: session.id, runId: randomUUID() };
+  await store.select({ projectId: LOCAL_PROJECT_ID, sessionId: session.id });
+  await store.beginChat({ ...ids, modelId: 'fixture/model', prompt: 'Вопрос' });
+  await expect(store.deleteSession(session.id)).rejects.toThrow('остановите');
+  await store.recordEvent({ ...ids, type: 'text', text: 'Часть ответа' });
+  const file = join(root, 'sessions', `${session.id}.json`);
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(file, 'utf8')).turns[0].answer).toBe('Часть ответа'));
+
+  const recovered = new WorkspaceStore(root, checkpointError);
+  const snapshot = await recovered.load();
+  expect(snapshot.sessions.find((entry) => entry.id === session.id)?.turns[0]).toMatchObject({
+    status: 'interrupted', answer: 'Часть ответа',
+  });
+  await expect(recovered.deleteSession(session.id)).resolves.toEqual({ projectId: LOCAL_PROJECT_ID, sessionId: other.id });
+  expect(await readdir(join(root, 'sessions'))).toEqual([`${other.id}.json`]);
+  store = recovered;
+});
+
+it('оставляет повреждённый файл сессии на диске и открывает остальные', async () => {
+  const session = await store.createSession(LOCAL_PROJECT_ID);
+  const brokenPath = join(root, 'sessions', `${randomUUID()}.json`);
+  await writeFile(brokenPath, '{', 'utf8');
+  const snapshot = await new WorkspaceStore(root, checkpointError).load();
+  expect(snapshot.skippedSessions).toBe(1);
+  expect(snapshot.sessions.map((item) => item.id)).toEqual([session.id]);
+  expect(await readFile(brokenPath, 'utf8')).toBe('{');
+});
