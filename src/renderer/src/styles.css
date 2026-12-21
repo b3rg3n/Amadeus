@@ -11,6 +11,8 @@
   --focus: #ff899e;
   --sidebar-width: 248px;
   --content-width: 832px;
+  --control-motion: 140ms;
+  --panel-motion: 200ms;
   color: var(--text);
 }
 
@@ -33,6 +35,11 @@ button, select {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel-fill);
+}
+
+button, select, summary, .session-active, .session-other {
+  transition: background-color var(--control-motion) ease, border-color var(--control-motion) ease,
+    color var(--control-motion) ease, box-shadow var(--control-motion) ease;
 }
 
 button:enabled, select, summary {
@@ -90,17 +97,24 @@ code {
 
 .sidebar {
   display: flex;
-  flex: 0 0 var(--sidebar-width);
+  flex: 0 0 auto;
+  width: var(--sidebar-width);
   flex-direction: column;
   gap: 24px;
   overflow: auto;
   padding: 20px 16px 16px;
   border-right: 1px solid var(--border);
   background: var(--panel-fill);
+  transition: width var(--panel-motion) ease, padding-inline var(--panel-motion) ease,
+    border-right-width var(--panel-motion) ease, visibility var(--panel-motion) allow-discrete;
 }
 
-.sidebar[hidden] {
-  display: none;
+.sidebar[inert] {
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+  padding-inline: 0;
+  border-right-width: 0;
 }
 
 .brand {
@@ -257,6 +271,14 @@ code {
   border-radius: 8px;
   background: var(--panel-fill);
   overflow-wrap: anywhere;
+  animation: message-enter var(--panel-motion) ease-out;
+}
+
+@keyframes message-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 .message + .message {
@@ -403,12 +425,53 @@ code {
   color: var(--muted);
 }
 
-.appearance-settings {
-  margin-bottom: 16px;
-  padding: 16px;
+.modal-dialog {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--panel-fill);
+  color: var(--text);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity var(--panel-motion) ease, transform var(--panel-motion) ease,
+    display var(--panel-motion) allow-discrete, overlay var(--panel-motion) allow-discrete;
+}
+
+.modal-dialog[open] {
+  opacity: 1;
+  transform: none;
+}
+
+.modal-dialog::backdrop {
+  background: transparent;
+  backdrop-filter: blur(0);
+  transition: background-color var(--panel-motion) ease, backdrop-filter var(--panel-motion) ease,
+    display var(--panel-motion) allow-discrete, overlay var(--panel-motion) allow-discrete;
+}
+
+.modal-dialog[open]::backdrop {
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(12px);
+}
+
+.modal-dialog:not([open]), .modal-dialog:not([open])::backdrop {
+  pointer-events: none;
+}
+
+@starting-style {
+  .modal-dialog[open] {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  .modal-dialog[open]::backdrop {
+    background: transparent;
+    backdrop-filter: blur(0);
+  }
 }
 
 .appearance-settings h2 {
@@ -504,5 +567,16 @@ code {
 
   .billing {
     margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --control-motion: 0ms;
+    --panel-motion: 0ms;
+  }
+
+  .message {
+    animation: none;
   }
 }

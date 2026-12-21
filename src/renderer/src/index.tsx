@@ -1,21 +1,22 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { demoCode } from './demo-session';
+import { Dialog } from './dialog';
 import './styles.css';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
-  const [preview, setPreview] = useState<Settings>();
+  const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsEditId, setSettingsEditId] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [systemBackgroundAvailable, setSystemBackgroundAvailable] = useState(false);
   const [saving, setSaving] = useState(false);
-  const settingsButton = useRef<HTMLButtonElement>(null);
-  const sidebarToggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     void window.amadeus.getVersion().then(
@@ -29,22 +30,29 @@ function App() {
     void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
   }, []);
 
-  function closeSettings() {
-    setPreview(undefined);
-    (sidebarOpen ? settingsButton : sidebarToggle).current?.focus();
+  function openSettings() {
+    if (!settings) return;
+
+    setPreview(settings);
+    setSettingsEditId((id) => id + 1);
+    setSettingsOpen(true);
+  }
+
+  function cancelSettings() {
+    if (!saving) setSettingsOpen(false);
   }
 
   async function saveSettings(next: Settings) {
     setSaving(true);
     try {
       setSettings(await window.amadeus.saveSettings(next));
-      closeSettings();
+      setSettingsOpen(false);
     } finally {
       setSaving(false);
     }
   }
 
-  const appearance = preview ?? settings ?? DEFAULT_SETTINGS;
+  const appearance = settingsOpen ? preview : settings ?? DEFAULT_SETTINGS;
   const appearanceStyle = {
     '--accent': appearance.accent,
     '--accent-foreground': getAccentForeground(appearance.accent),
@@ -58,7 +66,7 @@ function App() {
       style={appearanceStyle}
     >
       {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
-      <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" hidden={!sidebarOpen}>
+      <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!sidebarOpen}>
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">A</span>
           <div>
@@ -77,17 +85,11 @@ function App() {
         </div>
         <footer className="sidebar-footer">
           <button
-            ref={settingsButton}
             type="button"
             disabled={!settings}
-            aria-disabled={saving}
-            aria-expanded={Boolean(preview)}
-            aria-controls={preview ? 'appearance-settings' : undefined}
-            onClick={() => {
-              if (saving) return;
-              if (preview) closeSettings();
-              else setPreview(settings);
-            }}
+            aria-haspopup="dialog"
+            aria-controls="appearance-dialog"
+            onClick={openSettings}
           >Настройки</button>
           {loadFailed && <small role="alert">Не удалось загрузить настройки.</small>}
           <small>{versionLabel}</small>
@@ -97,7 +99,6 @@ function App() {
       <main className="workspace" aria-labelledby="session-title">
         <header className="workspace-header">
           <button
-            ref={sidebarToggle}
             className="sidebar-toggle"
             type="button"
             aria-controls="session-sidebar"
@@ -122,16 +123,6 @@ function App() {
 
         <section className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
           <div className="feed-content">
-            {preview && (
-              <AppearanceSettings
-                preview={preview}
-                saving={saving}
-                systemBackgroundAvailable={systemBackgroundAvailable}
-                onPreview={setPreview}
-                onSave={saveSettings}
-                onClose={closeSettings}
-              />
-            )}
             <p className="demo-label"><span aria-hidden="true" />Демонстрационная сессия</p>
 
             <article className="message message-user">
@@ -190,6 +181,18 @@ function App() {
           </div>
         </footer>
       </main>
+
+      <Dialog id="appearance-dialog" labelledBy="appearance-title" open={settingsOpen} onCancel={cancelSettings}>
+        <AppearanceSettings
+          key={settingsEditId}
+          preview={preview}
+          saving={saving}
+          systemBackgroundAvailable={systemBackgroundAvailable}
+          onPreview={setPreview}
+          onSave={saveSettings}
+          onClose={cancelSettings}
+        />
+      </Dialog>
     </div>
   );
 }

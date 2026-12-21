@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   DEFAULT_SETTINGS,
   HEX_ACCENT_PATTERN,
@@ -31,12 +31,7 @@ export function AppearanceSettings({
 }: AppearanceSettingsProps) {
   const [hex, setHex] = useState(preview.accent);
   const [saveError, setSaveError] = useState(false);
-  const hexInput = useRef<HTMLInputElement>(null);
   const validHex = HEX_ACCENT_PATTERN.test(hex);
-
-  useEffect(() => {
-    hexInput.current?.focus();
-  }, []);
 
   function updateHex(value: string) {
     setHex(value);
@@ -58,7 +53,7 @@ export function AppearanceSettings({
   }
 
   return (
-    <section className="appearance-settings" id="appearance-settings" aria-labelledby="appearance-title">
+    <div className="appearance-settings">
       <h2 id="appearance-title">Внешний вид</h2>
       <p>Цвет и непрозрачность сразу видны в рабочей области.</p>
       <form onSubmit={save}>
@@ -66,7 +61,6 @@ export function AppearanceSettings({
           <legend className="visually-hidden">Цвет и прозрачность</legend>
           <label htmlFor="appearance-accent">Акцентный цвет (HEX)</label>
           <input
-            ref={hexInput}
             id="appearance-accent"
             type="text"
             value={hex}
@@ -144,6 +138,6 @@ export function AppearanceSettings({
         </fieldset>
         {saveError && <p role="alert">Не удалось сохранить настройки. Попробуйте ещё раз.</p>}
       </form>
-    </section>
+    </div>
   );
 }
