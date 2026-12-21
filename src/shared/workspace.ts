@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ChatError } from './chat';
 import { modelIdSchema } from './compatible-provider';
 import { PLUSVIBE_PROFILE } from './plusvibe';
+import { chatModeSchema } from './chat-mode';
 
 export const LOCAL_PROJECT_ID = '00000000-0000-4000-8000-000000000000';
 export const sessionTitleSchema = z.string().trim().min(1).max(120);
@@ -12,6 +13,7 @@ export const renameSessionSchema = z.object({ sessionId: sessionIdSchema, title:
 const providerIdSchema = z.union([z.literal(PLUSVIBE_PROFILE.id), z.uuid()]);
 export const startSessionChatSchema = z.object({
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
+  mode: chatModeSchema.optional(),
   modelId: modelIdSchema, prompt: z.string().refine((text) => Boolean(text.trim())),
 });
 
@@ -26,6 +28,7 @@ export const sessionSchema = z.object({
   turns: z.array(z.object({
     runId: z.uuid(),
     providerId: providerIdSchema.optional(),
+    mode: chatModeSchema.optional(),
     prompt: z.string(),
     answer: z.string(),
     status: z.enum(['running', 'done', 'cancelled', 'error', 'interrupted']),

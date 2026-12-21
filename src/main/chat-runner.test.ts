@@ -78,3 +78,28 @@ it('не повторяет платный запрос после ошибки 
   await vi.waitFor(() => expect(events).toEqual([expect.objectContaining({ type: 'error', reason: 'unavailable' })]));
   expect(fetchRequest).toHaveBeenCalledOnce();
 });
+
+it('проверяет каждый вызов по режиму активного запуска и отклоняет поддельную запись в плане', () => {
+  const runner = new ChatRunner(() => new Promise(() => {}), () => {});
+  const invoke = vi.fn();
+  const plan = request();
+  runner.start(plan, undefined, 'plan');
+  for (const name of ['propose_edit', 'write_file', 'apply_edit', 'constructor']) {
+    expect(() => runner.invokeTool(plan, name, invoke)).toThrow('Инструмент недоступен');
+  }
+  expect(() => runner.invokeTool(request(), 'read_file', invoke)).toThrow('Запуск больше не активен');
+  expect(invoke).not.toHaveBeenCalled();
+  for (const name of ['list_files', 'search_text', 'read_file']) runner.invokeTool(plan, name, invoke);
+  expect(invoke).toHaveBeenCalledTimes(3);
+  runner.stop(plan);
+  expect(() => runner.invokeTool(plan, 'read_file', invoke)).toThrow('Запуск больше не активен');
+  const agent = request();
+  runner.start(agent, undefined, 'agent');
+  runner.invokeTool(agent, 'propose_edit', invoke);
+  expect(() => runner.invokeTool(agent, 'write_file', invoke)).toThrow('Инструмент недоступен');
+  runner.stop(agent);
+  const chat = request();
+  runner.start(chat);
+  expect(() => runner.invokeTool(chat, 'read_file', invoke)).toThrow('Инструмент недоступен');
+  runner.dispose();
+});

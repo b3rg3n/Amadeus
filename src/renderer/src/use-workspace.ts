@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatEvent, RunIdentity } from '../../shared/chat';
+import type { ChatMode } from '../../shared/chat-mode';
 import type { Selection, Session, Workspace } from '../../shared/workspace';
 
 export function useWorkspace() {
@@ -105,16 +106,16 @@ export function useWorkspace() {
     }, 'Не удалось удалить сессию.');
   }
 
-  function send(sessionId: string, providerId: string, modelId: string, prompt: string): boolean {
+  function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode): boolean {
     if (active.current || !modelId || !prompt.trim()) return false;
     const ids = { sessionId, runId: crypto.randomUUID() };
-    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt });
+    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode });
     active.current = { ids, started };
     setRunningId(sessionId);
     setError('');
     updateSession(sessionId, (session) => ({
       ...session, providerId, modelId, updatedAt: new Date().toISOString(),
-      turns: [...session.turns, { runId: ids.runId, providerId, prompt, answer: '', status: 'running' }],
+      turns: [...session.turns, { runId: ids.runId, providerId, mode, prompt, answer: '', status: 'running' }],
     }));
     void started.catch(() => acceptEvent({ ...ids, type: 'error', reason: 'unavailable' }));
     return true;

@@ -1,9 +1,11 @@
 import type { ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
 import { streamPlusVibeChat } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
+import type { ChatMode } from '../shared/chat-mode';
+import { assertToolAllowed } from './tool-permissions';
 
 export class ChatRunner {
-  private active?: { ids: RunIdentity; controller: AbortController };
+  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode };
 
   constructor(
     private readonly loadKey: () => Promise<string | undefined>,
@@ -15,12 +17,21 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: { baseURL: string; key: string | null | undefined }): void {
+  start(request: ChatRequest, connection?: { baseURL: string; key: string | null | undefined }, mode: ChatMode = 'chat'): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
-    const run = { ids: { sessionId, runId }, controller: new AbortController() };
+    const run = { ids: { sessionId, runId }, controller: new AbortController(), mode };
     this.active = run;
     void this.run(request, run, connection);
+  }
+
+  invokeTool<T>(ids: RunIdentity, name: unknown, invoke: (signal: AbortSignal) => T): T {
+    const run = this.active;
+    if (run?.ids.sessionId !== ids.sessionId || run.ids.runId !== ids.runId) {
+      throw new Error('Запуск больше не активен');
+    }
+    assertToolAllowed(run.mode, name);
+    return invoke(run.controller.signal);
   }
 
   stop(ids: RunIdentity): void {

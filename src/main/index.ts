@@ -46,6 +46,7 @@ import { listPlusVibePricing } from './plusvibe-pricing';
 import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import type { PlusVibeModelsResult } from '../shared/plusvibe';
 import { compatibleProfileIdSchema } from '../shared/compatible-provider';
 import { CompatibleProfileStore } from './compatible-profile-store';
 
@@ -67,6 +68,7 @@ app.whenReady().then(async () => {
   };
   const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
   const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
+  const modelCatalogs = new Map<string, Promise<PlusVibeModelsResult>>();
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
@@ -142,6 +144,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_PLUSVIBE_KEY_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const connection = await plusVibe.saveKey(input);
+    modelCatalogs.delete(PLUSVIBE_PROFILE.id);
     resetBilling();
     publishBilling(undefined);
     if (billingActive) void billing.refresh();
@@ -150,26 +153,33 @@ app.whenReady().then(async () => {
   ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, async (event) => {
     assertTrustedSender(event);
     const connection = await plusVibe.removeKey();
+    modelCatalogs.delete(PLUSVIBE_PROFILE.id);
     resetBilling();
     publishBilling({ status: 'no-key', readings: {} });
     return connection;
   });
-  ipcMain.handle(LIST_PLUSVIBE_MODELS_CHANNEL, async (event) => {
+  ipcMain.handle(LIST_PLUSVIBE_MODELS_CHANNEL, (event) => {
     assertTrustedSender(event);
-    return listPlusVibeModels(await plusVibe.loadKey());
+    const catalog = plusVibe.loadKey().then((key) => listPlusVibeModels(key, globalThis.fetch, true));
+    modelCatalogs.set(PLUSVIBE_PROFILE.id, catalog);
+    return catalog;
   });
   ipcMain.handle(LOAD_COMPATIBLE_PROFILE_CHANNEL, (event) => {
     assertTrustedSender(event);
     return compatible.load();
   });
-  ipcMain.handle(SAVE_COMPATIBLE_PROFILE_CHANNEL, (event, input: unknown) => {
+  ipcMain.handle(SAVE_COMPATIBLE_PROFILE_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
-    return compatible.save(input);
+    const profile = await compatible.save(input);
+    for (const id of modelCatalogs.keys()) if (id !== PLUSVIBE_PROFILE.id) modelCatalogs.delete(id);
+    return profile;
   });
-  ipcMain.handle(LIST_COMPATIBLE_MODELS_CHANNEL, async (event, input: unknown) => {
+  ipcMain.handle(LIST_COMPATIBLE_MODELS_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
-    const { baseURL, key } = await compatible.credentials(compatibleProfileIdSchema.parse(input));
-    return listOpenAIModels(baseURL, key);
+    const id = compatibleProfileIdSchema.parse(input);
+    const catalog = compatible.credentials(id).then(({ baseURL, key }) => listOpenAIModels(baseURL, key));
+    modelCatalogs.set(id, catalog);
+    return catalog;
   });
 
   const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
@@ -285,12 +295,20 @@ app.whenReady().then(async () => {
     preparing = true;
     try {
       const providerId = request.data.providerId ?? PLUSVIBE_PROFILE.id;
+      const mode = request.data.mode ?? 'chat';
+      if (mode !== 'chat') {
+        const pending = modelCatalogs.get(providerId);
+        const catalog = await pending;
+        if (pending !== modelCatalogs.get(providerId) || !catalog?.ok || !catalog.toolCalling?.supported.includes(request.data.modelId)) {
+          throw new Error('Поддержка инструментов для этой модели не подтверждена');
+        }
+      }
       const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
       const connection = isPlusVibe ? undefined : await compatible.credentials(providerId);
       const storedRequest = await workspace.beginChat(request.data);
       if (!quitting && generation === rendererGeneration && canSendEvent()) {
         plusVibeRun = isPlusVibe;
-        chat.start(storedRequest, connection);
+        chat.start(storedRequest, connection, mode);
       } else await workspace.interrupt();
     } finally {
       preparing = false;

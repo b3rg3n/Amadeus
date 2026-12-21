@@ -18,7 +18,7 @@ const errorMessages: Record<Extract<PlusVibeModelsResult, { ok: false }>['reason
 interface ModelPickerProps {
   selectedId: string;
   onSelect: (id: string) => void;
-  onCatalogChange: (ids: string[]) => void;
+  onCatalogChange: (catalog?: PlusVibeModelsResult) => void;
   disabled: boolean;
   profile?: CompatibleProfile;
 }
@@ -34,7 +34,7 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
     function finish(next: PlusVibeModelsResult) {
       if (ignore) return;
       setResult(next);
-      onCatalogChange(next.ok ? next.modelIds : []);
+      onCatalogChange(next);
     }
     const request = profile ? window.amadeus.listCompatibleModels(profile.id) : window.amadeus.listPlusVibeModels();
     void request.then(finish, () => finish({ ok: false, reason: 'unavailable' }));
@@ -77,7 +77,7 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
           </select>
         </>}
         <button type="button" disabled={disabled || !result} onClick={() => {
-          onCatalogChange([]);
+          onCatalogChange();
           setResult(undefined);
           setPricing(undefined);
           setRefreshCount((count) => count + 1);

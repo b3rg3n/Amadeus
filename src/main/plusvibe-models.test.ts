@@ -3,6 +3,30 @@ import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
 
 const key = 'fake-key-for-local-tests';
 
+it('отличает явную поддержку инструментов от отказа и неизвестных возможностей', async () => {
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ object: 'list', data: [
+    { id: 'yes', supported_parameters: ['tools'] },
+    { id: 'no', capabilities: { tool_calling: false } },
+    { id: 'unknown' },
+  ] }));
+  await expect(listOpenAIModels('http://127.0.0.1:1234/v1', null, false, fetchRequest)).resolves.toEqual({
+    ok: true, modelIds: ['no', 'unknown', 'yes'], toolCalling: { supported: ['yes'], unsupported: ['no'] },
+  });
+});
+
+it('использует публичный каталог PlusVibe без ключа и сопоставляет точные адреса вариантов', async () => {
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ object: 'list', data: [
+      { id: 'vendor/model:yellow', type: 'chat' }, { id: 'vendor/missing', type: 'chat' },
+    ] }))
+    .mockResolvedValueOnce(json([{ model: 'model', apiModel: 'vendor/model', caps: { toolCalling: true }, variants: [{ pinAs: 'vendor/model:yellow' }] }]));
+  await expect(listPlusVibeModels(key, fetchRequest, true)).resolves.toEqual({
+    ok: true, modelIds: ['vendor/missing', 'vendor/model:yellow'], toolCalling: { supported: ['vendor/model:yellow'], unsupported: [] },
+  });
+  expect(String(fetchRequest.mock.calls[1][0])).toBe('https://plusvibeapi.ru/api/catalog');
+  expect(new Headers(fetchRequest.mock.calls[1][1]?.headers).has('Authorization')).toBe(false);
+});
+
 it('использует стандартный каталог совместимого API и не отправляет ключ в режиме без авторизации', async () => {
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ object: 'list', data: [{ id: 'local-model' }] }));
   await expect(listOpenAIModels('http://127.0.0.1:32456/v1', null, false, fetchRequest)).resolves.toEqual({ ok: true, modelIds: ['local-model'] });

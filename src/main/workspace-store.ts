@@ -112,6 +112,9 @@ export class WorkspaceStore {
   beginChat(input: StartSessionChat): Promise<ChatRequest> {
     return this.enqueue(async () => {
       const session = this.getSession(input.sessionId);
+      if (input.mode && input.mode !== 'chat' && !this.getProject(session.projectId).path) {
+        throw new Error('Для этого режима откройте папку проекта');
+      }
       if (session.turns.some((turn) => turn.runId === input.runId || turn.status === 'running')) {
         throw new Error('Запуск уже существует');
       }
@@ -125,7 +128,7 @@ export class WorkspaceStore {
       messages.push({ role: 'user', content: input.prompt });
       await this.saveSession({
         ...session, providerId, modelId: input.modelId, updatedAt: new Date().toISOString(),
-        turns: [...session.turns, { runId: input.runId, providerId, prompt: input.prompt, answer: '', status: 'running' }],
+        turns: [...session.turns, { runId: input.runId, providerId, mode: input.mode, prompt: input.prompt, answer: '', status: 'running' }],
       });
       return { sessionId: input.sessionId, runId: input.runId, modelId: input.modelId, messages };
     });

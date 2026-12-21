@@ -16,5 +16,5 @@ export interface PlusVibeConnection {
 }
 
 export type PlusVibeModelsResult =
-  | { ok: true; modelIds: string[] }
+  | { ok: true; modelIds: string[]; toolCalling?: { supported: string[]; unsupported: string[] } }
   | { ok: false; reason: 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' };

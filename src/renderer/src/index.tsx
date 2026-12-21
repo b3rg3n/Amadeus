@@ -5,7 +5,8 @@ import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
-import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
+import { PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
+import { chatModeSchema, type ChatMode } from '../../shared/chat-mode';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
 import { Dialog } from './dialog';
 import { ModelPicker } from './model-picker';
@@ -36,7 +37,8 @@ function App() {
   const [providerSwitching, setProviderSwitching] = useState(false);
   const [providerError, setProviderError] = useState('');
   const [models, setModels] = useState<Record<string, string>>({});
-  const [catalog, setCatalog] = useState<string[]>([]);
+  const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
+  const [modeChoice, setModeChoice] = useState<{ sessionId: string; providerId: string; modelId: string; mode: ChatMode }>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
   const history = useWorkspace();
@@ -49,7 +51,15 @@ function App() {
   const providerId = activeProfile?.id ?? PLUSVIBE_PROFILE.id;
   const modelSlot = `${session?.id}:${providerId}`;
   const rememberedModel = session ? models[modelSlot] ?? (session.providerId === providerId ? session.modelId : '') : '';
+  const catalog = modelCatalog?.ok ? modelCatalog.modelIds : [];
   const modelId = (activeProfile && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : '';
+  const toolCalling = modelCatalog?.ok ? modelCatalog.toolCalling : undefined;
+  const modeUnavailable = !session ? 'Откройте сессию.' : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
+    : !modelId ? 'Выберите модель.'
+    : toolCalling?.unsupported.includes(modelId) ? 'Модель не поддерживает вызов инструментов.'
+    : !toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '';
+  const mode = !modeUnavailable && modeChoice?.sessionId === session?.id && modeChoice?.providerId === providerId && modeChoice?.modelId === modelId
+    ? modeChoice.mode : 'chat';
   const draft = session ? drafts[session.id] ?? '' : '';
   const canSend = Boolean(session && modelId.trim() && draft.trim() && !history.runningId && !history.busy && !providerSwitching
     && (!activeProfile?.useKey || activeProfile.hasKey));
@@ -59,7 +69,7 @@ function App() {
     setProviderSwitching(true);
     try {
       await window.amadeus.setPlusVibeBillingActive(!nextCompatible);
-      setCatalog([]);
+      setCatalog(undefined);
       setCompatibleActive(nextCompatible);
     } catch {
       setProviderError('Не удалось переключить провайдера.');
@@ -78,7 +88,7 @@ function App() {
   }
 
   function sendMessage() {
-    if (canSend && session && history.send(session.id, providerId, modelId.trim(), draft)) setDraft('');
+    if (canSend && session && history.send(session.id, providerId, modelId.trim(), draft, mode)) setDraft('');
   }
 
   useEffect(() => {
@@ -236,8 +246,14 @@ function App() {
               }}
             />
             <div className="composer-toolbar">
-              <select aria-label="Режим" disabled>
-                <option>Чат</option>
+              <select aria-label="Режим" aria-describedby="chat-mode-description" value={mode} disabled={!session || Boolean(history.runningId) || providerSwitching}
+                onChange={(event) => {
+                  const choice = chatModeSchema.safeParse(event.currentTarget.value);
+                  if (session && choice.success) setModeChoice({ sessionId: session.id, providerId, modelId, mode: choice.data });
+                }}>
+                <option value="chat">Чат</option>
+                <option value="plan" disabled={Boolean(modeUnavailable)}>План</option>
+                <option value="agent" disabled={Boolean(modeUnavailable)}>Агент</option>
               </select>
               <ModelPicker
                 key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}`}
@@ -257,6 +273,11 @@ function App() {
                 </button>
               )}
             </div>
+            <p id="chat-mode-description" className="chat-mode-description">
+              {modeUnavailable || (mode === 'chat' ? 'Чат без инструментов.' : mode === 'plan'
+                ? 'План: список файлов, поиск и чтение. Подключение инструментов — в следующих шагах.'
+                : 'Агент: чтение проекта и предложения правок. Подключение инструментов — в следующих шагах.')}
+            </p>
             {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
           </form>
         </footer>
@@ -288,7 +309,7 @@ function App() {
       <Dialog id="compatible-dialog" labelledBy="compatible-title" open={compatibleOpen} onCancel={() => { if (!compatibleBusy) setCompatibleOpen(false); }}>
         {compatibleOpen && <CompatibleSettings profile={compatible} busy={compatibleBusy} setBusy={setCompatibleBusy}
           onClose={() => setCompatibleOpen(false)} onSaved={(profile) => {
-            if (compatibleActive) setCatalog([]);
+            if (compatibleActive) setCatalog(undefined);
             setCompatible(profile);
             setCompatibleRevision((revision) => revision + 1);
             setCompatibleOpen(false);
@@ -303,7 +324,7 @@ function App() {
         {connectionOpen && <PlusVibeSettings
           onBusyChange={setConnectionBusy}
           onKeyChange={() => {
-            if (!compatibleActive) setCatalog([]);
+            if (!compatibleActive) setCatalog(undefined);
             setModels((current) => Object.fromEntries(Object.entries(current).filter(([slot]) => !slot.endsWith(`:${PLUSVIBE_PROFILE.id}`))));
             setConnectionRevision((revision) => revision + 1);
           }}
