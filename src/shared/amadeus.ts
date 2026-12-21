@@ -13,6 +13,7 @@ export const LIST_PLUSVIBE_MODELS_CHANNEL = 'amadeus:listPlusVibeModels';
 export const START_CHAT_CHANNEL = 'amadeus:startChat';
 export const STOP_CHAT_CHANNEL = 'amadeus:stopChat';
 export const CHAT_EVENT_CHANNEL = 'amadeus:chatEvent';
+export const OPEN_MESSAGE_LINK_CHANNEL = 'amadeus:openMessageLink';
 
 export interface AmadeusApi {
   getVersion(): Promise<string>;
@@ -26,4 +27,5 @@ export interface AmadeusApi {
   startChat(request: ChatRequest): Promise<void>;
   stopChat(ids: RunIdentity): Promise<void>;
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
+  openMessageLink(url: string): Promise<void>;
 }

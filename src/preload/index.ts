@@ -7,6 +7,7 @@ import {
   LIST_PLUSVIBE_MODELS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
+  OPEN_MESSAGE_LINK_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
@@ -26,6 +27,7 @@ const amadeus: AmadeusApi = {
   listPlusVibeModels: () => ipcRenderer.invoke(LIST_PLUSVIBE_MODELS_CHANNEL),
   startChat: (request) => ipcRenderer.invoke(START_CHAT_CHANNEL, request),
   stopChat: (ids) => ipcRenderer.invoke(STOP_CHAT_CHANNEL, ids),
+  openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),
   onChatEvent(listener) {
     const handler = (_event: Electron.IpcRendererEvent, payload: ChatEvent) => listener(payload);
     ipcRenderer.on(CHAT_EVENT_CHANNEL, handler);

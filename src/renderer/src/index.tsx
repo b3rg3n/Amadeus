@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ChatError } from '../../shared/chat';
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
@@ -6,9 +6,11 @@ import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { demoCode } from './demo-session';
 import { Dialog } from './dialog';
+import { MessageCode, MessageMarkdown } from './message-markdown';
 import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
 import { useChat } from './use-chat';
+import { useFeedScroll } from './use-feed-scroll';
 import './styles.css';
 
 const chatErrors: Record<ChatError, string> = {
@@ -37,17 +39,12 @@ function App() {
   const [modelsReady, setModelsReady] = useState(false);
   const [draft, setDraft] = useState('');
   const chat = useChat();
-  const feedRef = useRef<HTMLElement>(null);
+  const { feedRef, contentRef, atEnd, jumpToEnd } = useFeedScroll();
   const canSend = modelsReady && Boolean(modelId && draft.trim()) && !chat.running;
 
   function sendMessage() {
     if (canSend && chat.send(modelId, draft)) setDraft('');
   }
-
-  useLayoutEffect(() => {
-    const feed = feedRef.current;
-    if (chat.turns.length && feed) feed.scrollTop = feed.scrollHeight;
-  }, [chat.turns.length]);
 
   useEffect(() => {
     void window.amadeus.getVersion().then(
@@ -156,7 +153,7 @@ function App() {
         </header>
 
         <section ref={feedRef} className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
-          <div className="feed-content">
+          <div ref={contentRef} className="feed-content">
             {chat.turns.length === 0 && (
               <>
                 <p className="demo-label"><span aria-hidden="true" />Демонстрационная сессия</p>
@@ -170,13 +167,7 @@ function App() {
                   <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
                   <p>Добавим тест с двумя проектами: результат должен содержать только сессию выбранного проекта.</p>
 
-                  <div className="code-block">
-                    <div className="code-label" id="demo-code-label">
-                      <span>src/sessions.test.ts</span>
-                      <span>TypeScript</span>
-                    </div>
-                    <pre tabIndex={0} aria-labelledby="demo-code-label"><code>{demoCode}</code></pre>
-                  </div>
+                  <MessageCode label="src/sessions.test.ts" code={demoCode} />
 
                   <details className="activity">
                     <summary>Чтение src/sessions.ts</summary>
@@ -204,7 +195,7 @@ function App() {
                 </article>
                 <article className="message message-assistant">
                   <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
-                  {turn.answer && <p className="chat-text">{turn.answer}</p>}
+                  {turn.answer && <MessageMarkdown text={turn.answer} />}
                   {turn.status === 'running' && !turn.answer && <p role="status">Ожидаем ответ…</p>}
                   {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
                   {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
@@ -216,6 +207,12 @@ function App() {
         </section>
 
         <footer className="composer-dock">
+          {!atEnd && (
+            <button className="jump-to-end" type="button" onClick={() => {
+              feedRef.current?.focus({ preventScroll: true });
+              jumpToEnd();
+            }}>К последнему сообщению ↓</button>
+          )}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
             <label className="visually-hidden" htmlFor="message">Сообщение</label>
             <textarea

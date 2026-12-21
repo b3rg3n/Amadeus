@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
@@ -9,12 +9,14 @@ import {
   LIST_PLUSVIBE_MODELS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
+  OPEN_MESSAGE_LINK_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
 import { chatRequestSchema, runIdentitySchema } from '../shared/chat';
+import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { ChatRunner } from './chat-runner';
 import { SettingsStore } from './settings-store';
@@ -135,6 +137,12 @@ app.whenReady().then(async () => {
     const ids = runIdentitySchema.safeParse(input);
     if (!ids.success) throw new Error('Некорректный идентификатор запуска');
     chat.stop(ids.data);
+  });
+  ipcMain.handle(OPEN_MESSAGE_LINK_CHANNEL, async (event, input: unknown) => {
+    assertTrustedSender(event);
+    const url = parseMessageLink(input);
+    if (!url) throw new Error('Недопустимая ссылка');
+    await shell.openExternal(url.href);
   });
 
   await window.loadURL(rendererUrl);

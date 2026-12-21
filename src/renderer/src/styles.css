@@ -385,9 +385,71 @@ code {
 }
 
 .composer-dock {
+  position: relative;
   padding: 12px 24px 16px;
   border-top: 1px solid var(--border);
   background: var(--background-fill);
+}
+
+.jump-to-end {
+  position: absolute;
+  right: 24px;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  background: var(--panel);
+}
+
+.message-markdown > * + * {
+  margin-top: 8px;
+}
+
+.message-markdown h1, .message-markdown h2, .message-markdown h3,
+.message-markdown h4, .message-markdown h5, .message-markdown h6 {
+  font-size: 1.1em;
+}
+
+.message-markdown a {
+  color: var(--focus);
+}
+
+.message-markdown :not(pre) > code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--background-fill);
+}
+
+.message-markdown blockquote {
+  margin-inline: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+}
+
+.markdown-table {
+  overflow: auto;
+}
+
+.markdown-table table {
+  border-collapse: collapse;
+}
+
+.markdown-table th, .markdown-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+}
+
+.code-label {
+  align-items: center;
+}
+
+.code-label button {
+  min-height: 28px;
+}
+
+.code-copy-status {
+  padding: 4px 12px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .composer {
