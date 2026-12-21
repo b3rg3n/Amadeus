@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain } from 'electron';
-import { GET_VERSION_CHANNEL } from '../shared/amadeus';
+import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { GET_VERSION_CHANNEL, LOAD_SETTINGS_CHANNEL, SAVE_SETTINGS_CHANNEL } from '../shared/amadeus';
+import { SettingsStore } from './settings-store';
 
 app.whenReady().then(async () => {
   const devServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
@@ -25,12 +26,25 @@ app.whenReady().then(async () => {
   webContents.on('will-redirect', (event) => event.preventDefault());
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
-  ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
+  function assertTrustedSender(event: IpcMainInvokeEvent): void {
     const frame = event.senderFrame;
     if (event.sender !== webContents || !frame || frame !== webContents.mainFrame || frame.url !== rendererUrl) {
       throw new Error('Недопустимый отправитель IPC');
     }
+  }
+
+  const settings = new SettingsStore(app.getPath('userData'));
+  ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
+    assertTrustedSender(event);
     return app.getVersion();
+  });
+  ipcMain.handle(LOAD_SETTINGS_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return settings.load();
+  });
+  ipcMain.handle(SAVE_SETTINGS_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return settings.save(input);
   });
 
   await window.loadURL(rendererUrl);
