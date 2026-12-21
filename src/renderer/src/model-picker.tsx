@@ -46,7 +46,8 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
   }, [refreshCount]);
 
   const models = result?.ok ? result.modelIds : [];
-  const manual = profile && !models.length;
+  const local = profile?.apiType === 'lm-studio';
+  const manual = profile && !local && !models.length;
   const filter = query.trim().toLowerCase();
   const matches = models.filter((id) => id.toLowerCase().includes(filter));
   const price = pricing && selectedId ? findModelPrice(pricing, selectedId) : undefined;
@@ -54,8 +55,8 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
     : price?.providerAlias ? `по умолчанию (${price.providerAlias})` : 'по умолчанию';
   let status = '';
   if (!result) status = 'Загружаем модели…';
-  else if (!result.ok) status = profile ? (result.reason === 'no-key' ? 'Введите ключ в настройках профиля.' : 'Список моделей недоступен. Введите ID вручную.') : errorMessages[result.reason];
-  else if (!models.length) status = profile ? 'Список пуст. Введите ID модели вручную.' : 'Нет доступных чат-моделей.';
+  else if (!result.ok) status = local ? 'LM Studio недоступна. Проверьте сервер и авторизацию, затем обновите список.' : profile ? (result.reason === 'no-key' ? 'Введите ключ в настройках профиля.' : 'Список моделей недоступен. Введите ID вручную.') : errorMessages[result.reason];
+  else if (!models.length) status = local ? 'Нет загруженных чат-моделей. Загрузите модель в LM Studio и обновите список.' : profile ? 'Список пуст. Введите ID модели вручную.' : 'Нет доступных чат-моделей.';
   else if (!matches.length) status = 'По этому ID ничего не найдено.';
 
   return (

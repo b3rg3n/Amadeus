@@ -52,9 +52,10 @@ function App() {
   const modelSlot = `${session?.id}:${providerId}`;
   const rememberedModel = session ? models[modelSlot] ?? (session.providerId === providerId ? session.modelId : '') : '';
   const catalog = modelCatalog?.ok ? modelCatalog.modelIds : [];
-  const modelId = (activeProfile && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : '';
+  const local = activeProfile?.apiType === 'lm-studio';
+  const modelId = (activeProfile && !local && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : local && catalog.length === 1 ? catalog[0] : '';
   const toolCalling = modelCatalog?.ok ? modelCatalog.toolCalling : undefined;
-  const modeUnavailable = !session ? 'Откройте сессию.' : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
+  const modeUnavailable = !session ? 'Откройте сессию.' : local ? 'LM Studio: локальный чат без инструментов.' : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
     : !modelId ? 'Выберите модель.'
     : toolCalling?.unsupported.includes(modelId) ? 'Модель не поддерживает вызов инструментов.'
     : !toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '';
@@ -192,7 +193,7 @@ function App() {
             <option value={PLUSVIBE_PROFILE.id}>{PLUSVIBE_PROFILE.name}</option>
             {compatible && <option value={compatible.id}>{compatible.name}</option>}
           </select>
-          <button type="button" aria-haspopup="dialog" aria-controls="compatible-dialog" disabled={providerSwitching} onClick={() => setCompatibleOpen(true)}>Другой API</button>
+          <button type="button" aria-haspopup="dialog" aria-controls="compatible-dialog" disabled={providerSwitching} onClick={() => setCompatibleOpen(true)}>LM Studio / Другой API</button>
           {providerError && <small role="alert">{providerError}</small>}
           <button type="button" aria-haspopup="dialog" aria-controls="plusvibe-dialog" onClick={() => setConnectionOpen(true)}>
             Подключение PlusVibeAPI
@@ -317,6 +318,7 @@ function App() {
             setCompatible(profile);
             setCompatibleRevision((revision) => revision + 1);
             setCompatibleOpen(false);
+            if (profile.apiType === 'lm-studio' && !compatibleActive) void selectProvider(true);
           }} />}
       </Dialog>
       <Dialog

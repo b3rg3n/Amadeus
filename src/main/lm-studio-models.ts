@@ -1,0 +1,35 @@
+import { z } from 'zod';
+import type { PlusVibeModelsResult } from '../shared/plusvibe';
+
+const catalogSchema = z.object({ models: z.array(z.object({
+  type: z.string(),
+  loaded_instances: z.array(z.object({ id: z.string().min(1) })),
+})) });
+
+/** Read server metadata only. Unloaded models and embedding models are not selectable. */
+export async function listLMStudioModels(baseURL: string, key: string | null | undefined, fetchRequest = globalThis.fetch): Promise<PlusVibeModelsResult> {
+  if (key === undefined) return { ok: false, reason: 'no-key' };
+  const url = new URL(baseURL);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.pathname !== '/v1') return { ok: false, reason: 'unavailable' };
+  let response: Response;
+  try {
+    response = await fetchRequest(new URL('/api/v1/models', url), {
+      headers: key === null ? {} : { Authorization: `Bearer ${key}` },
+      redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    return { ok: false, reason: 'network' };
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    return { ok: false, reason: response.status === 401 ? 'unauthorized' : response.status === 403 ? 'forbidden' : 'unavailable' };
+  }
+  const parsed = catalogSchema.safeParse(await response.json().catch(() => undefined));
+  if (!parsed.success) return { ok: false, reason: 'unavailable' };
+  const modelIds = new Set<string>();
+  for (const model of parsed.data.models) {
+    if (model.type !== 'llm') continue;
+    for (const instance of model.loaded_instances) modelIds.add(instance.id);
+  }
+  return { ok: true, modelIds: [...modelIds].sort() };
+}

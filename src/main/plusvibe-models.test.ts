@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
+import { listLMStudioModels } from './lm-studio-models';
 
 const key = 'fake-key-for-local-tests';
 
@@ -38,6 +39,28 @@ it('использует стандартный каталог совмести�
 function json(body: unknown, status = 200) {
   return Response.json(body, { status });
 }
+
+it('LM Studio получает только метаданные и предлагает исключительно загруженные чат-модели', async () => {
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ models: [
+    { type: 'llm', key: 'downloaded', loaded_instances: [] },
+    { type: 'embedding', loaded_instances: [{ id: 'embedding' }] },
+    { type: 'llm', key: 'model', loaded_instances: [{ id: 'loaded-instance' }] },
+  ] }));
+  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, modelIds: ['loaded-instance'] });
+  expect(fetchRequest).toHaveBeenCalledOnce();
+  const [url, init] = fetchRequest.mock.calls[0];
+  expect(String(url)).toBe('http://127.0.0.1:1234/api/v1/models');
+  expect(new Headers(init?.headers).has('Authorization')).toBe(false);
+  expect(init?.body).toBeUndefined();
+});
+
+it('LM Studio не обращается к внешнему адресу и не требует генерации при пустом списке', async () => {
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ models: [] }));
+  await expect(listLMStudioModels('https://example.test/v1', null, fetchRequest)).resolves.toEqual({ ok: false, reason: 'unavailable' });
+  expect(fetchRequest).not.toHaveBeenCalled();
+  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, modelIds: [] });
+  expect(fetchRequest).toHaveBeenCalledOnce();
+});
 
 it('запрашивает каталог с ключом и возвращает только уникальные модели для чата', async () => {
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({

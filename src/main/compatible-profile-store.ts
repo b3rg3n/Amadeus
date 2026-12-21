@@ -22,7 +22,7 @@ export class CompatibleProfileStore {
       const config = await this.read();
       if (!config || config.id !== id) throw new Error('Профиль API больше не доступен');
       const key = config.useKey ? await this.keyStore(config).loadKey() : null;
-      return { baseURL: config.baseURL, key };
+      return { baseURL: config.baseURL, key, ...(config.apiType && { apiType: config.apiType }) };
     });
   }
 

@@ -15,6 +15,8 @@ it('разрешает HTTPS и HTTP только для loopback, нормал�
     expect(saveCompatibleSchema.safeParse({ ...profile, baseURL }).success).toBe(false);
   }
   expect(saveCompatibleSchema.parse(profile).baseURL).toBe('http://127.0.0.1:32456/v1');
+  expect(saveCompatibleSchema.safeParse({ ...profile, apiType: 'lm-studio', baseURL: 'https://example.test/v1' }).success).toBe(false);
+  expect(saveCompatibleSchema.safeParse({ ...profile, apiType: 'lm-studio', baseURL: 'http://127.0.0.1:1234/v1' }).success).toBe(true);
 });
 
 it('хранит ключ отдельно, не переносит его на другой адрес и восстанавливает профиль после перезапуска', async () => {

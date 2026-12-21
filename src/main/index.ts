@@ -42,6 +42,7 @@ import { ProjectConsent } from './project-consent';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore, type KeyEncryption } from './plusvibe-key-store';
 import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
+import { listLMStudioModels } from './lm-studio-models';
 import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { PlusVibeBillingService } from './plusvibe-billing';
@@ -181,7 +182,8 @@ app.whenReady().then(async () => {
   ipcMain.handle(LIST_COMPATIBLE_MODELS_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
     const id = compatibleProfileIdSchema.parse(input);
-    const catalog = compatible.credentials(id).then(({ baseURL, key }) => listOpenAIModels(baseURL, key));
+    const catalog = compatible.credentials(id).then(({ baseURL, key, apiType }) => apiType === 'lm-studio'
+      ? listLMStudioModels(baseURL, key) : listOpenAIModels(baseURL, key));
     modelCatalogs.set(id, catalog);
     return catalog;
   });
@@ -318,6 +320,12 @@ app.whenReady().then(async () => {
       }
       const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
       const connection = isPlusVibe ? undefined : await compatible.credentials(providerId);
+      if (connection?.apiType === 'lm-studio') {
+        const catalog = await listLMStudioModels(connection.baseURL, connection.key);
+        if (!catalog.ok || !catalog.modelIds.includes(request.data.modelId)) {
+          throw new Error('Модель не загружена в LM Studio. Обновите список моделей.');
+        }
+      }
       let projectTools: ProjectTools | undefined;
       if (mode !== 'chat') {
         const project = await workspace.projectForSession(request.data.sessionId);

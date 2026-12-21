@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { apiKeySchema } from './plusvibe';
 
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+export const LM_STUDIO_BASE_URL = 'http://127.0.0.1:1234/v1';
 const baseURLSchema = z.string().trim().max(2048).transform((value, ctx) => {
   try {
     if (!/^https?:\/\//i.test(value) || /[\u0000-\u0020\u007f\\?#]/.test(value)) throw new Error();
@@ -16,8 +17,12 @@ const baseURLSchema = z.string().trim().max(2048).transform((value, ctx) => {
 
 export const compatibleConfigSchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(80), baseURL: baseURLSchema, useKey: z.boolean(),
+  apiType: z.enum(['openai', 'lm-studio']).optional(),
 });
-export const saveCompatibleSchema = compatibleConfigSchema.omit({ id: true }).extend({ key: apiKeySchema.optional() });
+export const saveCompatibleSchema = compatibleConfigSchema.omit({ id: true }).extend({ key: apiKeySchema.optional() }).refine(
+  ({ apiType, baseURL }) => apiType !== 'lm-studio' || (loopbackHosts.has(new URL(baseURL).hostname) && new URL(baseURL).pathname === '/v1'),
+  { path: ['baseURL'], message: 'Для LM Studio укажите локальный адрес сервера с окончанием /v1.' },
+);
 export const compatibleProfileIdSchema = z.uuid();
 export const modelIdSchema = z.string().trim().min(1).max(1024);
 export type CompatibleProfileInput = z.input<typeof saveCompatibleSchema>;
