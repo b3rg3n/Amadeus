@@ -16,8 +16,12 @@ export class PlusVibeKeyStore {
 
   loadConnection(): Promise<PlusVibeConnection> {
     return this.enqueue(async () => {
-      return this.connection(await this.readStorage());
+      return this.connection((await this.read()).keyStorage);
     });
+  }
+
+  loadKey(): Promise<string | undefined> {
+    return this.enqueue(async () => (await this.read()).key);
   }
 
   saveKey(input: unknown): Promise<PlusVibeConnection> {
@@ -61,14 +65,14 @@ export class PlusVibeKeyStore {
     });
   }
 
-  private async readStorage(): Promise<PlusVibeConnection['keyStorage']> {
-    if (this.memoryKey) return 'memory';
+  private async read(): Promise<{ keyStorage: PlusVibeConnection['keyStorage']; key?: string }> {
+    if (this.memoryKey) return { keyStorage: 'memory', key: this.memoryKey };
 
     let encrypted: Buffer;
     try {
       encrypted = await readFile(this.filePath);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'none';
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { keyStorage: 'none' };
       throw error;
     }
 
@@ -78,13 +82,13 @@ export class PlusVibeKeyStore {
         const prefix = `${PLUSVIBE_PROFILE.baseURL}\n`;
         if (result.startsWith(prefix)) {
           const parsed = apiKeySchema.safeParse(result.slice(prefix.length));
-          if (parsed.success) return 'encrypted';
+          if (parsed.success) return { keyStorage: 'encrypted', key: parsed.data };
         }
       }
     } catch {
       // Keep the unreadable file so the user can replace or remove the key.
     }
-    return 'unavailable';
+    return { keyStorage: 'unavailable' };
   }
 
   private connection(keyStorage: PlusVibeConnection['keyStorage']): PlusVibeConnection {

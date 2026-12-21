@@ -1,0 +1,55 @@
+import { expect, it, vi } from 'vitest';
+import { listPlusVibeModels } from './plusvibe-models';
+
+const key = 'fake-key-for-local-tests';
+
+function json(body: unknown, status = 200) {
+  return Response.json(body, { status });
+}
+
+it('запрашивает каталог с ключом и возвращает только уникальные модели для чата', async () => {
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({
+    object: 'list',
+    data: [
+      { id: 'fixture/zeta', type: 'chat' },
+      { id: 'fixture/embedding', type: 'embedding' },
+      { id: 'fixture/alpha', type: 'chat' },
+      { id: 'fixture/zeta', type: 'chat' },
+    ],
+  }));
+  await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({
+    ok: true, modelIds: ['fixture/alpha', 'fixture/zeta'],
+  });
+
+  expect(fetchRequest).toHaveBeenCalledOnce();
+  const [url, init] = fetchRequest.mock.calls[0];
+  expect(String(url)).toBe('https://plusvibeapi.ru/v1/models');
+  expect(init?.method).toBe('GET');
+  expect(init?.redirect).toBe('error');
+  expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${key}`);
+});
+
+it('не отправляет запрос без ключа', async () => {
+  const fetchRequest = vi.fn<typeof fetch>();
+  await expect(listPlusVibeModels(undefined, fetchRequest)).resolves.toEqual({ ok: false, reason: 'no-key' });
+  expect(fetchRequest).not.toHaveBeenCalled();
+});
+
+it.each([
+  [401, 'unauthorized'], [403, 'forbidden'], [429, 'rate-limited'], [500, 'unavailable'],
+])('преобразует HTTP %s в безопасный статус и позволяет повторить запрос', async (status, reason) => {
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(json({ error: { message: key } }, status))
+    .mockResolvedValueOnce(json({ object: 'list', data: [] }));
+  await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: false, reason });
+  expect(fetchRequest).toHaveBeenCalledOnce();
+  await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: true, modelIds: [] });
+});
+
+it('отличает отсутствие сети от неожиданного ответа провайдера', async () => {
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new TypeError('fetch failed'))
+    .mockResolvedValueOnce(json({ data: 'unexpected' }));
+  await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: false, reason: 'network' });
+  await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: false, reason: 'unavailable' });
+});

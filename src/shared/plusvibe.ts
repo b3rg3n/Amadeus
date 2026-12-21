@@ -14,3 +14,7 @@ export interface PlusVibeConnection {
   profile: typeof PLUSVIBE_PROFILE & { hasKey: boolean };
   keyStorage: 'none' | 'encrypted' | 'memory' | 'unavailable';
 }
+
+export type PlusVibeModelsResult =
+  | { ok: true; modelIds: string[] }
+  | { ok: false; reason: 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' };

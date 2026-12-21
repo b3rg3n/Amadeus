@@ -8,7 +8,12 @@ const storageLabels: Record<PlusVibeConnection['keyStorage'], string> = {
   unavailable: 'Сохранённый ключ недоступен. Его можно заменить или удалить.',
 };
 
-export function PlusVibeSettings({ onBusyChange }: { onBusyChange: (busy: boolean) => void }) {
+interface PlusVibeSettingsProps {
+  onBusyChange: (busy: boolean) => void;
+  onKeyChange: () => void;
+}
+
+export function PlusVibeSettings({ onBusyChange, onKeyChange }: PlusVibeSettingsProps) {
   const [connection, setConnection] = useState<PlusVibeConnection>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -27,6 +32,7 @@ export function PlusVibeSettings({ onBusyChange }: { onBusyChange: (busy: boolea
     try {
       setConnection(await action());
       if (keyInput.current) keyInput.current.value = '';
+      onKeyChange();
     } catch {
       setError(errorMessage);
     } finally {

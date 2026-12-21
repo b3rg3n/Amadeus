@@ -1,5 +1,5 @@
 import type { Settings } from './settings';
-import type { PlusVibeConnection } from './plusvibe';
+import type { PlusVibeConnection, PlusVibeModelsResult } from './plusvibe';
 
 export const GET_VERSION_CHANNEL = 'amadeus:getVersion';
 export const LOAD_SETTINGS_CHANNEL = 'amadeus:loadSettings';
@@ -8,6 +8,7 @@ export const SUPPORTS_SYSTEM_BACKGROUND_CHANNEL = 'amadeus:supportsSystemBackgro
 export const LOAD_PLUSVIBE_CONNECTION_CHANNEL = 'amadeus:loadPlusVibeConnection';
 export const SAVE_PLUSVIBE_KEY_CHANNEL = 'amadeus:savePlusVibeKey';
 export const REMOVE_PLUSVIBE_KEY_CHANNEL = 'amadeus:removePlusVibeKey';
+export const LIST_PLUSVIBE_MODELS_CHANNEL = 'amadeus:listPlusVibeModels';
 
 export interface AmadeusApi {
   getVersion(): Promise<string>;
@@ -17,4 +18,5 @@ export interface AmadeusApi {
   loadPlusVibeConnection(): Promise<PlusVibeConnection>;
   savePlusVibeKey(key: string): Promise<PlusVibeConnection>;
   removePlusVibeKey(): Promise<PlusVibeConnection>;
+  listPlusVibeModels(): Promise<PlusVibeModelsResult>;
 }

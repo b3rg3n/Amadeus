@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
+  LIST_PLUSVIBE_MODELS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
@@ -13,6 +14,7 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore } from './plusvibe-key-store';
+import { listPlusVibeModels } from './plusvibe-models';
 import { supportsSystemBackground } from './window-background';
 
 const SOLID_BACKGROUND = '#101114';
@@ -103,6 +105,10 @@ app.whenReady().then(async () => {
   ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, (event) => {
     assertTrustedSender(event);
     return plusVibe.removeKey();
+  });
+  ipcMain.handle(LIST_PLUSVIBE_MODELS_CHANNEL, async (event) => {
+    assertTrustedSender(event);
+    return listPlusVibeModels(await plusVibe.loadKey());
   });
 
   await window.loadURL(rendererUrl);

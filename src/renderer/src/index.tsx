@@ -5,6 +5,7 @@ import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { demoCode } from './demo-session';
 import { Dialog } from './dialog';
+import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
 import './styles.css';
 
@@ -20,6 +21,7 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
+  const [connectionRevision, setConnectionRevision] = useState(0);
 
   useEffect(() => {
     void window.amadeus.getVersion().then(
@@ -177,9 +179,7 @@ function App() {
                 <option>Чат</option>
                 <option>Агент</option>
               </select>
-              <select aria-label="Модель">
-                <option>Демо-модель</option>
-              </select>
+              <ModelPicker key={connectionRevision} />
               <button type="button" className="accent-button send-button" disabled aria-label="Отправить сообщение">
                 <span aria-hidden="true">↑</span>
               </button>
@@ -205,7 +205,10 @@ function App() {
         open={connectionOpen}
         onCancel={() => { if (!connectionBusy) setConnectionOpen(false); }}
       >
-        {connectionOpen && <PlusVibeSettings onBusyChange={setConnectionBusy} />}
+        {connectionOpen && <PlusVibeSettings
+          onBusyChange={setConnectionBusy}
+          onKeyChange={() => setConnectionRevision((revision) => revision + 1)}
+        />}
         <button type="button" className="connection-close" disabled={connectionBusy} onClick={() => setConnectionOpen(false)}>
           Закрыть
         </button>

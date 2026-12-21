@@ -405,12 +405,43 @@ code {
 
 .composer-toolbar {
   display: flex;
+  align-items: flex-start;
   gap: 8px;
   margin-top: 8px;
 }
 
 .composer-toolbar select {
   background: var(--background-fill);
+}
+
+.model-picker {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.model-picker-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.model-picker-controls input, .model-picker-controls select {
+  flex: 1 1 132px;
+  min-width: 0;
+}
+
+.model-picker-controls input {
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background-fill);
+}
+
+.model-picker p:not(:empty) {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .accent-button, .accent-button:enabled:hover {

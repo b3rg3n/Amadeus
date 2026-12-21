@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   GET_VERSION_CHANNEL,
+  LIST_PLUSVIBE_MODELS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
@@ -18,6 +19,7 @@ const amadeus: AmadeusApi = {
   loadPlusVibeConnection: () => ipcRenderer.invoke(LOAD_PLUSVIBE_CONNECTION_CHANNEL),
   savePlusVibeKey: (key) => ipcRenderer.invoke(SAVE_PLUSVIBE_KEY_CHANNEL, key),
   removePlusVibeKey: () => ipcRenderer.invoke(REMOVE_PLUSVIBE_KEY_CHANNEL),
+  listPlusVibeModels: () => ipcRenderer.invoke(LIST_PLUSVIBE_MODELS_CHANNEL),
 };
 
 contextBridge.exposeInMainWorld('amadeus', amadeus);
