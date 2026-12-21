@@ -7,6 +7,7 @@ import {
   START_CHAT_CHANNEL,
   STOP_CHAT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
+  LIST_PLUSVIBE_PRICING_CHANNEL,
   REFRESH_PLUSVIBE_BILLING_CHANNEL,
   PLUSVIBE_BILLING_CHANNEL,
   LIST_PLUSVIBE_GENERATIONS_CHANNEL,
@@ -37,6 +38,7 @@ import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { PlusVibeBillingService } from './plusvibe-billing';
 import { listPlusVibeGenerations } from './plusvibe-generations';
+import { listPlusVibePricing } from './plusvibe-pricing';
 import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 
@@ -153,16 +155,21 @@ app.whenReady().then(async () => {
     if (canSendEvent()) webContents.send(PLUSVIBE_BILLING_CHANNEL, snapshot);
   }
   const billing = new PlusVibeBillingService(() => plusVibe.loadKey(), publishBilling);
-  let generationsController = new AbortController();
+  let billingRequests = new AbortController();
   function resetBilling() {
     billing.reset();
-    generationsController.abort();
-    generationsController = new AbortController();
+    billingRequests.abort();
+    billingRequests = new AbortController();
   }
+  ipcMain.handle(LIST_PLUSVIBE_PRICING_CHANNEL, async (event) => {
+    assertTrustedSender(event);
+    const { signal } = billingRequests;
+    return listPlusVibePricing(await plusVibe.loadKey(), signal);
+  });
   ipcMain.handle(LIST_PLUSVIBE_GENERATIONS_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const query = generationsQuerySchema.parse(input);
-    const { signal } = generationsController;
+    const { signal } = billingRequests;
     const key = await plusVibe.loadKey();
     if (signal.aborted) return { ok: false, reason: 'unavailable' };
     return listPlusVibeGenerations(key, query, signal);

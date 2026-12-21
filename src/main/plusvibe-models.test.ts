@@ -14,16 +14,17 @@ it('запрашивает каталог с ключом и возвращае�
       { id: 'fixture/zeta', type: 'chat' },
       { id: 'fixture/embedding', type: 'embedding' },
       { id: 'fixture/alpha', type: 'chat' },
+      { id: 'fixture/alpha:yellow', type: 'chat' },
       { id: 'fixture/zeta', type: 'chat' },
     ],
   }));
   await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({
-    ok: true, modelIds: ['fixture/alpha', 'fixture/zeta'],
+    ok: true, modelIds: ['fixture/alpha', 'fixture/alpha:yellow', 'fixture/zeta'],
   });
 
   expect(fetchRequest).toHaveBeenCalledOnce();
   const [url, init] = fetchRequest.mock.calls[0];
-  expect(String(url)).toBe('https://plusvibeapi.ru/v1/models');
+  expect(String(url)).toBe('https://plusvibeapi.ru/v1/models?variants=1');
   expect(init?.method).toBe('GET');
   expect(init?.redirect).toBe('error');
   expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${key}`);

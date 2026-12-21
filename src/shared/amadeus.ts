@@ -4,6 +4,7 @@ import type { ChatEvent, RunIdentity } from './chat';
 import type { Project, Selection, Session, StartSessionChat, Workspace } from './workspace';
 import type { PlusVibeBilling } from './plusvibe-billing';
 import type { GenerationsQuery, GenerationsResult } from './plusvibe-generations';
+import type { PlusVibePricing } from './plusvibe-pricing';
 
 export const GET_VERSION_CHANNEL = 'amadeus:getVersion';
 export const LOAD_SETTINGS_CHANNEL = 'amadeus:loadSettings';
@@ -13,6 +14,7 @@ export const LOAD_PLUSVIBE_CONNECTION_CHANNEL = 'amadeus:loadPlusVibeConnection'
 export const SAVE_PLUSVIBE_KEY_CHANNEL = 'amadeus:savePlusVibeKey';
 export const REMOVE_PLUSVIBE_KEY_CHANNEL = 'amadeus:removePlusVibeKey';
 export const LIST_PLUSVIBE_MODELS_CHANNEL = 'amadeus:listPlusVibeModels';
+export const LIST_PLUSVIBE_PRICING_CHANNEL = 'amadeus:listPlusVibePricing';
 export const REFRESH_PLUSVIBE_BILLING_CHANNEL = 'amadeus:refreshPlusVibeBilling';
 export const PLUSVIBE_BILLING_CHANNEL = 'amadeus:plusVibeBilling';
 export const LIST_PLUSVIBE_GENERATIONS_CHANNEL = 'amadeus:listPlusVibeGenerations';
@@ -37,6 +39,7 @@ export interface AmadeusApi {
   savePlusVibeKey(key: string): Promise<PlusVibeConnection>;
   removePlusVibeKey(): Promise<PlusVibeConnection>;
   listPlusVibeModels(): Promise<PlusVibeModelsResult>;
+  listPlusVibePricing(): Promise<PlusVibePricing | undefined>;
   refreshPlusVibeBilling(): Promise<void>;
   onPlusVibeBilling(listener: (billing: PlusVibeBilling | undefined) => void): () => void;
   listPlusVibeGenerations(query: GenerationsQuery): Promise<GenerationsResult>;

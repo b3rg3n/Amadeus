@@ -5,6 +5,7 @@ import {
   START_CHAT_CHANNEL,
   STOP_CHAT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
+  LIST_PLUSVIBE_PRICING_CHANNEL,
   REFRESH_PLUSVIBE_BILLING_CHANNEL,
   PLUSVIBE_BILLING_CHANNEL,
   LIST_PLUSVIBE_GENERATIONS_CHANNEL,
@@ -36,6 +37,7 @@ const amadeus: AmadeusApi = {
   savePlusVibeKey: (key) => ipcRenderer.invoke(SAVE_PLUSVIBE_KEY_CHANNEL, key),
   removePlusVibeKey: () => ipcRenderer.invoke(REMOVE_PLUSVIBE_KEY_CHANNEL),
   listPlusVibeModels: () => ipcRenderer.invoke(LIST_PLUSVIBE_MODELS_CHANNEL),
+  listPlusVibePricing: () => ipcRenderer.invoke(LIST_PLUSVIBE_PRICING_CHANNEL),
   refreshPlusVibeBilling: () => ipcRenderer.invoke(REFRESH_PLUSVIBE_BILLING_CHANNEL),
   listPlusVibeGenerations: (query) => ipcRenderer.invoke(LIST_PLUSVIBE_GENERATIONS_CHANNEL, query),
   onPlusVibeBilling(listener) {

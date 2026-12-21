@@ -12,7 +12,7 @@ export async function listPlusVibeModels(apiKey: string | undefined, fetchReques
   const client = createPlusVibeClient(apiKey, 15_000, fetchRequest);
 
   try {
-    const catalog = catalogSchema.safeParse(await client.models.list());
+    const catalog = catalogSchema.safeParse(await client.models.list({ query: { variants: '1' } }));
     if (!catalog.success) return { ok: false, reason: 'unavailable' };
 
     const chatIds = catalog.data.data.filter((model) => model.type === 'chat').map((model) => model.id);
