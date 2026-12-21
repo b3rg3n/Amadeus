@@ -1,7 +1,18 @@
 import { z } from 'zod';
 
+export const HEX_ACCENT_PATTERN = /^#[0-9a-fA-F]{6}$/;
+export const MIN_SURFACE_OPACITY = 65;
+export const MAX_SURFACE_OPACITY = 100;
+
+export const DEFAULT_SETTINGS = {
+  accent: '#E4002B',
+  surfaceOpacity: MAX_SURFACE_OPACITY,
+} as const;
+
 export const settingsSchema = z.object({
-  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#E4002B'),
+  accent: z.string().regex(HEX_ACCENT_PATTERN).default(DEFAULT_SETTINGS.accent),
+  surfaceOpacity: z.number().int().min(MIN_SURFACE_OPACITY).max(MAX_SURFACE_OPACITY)
+    .default(DEFAULT_SETTINGS.surfaceOpacity),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;

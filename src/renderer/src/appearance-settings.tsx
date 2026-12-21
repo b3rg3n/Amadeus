@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  DEFAULT_SETTINGS,
+  HEX_ACCENT_PATTERN,
+  MAX_SURFACE_OPACITY,
+  MIN_SURFACE_OPACITY,
+  type Settings,
+} from '../../shared/settings';
+import { getAccentForeground } from './appearance';
+
+const palette = [
+  { name: 'Красный', hex: DEFAULT_SETTINGS.accent },
+  { name: 'Оранжевый', hex: '#F59E0B' },
+  { name: 'Зелёный', hex: '#22C55E' },
+  { name: 'Голубой', hex: '#38BDF8' },
+  { name: 'Фиолетовый', hex: '#A78BFA' },
+  { name: 'Серый', hex: '#D1D5DB' },
+];
+
+interface AppearanceSettingsProps {
+  preview: Settings;
+  saving: boolean;
+  onPreview: (settings: Settings) => void;
+  onSave: (settings: Settings) => Promise<void>;
+  onClose: () => void;
+}
+
+export function AppearanceSettings({ preview, saving, onPreview, onSave, onClose }: AppearanceSettingsProps) {
+  const [hex, setHex] = useState(preview.accent);
+  const [saveError, setSaveError] = useState(false);
+  const hexInput = useRef<HTMLInputElement>(null);
+  const validHex = HEX_ACCENT_PATTERN.test(hex);
+
+  useEffect(() => {
+    hexInput.current?.focus();
+  }, []);
+
+  function updateHex(value: string) {
+    setHex(value);
+    if (HEX_ACCENT_PATTERN.test(value)) {
+      onPreview({ ...preview, accent: value.toUpperCase() });
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!validHex || saving) return;
+
+    setSaveError(false);
+    try {
+      await onSave(preview);
+    } catch {
+      setSaveError(true);
+    }
+  }
+
+  return (
+    <section className="appearance-settings" id="appearance-settings" aria-labelledby="appearance-title">
+      <h2 id="appearance-title">Внешний вид</h2>
+      <p>Изменения сразу видны в рабочей области.</p>
+      <form onSubmit={save}>
+        <fieldset disabled={saving}>
+          <legend className="visually-hidden">Цвет и прозрачность</legend>
+          <label htmlFor="appearance-accent">Акцентный цвет (HEX)</label>
+          <input
+            ref={hexInput}
+            id="appearance-accent"
+            type="text"
+            value={hex}
+            maxLength={7}
+            spellCheck={false}
+            autoComplete="off"
+            aria-invalid={!validHex}
+            aria-describedby={validHex ? undefined : 'accent-error'}
+            onChange={(event) => updateHex(event.currentTarget.value)}
+          />
+          {!validHex && <p id="accent-error">Введите # и шесть шестнадцатеричных цифр, например #E4002B.</p>}
+
+          <div className="accent-palette" role="group" aria-label="Палитра акцентов">
+            {palette.map(({ name, hex }) => {
+              const selected = hex === preview.accent.toUpperCase();
+              return (
+                <button
+                  key={hex}
+                  type="button"
+                  style={{ backgroundColor: hex, color: getAccentForeground(hex) }}
+                  aria-label={`${name}: ${hex}`}
+                  aria-pressed={selected}
+                  onClick={() => updateHex(hex)}
+                >
+                  {selected && <span aria-hidden="true">✓</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="opacity-label">
+            <label htmlFor="appearance-opacity">Непрозрачность фона</label>
+            <output htmlFor="appearance-opacity">{preview.surfaceOpacity}%</output>
+          </div>
+          <input
+            id="appearance-opacity"
+            type="range"
+            min={MIN_SURFACE_OPACITY}
+            max={MAX_SURFACE_OPACITY}
+            value={preview.surfaceOpacity}
+            aria-valuetext={`${preview.surfaceOpacity}%`}
+            onChange={(event) => onPreview({ ...preview, surfaceOpacity: event.currentTarget.valueAsNumber })}
+          />
+
+          <div className="appearance-actions">
+            <button type="button" onClick={() => {
+              setHex(DEFAULT_SETTINGS.accent);
+              onPreview(DEFAULT_SETTINGS);
+            }}>Сбросить</button>
+            <button type="button" onClick={onClose}>Отмена</button>
+            <button className="accent-button" type="submit" disabled={!validHex}>
+              {saving ? 'Сохранение…' : 'Сохранить'}
+            </button>
+          </div>
+        </fieldset>
+        {saveError && <p role="alert">Не удалось сохранить настройки. Попробуйте ещё раз.</p>}
+      </form>
+    </section>
+  );
+}

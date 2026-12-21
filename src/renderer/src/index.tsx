@@ -1,11 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
+import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
+import { getAccentForeground } from './appearance';
+import { AppearanceSettings } from './appearance-settings';
 import { demoCode } from './demo-session';
 import './styles.css';
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
+  const [settings, setSettings] = useState<Settings>();
+  const [preview, setPreview] = useState<Settings>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     void window.amadeus.getVersion().then(
@@ -14,8 +23,34 @@ function App() {
     );
   }, []);
 
+  useEffect(() => {
+    void window.amadeus.loadSettings().then(setSettings, () => setLoadFailed(true));
+  }, []);
+
+  function closeSettings() {
+    setPreview(undefined);
+    (sidebarOpen ? settingsButton : sidebarToggle).current?.focus();
+  }
+
+  async function saveSettings(next: Settings) {
+    setSaving(true);
+    try {
+      setSettings(await window.amadeus.saveSettings(next));
+      closeSettings();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const appearance = preview ?? settings ?? DEFAULT_SETTINGS;
+  const appearanceStyle = {
+    '--accent': appearance.accent,
+    '--accent-foreground': getAccentForeground(appearance.accent),
+    '--surface-opacity': `${appearance.surfaceOpacity}%`,
+  } as CSSProperties;
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={appearanceStyle}>
       <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" hidden={!sidebarOpen}>
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">A</span>
@@ -34,7 +69,20 @@ function App() {
           <div className="session-other">Обзор проекта</div>
         </div>
         <footer className="sidebar-footer">
-          <button type="button" disabled>Настройки</button>
+          <button
+            ref={settingsButton}
+            type="button"
+            disabled={!settings}
+            aria-disabled={saving}
+            aria-expanded={Boolean(preview)}
+            aria-controls={preview ? 'appearance-settings' : undefined}
+            onClick={() => {
+              if (saving) return;
+              if (preview) closeSettings();
+              else setPreview(settings);
+            }}
+          >Настройки</button>
+          {loadFailed && <small role="alert">Не удалось загрузить настройки.</small>}
           <small>{versionLabel}</small>
         </footer>
       </aside>
@@ -42,6 +90,7 @@ function App() {
       <main className="workspace" aria-labelledby="session-title">
         <header className="workspace-header">
           <button
+            ref={sidebarToggle}
             className="sidebar-toggle"
             type="button"
             aria-controls="session-sidebar"
@@ -66,6 +115,15 @@ function App() {
 
         <section className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
           <div className="feed-content">
+            {preview && (
+              <AppearanceSettings
+                preview={preview}
+                saving={saving}
+                onPreview={setPreview}
+                onSave={saveSettings}
+                onClose={closeSettings}
+              />
+            )}
             <p className="demo-label"><span aria-hidden="true" />Демонстрационная сессия</p>
 
             <article className="message message-user">
