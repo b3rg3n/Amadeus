@@ -3,9 +3,10 @@ import { streamPlusVibeChat } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
 import type { ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
+import type { ProjectTools, ProjectToolName } from './project-tools';
 
 export class ChatRunner {
-  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode };
+  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools };
 
   constructor(
     private readonly loadKey: () => Promise<string | undefined>,
@@ -17,10 +18,10 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: { baseURL: string; key: string | null | undefined }, mode: ChatMode = 'chat'): void {
+  start(request: ChatRequest, connection?: { baseURL: string; key: string | null | undefined }, mode: ChatMode = 'chat', projectTools?: ProjectTools): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
-    const run = { ids: { sessionId, runId }, controller: new AbortController(), mode };
+    const run = { ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools };
     this.active = run;
     void this.run(request, run, connection);
   }
@@ -32,6 +33,14 @@ export class ChatRunner {
     }
     assertToolAllowed(run.mode, name);
     return invoke(run.controller.signal);
+  }
+
+  executeProjectTool(ids: RunIdentity, name: ProjectToolName, input: unknown): Promise<unknown> {
+    return this.invokeTool(ids, name, (signal) => {
+      const tools = this.active?.projectTools;
+      if (!tools) throw new Error('Нет разрешения на чтение проекта');
+      return tools.execute(name, input, signal);
+    });
   }
 
   stop(ids: RunIdentity): void {

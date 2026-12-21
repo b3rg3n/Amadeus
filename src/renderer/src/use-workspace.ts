@@ -10,7 +10,7 @@ export function useWorkspace() {
   const [historyError, setHistoryError] = useState(false);
   const [runningId, setRunningId] = useState<string>();
   const [stopping, setStopping] = useState(false);
-  const active = useRef<{ ids: RunIdentity; started: Promise<void> } | undefined>(undefined);
+  const active = useRef<{ ids: RunIdentity; started: Promise<boolean> } | undefined>(undefined);
 
   function updateSession(id: string, update: (session: Session) => Session) {
     setWorkspace((current) => current && {
@@ -106,8 +106,10 @@ export function useWorkspace() {
     }, 'Не удалось удалить сессию.');
   }
 
-  function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode): boolean {
+  async function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode): Promise<boolean> {
     if (active.current || !modelId || !prompt.trim()) return false;
+    const previous = workspace?.sessions.find((session) => session.id === sessionId);
+    if (!previous) return false;
     const ids = { sessionId, runId: crypto.randomUUID() };
     const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode });
     active.current = { ids, started };
@@ -117,15 +119,27 @@ export function useWorkspace() {
       ...session, providerId, modelId, updatedAt: new Date().toISOString(),
       turns: [...session.turns, { runId: ids.runId, providerId, mode, prompt, answer: '', status: 'running' }],
     }));
-    void started.catch(() => acceptEvent({ ...ids, type: 'error', reason: 'unavailable' }));
-    return true;
+    try {
+      if (await started) return true;
+      setError('Доступ к проекту не разрешён. Сообщение не отправлено.');
+    } catch {
+      setError('Не удалось начать чат.');
+    }
+    if (active.current?.ids === ids) {
+      active.current = undefined;
+      setRunningId(undefined);
+      setStopping(false);
+      updateSession(sessionId, (session) => ({ ...session, providerId: previous.providerId, modelId: previous.modelId,
+        updatedAt: previous.updatedAt, turns: session.turns.filter((turn) => turn.runId !== ids.runId) }));
+    }
+    return false;
   }
 
   function stop() {
     const run = active.current;
     if (!run || stopping) return;
     setStopping(true);
-    void run.started.then(() => window.amadeus.stopChat(run.ids)).catch(() => {
+    void run.started.then((started) => { if (started) return window.amadeus.stopChat(run.ids); }).catch(() => {
       if (active.current !== run) return;
       setStopping(false);
       setError('Не удалось остановить ответ. Попробуйте снова.');

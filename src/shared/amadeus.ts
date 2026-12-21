@@ -52,7 +52,7 @@ export interface AmadeusApi {
   refreshPlusVibeBilling(): Promise<void>;
   onPlusVibeBilling(listener: (billing: PlusVibeBilling | undefined) => void): () => void;
   listPlusVibeGenerations(query: GenerationsQuery): Promise<GenerationsResult>;
-  startChat(request: StartSessionChat): Promise<void>;
+  startChat(request: StartSessionChat): Promise<boolean>;
   stopChat(ids: RunIdentity): Promise<void>;
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   openMessageLink(url: string): Promise<void>;

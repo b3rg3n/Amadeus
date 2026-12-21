@@ -35,6 +35,8 @@ import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
+import { ProjectTools } from './project-tools';
+import { ProjectConsent } from './project-consent';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore, type KeyEncryption } from './plusvibe-key-store';
 import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
@@ -223,6 +225,15 @@ app.whenReady().then(async () => {
     if (canSendEvent()) webContents.send(HISTORY_ERROR_CHANNEL);
   }
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError);
+  const projectConsent = new ProjectConsent(async (project, providerName, baseURL) => {
+    const result = await dialog.showMessageBox(window, {
+      type: 'question', title: 'Доступ к проекту',
+      message: `Разрешить передачу содержимого проекта провайдеру ${providerName}?`,
+      detail: `Папка: ${project.path}\nAPI: ${baseURL}\n\nМодель сможет запрашивать имена файлов и текст из проекта. Согласие действует до закрытия приложения.`,
+      buttons: ['Не разрешать', 'Разрешить'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    return result.response === 1;
+  });
 
   ipcMain.handle(LOAD_WORKSPACE_CHANNEL, (event) => {
     assertTrustedSender(event);
@@ -305,11 +316,22 @@ app.whenReady().then(async () => {
       }
       const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
       const connection = isPlusVibe ? undefined : await compatible.credentials(providerId);
+      let projectTools: ProjectTools | undefined;
+      if (mode !== 'chat') {
+        const project = await workspace.projectForSession(request.data.sessionId);
+        const provider = isPlusVibe ? PLUSVIBE_PROFILE : await compatible.load();
+        if (!provider || provider.id !== providerId || !project.path || !await projectConsent.authorize(project, provider)) {
+          return false;
+        }
+        projectTools = new ProjectTools(project.path);
+      }
+      if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const storedRequest = await workspace.beginChat(request.data);
       if (!quitting && generation === rendererGeneration && canSendEvent()) {
         plusVibeRun = isPlusVibe;
-        chat.start(storedRequest, connection, mode);
+        chat.start(storedRequest, connection, mode, projectTools);
       } else await workspace.interrupt();
+      return true;
     } finally {
       preparing = false;
     }

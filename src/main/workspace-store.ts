@@ -50,6 +50,10 @@ export class WorkspaceStore {
     }));
   }
 
+  projectForSession(sessionId: string): Promise<Project> {
+    return this.enqueue(() => this.getProject(this.getSession(sessionId).projectId));
+  }
+
   openProject(path: string): Promise<{ project: Project; selection: Selection }> {
     return this.enqueue(async () => {
       const folder = await realpath(path);

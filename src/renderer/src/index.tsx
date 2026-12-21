@@ -88,7 +88,11 @@ function App() {
   }
 
   function sendMessage() {
-    if (canSend && session && history.send(session.id, providerId, modelId.trim(), draft, mode)) setDraft('');
+    if (canSend && session) {
+      void history.send(session.id, providerId, modelId.trim(), draft, mode).then((sent) => {
+        if (sent) setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
+      });
+    }
   }
 
   useEffect(() => {
@@ -275,8 +279,8 @@ function App() {
             </div>
             <p id="chat-mode-description" className="chat-mode-description">
               {modeUnavailable || (mode === 'chat' ? 'Чат без инструментов.' : mode === 'plan'
-                ? 'План: список файлов, поиск и чтение. Подключение инструментов — в следующих шагах.'
-                : 'Агент: чтение проекта и предложения правок. Подключение инструментов — в следующих шагах.')}
+                ? 'План: список файлов, поиск и чтение. Цикл вызовов модели будет подключён на следующем шаге.'
+                : 'Агент: чтение проекта и предложения правок. Цикл вызовов и правки — в следующих шагах.')}
             </p>
             {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
           </form>
