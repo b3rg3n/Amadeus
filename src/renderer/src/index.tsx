@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { demoCode } from './demo-session';
 import './styles.css';
 
 function App() {
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
 
   useEffect(() => {
@@ -13,11 +15,116 @@ function App() {
   }, []);
 
   return (
-    <main>
-      <h1>Amadeus</h1>
-      <p>Помощник для работы с кодом</p>
-      <p>{versionLabel}</p>
-    </main>
+    <div className="app-shell">
+      <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" hidden={!sidebarOpen}>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">A</span>
+          <div>
+            <strong>Amadeus</strong>
+            <small>Рабочая область</small>
+          </div>
+        </div>
+        <div className="sidebar-actions">
+          <button type="button" disabled>Открыть папку</button>
+          <button type="button" disabled><span aria-hidden="true">+</span> Новая сессия</button>
+        </div>
+        <div className="session-list">
+          <h2>Сегодня</h2>
+          <div className="session-active" aria-current="true">Исправить тест</div>
+          <div className="session-other">Обзор проекта</div>
+        </div>
+        <footer className="sidebar-footer">
+          <button type="button" disabled>Настройки</button>
+          <small>{versionLabel}</small>
+        </footer>
+      </aside>
+
+      <main className="workspace" aria-labelledby="session-title">
+        <header className="workspace-header">
+          <button
+            className="sidebar-toggle"
+            type="button"
+            aria-controls="session-sidebar"
+            aria-expanded={sidebarOpen}
+            aria-label={sidebarOpen ? 'Свернуть боковую панель' : 'Развернуть боковую панель'}
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+              <path d="M8 4v12" />
+            </svg>
+          </button>
+          <div className="session-heading">
+            <span>Amadeus / Сессия</span>
+            <h1 id="session-title">Исправить тест</h1>
+          </div>
+          <div className="billing">
+            <span>Баланс <strong>1 250,00 ₽</strong></span>
+            <button type="button" disabled>Расходы</button>
+          </div>
+        </header>
+
+        <section className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
+          <div className="feed-content">
+            <p className="demo-label"><span aria-hidden="true" />Демонстрационная сессия</p>
+
+            <article className="message message-user">
+              <h2>Вы</h2>
+              <p>Проверь фильтрацию сессий и предложи тест, который не пропустит сессии из другого проекта.</p>
+            </article>
+
+            <article className="message message-assistant">
+              <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
+              <p>Добавим тест с двумя проектами: результат должен содержать только сессию выбранного проекта.</p>
+
+              <div className="code-block">
+                <div className="code-label" id="demo-code-label">
+                  <span>src/sessions.test.ts</span>
+                  <span>TypeScript</span>
+                </div>
+                <pre tabIndex={0} aria-labelledby="demo-code-label"><code>{demoCode}</code></pre>
+              </div>
+
+              <details className="activity">
+                <summary>Чтение src/sessions.ts</summary>
+                <p>В демонстрации прочитан код фильтрации сессий по проекту.</p>
+              </details>
+
+              <div className="edit-card">
+                <details>
+                  <summary>Предложенные изменения <span className="added">+8</span> <span className="removed">−3</span></summary>
+                  <p>Добавить сценарий для двух проектов в <code>src/sessions.test.ts</code>.</p>
+                </details>
+                <div className="edit-actions">
+                  <button type="button" disabled>Отклонить</button>
+                  <button type="button" className="accent-button" disabled>Применить</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <footer className="composer-dock">
+          <div className="composer">
+            <label className="visually-hidden" htmlFor="message">Сообщение</label>
+            <textarea id="message" rows={2} placeholder="Напишите сообщение…" />
+            <div className="composer-toolbar">
+              <select aria-label="Режим">
+                <option>План</option>
+                <option>Чат</option>
+                <option>Агент</option>
+              </select>
+              <select aria-label="Модель">
+                <option>Демо-модель</option>
+              </select>
+              <button type="button" className="accent-button send-button" disabled aria-label="Отправить сообщение">
+                <span aria-hidden="true">↑</span>
+              </button>
+            </div>
+          </div>
+        </footer>
+      </main>
+    </div>
   );
 }
 
