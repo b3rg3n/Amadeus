@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
+import type { ChatEvent, ChatRequest } from '../shared/chat';
+import { ChatRunner } from './chat-runner';
+import { streamPlusVibeChat } from './plusvibe-chat';
+
+function request(): ChatRequest {
+  return {
+    sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/chat',
+    messages: [{ role: 'user', content: 'Привет' }],
+  };
+}
+
+it('передаёт три SSE-фрагмента, usage и ровно одно завершение', async () => {
+  const events: ChatEvent[] = [];
+  const chunks = ['Первый', ' второй', ' третий'].map((content, index) => ({
+    choices: [{ index: 0, delta: { content }, finish_reason: index === 2 ? 'stop' : null }],
+  }));
+  const data = [...chunks, { choices: [], usage: { prompt_tokens: 4, completion_tokens: 3 } }]
+    .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('');
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(new Response(`${data}data: [DONE]\n\n`, {
+    headers: { 'content-type': 'text/event-stream' },
+  }));
+  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+    (key, input, signal) => streamPlusVibeChat(key, input, signal, fetchRequest));
+  const input = request();
+  runner.start(input);
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(events.map((event) => event.type)).toEqual(['text', 'text', 'text', 'usage', 'done']);
+  expect(events.filter((event) => event.type === 'text').map((event) => event.text).join('')).toBe('Первый второй третий');
+  for (const event of events) expect(event).toMatchObject({ sessionId: input.sessionId, runId: input.runId });
+  expect(fetchRequest).toHaveBeenCalledOnce();
+  const [url, options] = fetchRequest.mock.calls[0];
+  expect(String(url)).toBe('https://plusvibeapi.ru/v1/chat/completions');
+  expect(JSON.parse(String(options?.body))).toEqual({ model: input.modelId, messages: input.messages, stream: true });
+});
+
+it('отменяет только совпадающий запуск и отбрасывает поздний фрагмент', async () => {
+  const events: ChatEvent[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let closed = false;
+  let activeSignal: AbortSignal | undefined;
+  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event), async function* (_, input, signal) {
+    activeSignal = signal;
+    const ids = { sessionId: input.sessionId, runId: input.runId };
+    try {
+      yield { ...ids, type: 'text', text: 'Получено' };
+      await pending;
+      yield { ...ids, type: 'text', text: 'Опоздало' };
+    } finally {
+      closed = true;
+    }
+  });
+  const input = request();
+  runner.start(input);
+  expect(() => runner.start(request())).toThrow('Другой ответ');
+  await vi.waitFor(() => expect(events).toHaveLength(1));
+  runner.stop(request());
+  expect(activeSignal?.aborted).toBe(false);
+  runner.stop(input);
+  runner.stop(input);
+  expect(activeSignal?.aborted).toBe(true);
+  release();
+  await vi.waitFor(() => expect(closed).toBe(true));
+  expect(events).toEqual([
+    { sessionId: input.sessionId, runId: input.runId, type: 'text', text: 'Получено' },
+    { sessionId: input.sessionId, runId: input.runId, type: 'cancelled' },
+  ]);
+});
+
+it('не повторяет платный запрос после ошибки сервера', async () => {
+  const events: ChatEvent[] = [];
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { message: 'fixture' } }, { status: 500 }));
+  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+    (key, input, signal) => streamPlusVibeChat(key, input, signal, fetchRequest));
+  runner.start(request());
+  await vi.waitFor(() => expect(events).toEqual([expect.objectContaining({ type: 'error', reason: 'unavailable' })]));
+  expect(fetchRequest).toHaveBeenCalledOnce();
+});

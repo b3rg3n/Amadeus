@@ -10,18 +10,25 @@ const errorMessages: Record<Extract<PlusVibeModelsResult, { ok: false }>['reason
   unavailable: 'PlusVibeAPI не вернул список моделей. Попробуйте обновить его.',
 };
 
-export function ModelPicker() {
+interface ModelPickerProps {
+  selectedId: string;
+  onSelect: (id: string) => void;
+  onReadyChange: (ready: boolean) => void;
+  disabled: boolean;
+}
+
+export function ModelPicker({ selectedId, onSelect, onReadyChange, disabled }: ModelPickerProps) {
   const [result, setResult] = useState<PlusVibeModelsResult>();
   const [refreshCount, setRefreshCount] = useState(0);
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState('');
 
   useEffect(() => {
     let ignore = false;
     function finish(next: PlusVibeModelsResult) {
       if (ignore) return;
       setResult(next);
-      if (next.ok) setSelectedId((id) => next.modelIds.includes(id) ? id : '');
+      if (!next.ok || !next.modelIds.includes(selectedId)) onSelect('');
+      onReadyChange(next.ok && next.modelIds.length > 0);
     }
     void window.amadeus.listPlusVibeModels().then(finish, () => finish({ ok: false, reason: 'unavailable' }));
     return () => { ignore = true; };
@@ -46,14 +53,15 @@ export function ModelPicker() {
           value={query}
           onChange={(event) => setQuery(event.currentTarget.value)}
         />
-        <select aria-label="Модель" value={selectedId} disabled={!models.length} onChange={(event) => setSelectedId(event.currentTarget.value)}>
+        <select aria-label="Модель" value={selectedId} disabled={disabled || !models.length} onChange={(event) => onSelect(event.currentTarget.value)}>
           <option value="" disabled>Выберите модель</option>
           {selectedId && models.includes(selectedId) && !matches.includes(selectedId) && (
             <option value={selectedId} hidden>{selectedId}</option>
           )}
           {matches.map((id) => <option key={id} value={id}>{id}</option>)}
         </select>
-        <button type="button" disabled={!result} onClick={() => {
+        <button type="button" disabled={disabled || !result} onClick={() => {
+          onReadyChange(false);
           setResult(undefined);
           setRefreshCount((count) => count + 1);
         }}>Обновить модели</button>

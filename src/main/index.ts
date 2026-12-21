@@ -3,6 +3,9 @@ import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, nativeTheme, safeStorage, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
+  CHAT_EVENT_CHANNEL,
+  START_CHAT_CHANNEL,
+  STOP_CHAT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
@@ -11,7 +14,9 @@ import {
   SAVE_SETTINGS_CHANNEL,
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
+import { chatRequestSchema, runIdentitySchema } from '../shared/chat';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
+import { ChatRunner } from './chat-runner';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore } from './plusvibe-key-store';
 import { listPlusVibeModels } from './plusvibe-models';
@@ -109,6 +114,27 @@ app.whenReady().then(async () => {
   ipcMain.handle(LIST_PLUSVIBE_MODELS_CHANNEL, async (event) => {
     assertTrustedSender(event);
     return listPlusVibeModels(await plusVibe.loadKey());
+  });
+
+  const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
+    if (!webContents.isDestroyed() && webContents.getURL() === rendererUrl) webContents.send(CHAT_EVENT_CHANNEL, event);
+  });
+  webContents.on('render-process-gone', () => chat.dispose());
+  webContents.on('destroyed', () => chat.dispose());
+  webContents.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) chat.dispose();
+  });
+  ipcMain.handle(START_CHAT_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    const request = chatRequestSchema.safeParse(input);
+    if (!request.success) throw new Error('Некорректный запрос чата');
+    chat.start(request.data);
+  });
+  ipcMain.handle(STOP_CHAT_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    const ids = runIdentitySchema.safeParse(input);
+    if (!ids.success) throw new Error('Некорректный идентификатор запуска');
+    chat.stop(ids.data);
   });
 
   await window.loadURL(rendererUrl);

@@ -1,0 +1,58 @@
+import type { ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
+import { streamPlusVibeChat } from './plusvibe-chat';
+import { plusVibeErrorReason } from './plusvibe-client';
+
+export class ChatRunner {
+  private active?: { ids: RunIdentity; controller: AbortController };
+
+  constructor(
+    private readonly loadKey: () => Promise<string | undefined>,
+    private readonly emit: (event: ChatEvent) => void,
+    private readonly stream = streamPlusVibeChat,
+  ) {}
+
+  start(request: ChatRequest): void {
+    if (this.active) throw new Error('Другой ответ уже генерируется');
+    const { sessionId, runId } = request;
+    const run = { ids: { sessionId, runId }, controller: new AbortController() };
+    this.active = run;
+    void this.run(request, run);
+  }
+
+  stop(ids: RunIdentity): void {
+    const run = this.active;
+    if (run?.ids.sessionId !== ids.sessionId || run.ids.runId !== ids.runId) return;
+
+    this.active = undefined;
+    run.controller.abort();
+    this.emit({ ...run.ids, type: 'cancelled' });
+  }
+
+  dispose(): void {
+    const run = this.active;
+    this.active = undefined;
+    run?.controller.abort();
+  }
+
+  private async run(request: ChatRequest, run: NonNullable<ChatRunner['active']>): Promise<void> {
+    let terminal: ChatEvent;
+    try {
+      const key = await this.loadKey();
+      if (this.active !== run) return;
+      if (key) {
+        for await (const event of this.stream(key, request, run.controller.signal)) {
+          if (this.active !== run) return;
+          this.emit(event);
+        }
+        terminal = { ...run.ids, type: 'done' };
+      } else {
+        terminal = { ...run.ids, type: 'error', reason: 'no-key' };
+      }
+    } catch (error) {
+      terminal = { ...run.ids, type: 'error', reason: plusVibeErrorReason(error) };
+    }
+    if (this.active !== run) return;
+    this.active = undefined;
+    this.emit(terminal);
+  }
+}

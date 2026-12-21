@@ -1,0 +1,21 @@
+import { z } from 'zod';
+
+export const runIdentitySchema = z.object({ sessionId: z.uuid(), runId: z.uuid() });
+
+export const chatRequestSchema = runIdentitySchema.extend({
+  modelId: z.string().min(1),
+  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1) })).min(1),
+});
+
+export type RunIdentity = z.infer<typeof runIdentitySchema>;
+export type ChatRequest = z.infer<typeof chatRequestSchema>;
+export type ChatMessage = ChatRequest['messages'][number];
+export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable';
+
+export type ChatEvent = RunIdentity & (
+  | { type: 'text'; text: string }
+  | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | { type: 'done' }
+  | { type: 'cancelled' }
+  | { type: 'error'; reason: ChatError }
+);

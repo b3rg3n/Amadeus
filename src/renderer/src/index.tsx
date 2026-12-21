@@ -1,5 +1,6 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { ChatError } from '../../shared/chat';
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
@@ -7,7 +8,17 @@ import { demoCode } from './demo-session';
 import { Dialog } from './dialog';
 import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
+import { useChat } from './use-chat';
 import './styles.css';
+
+const chatErrors: Record<ChatError, string> = {
+  'no-key': 'Добавьте API-ключ PlusVibeAPI.',
+  unauthorized: 'PlusVibeAPI не принял ключ. Проверьте или замените его.',
+  forbidden: 'У ключа нет доступа к этой модели.',
+  'rate-limited': 'Слишком много запросов. Попробуйте позже.',
+  network: 'Не удалось связаться с PlusVibeAPI. Проверьте подключение к сети.',
+  unavailable: 'Не удалось получить полный ответ PlusVibeAPI.',
+};
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -22,6 +33,21 @@ function App() {
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connectionRevision, setConnectionRevision] = useState(0);
+  const [modelId, setModelId] = useState('');
+  const [modelsReady, setModelsReady] = useState(false);
+  const [draft, setDraft] = useState('');
+  const chat = useChat();
+  const feedRef = useRef<HTMLElement>(null);
+  const canSend = modelsReady && Boolean(modelId && draft.trim()) && !chat.running;
+
+  function sendMessage() {
+    if (canSend && chat.send(modelId, draft)) setDraft('');
+  }
+
+  useLayoutEffect(() => {
+    const feed = feedRef.current;
+    if (chat.turns.length && feed) feed.scrollTop = feed.scrollHeight;
+  }, [chat.turns.length]);
 
   useEffect(() => {
     void window.amadeus.getVersion().then(
@@ -121,7 +147,7 @@ function App() {
           </button>
           <div className="session-heading">
             <span>Amadeus / Сессия</span>
-            <h1 id="session-title">Исправить тест</h1>
+            <h1 id="session-title">{chat.turns.length ? 'Чат' : 'Исправить тест'}</h1>
           </div>
           <div className="billing">
             <span>Баланс <strong>1 250,00 ₽</strong></span>
@@ -129,62 +155,102 @@ function App() {
           </div>
         </header>
 
-        <section className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
+        <section ref={feedRef} className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
           <div className="feed-content">
-            <p className="demo-label"><span aria-hidden="true" />Демонстрационная сессия</p>
+            {chat.turns.length === 0 && (
+              <>
+                <p className="demo-label"><span aria-hidden="true" />Демонстрационная сессия</p>
 
-            <article className="message message-user">
-              <h2>Вы</h2>
-              <p>Проверь фильтрацию сессий и предложи тест, который не пропустит сессии из другого проекта.</p>
-            </article>
+                <article className="message message-user">
+                  <h2>Вы</h2>
+                  <p>Проверь фильтрацию сессий и предложи тест, который не пропустит сессии из другого проекта.</p>
+                </article>
 
-            <article className="message message-assistant">
-              <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
-              <p>Добавим тест с двумя проектами: результат должен содержать только сессию выбранного проекта.</p>
+                <article className="message message-assistant">
+                  <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
+                  <p>Добавим тест с двумя проектами: результат должен содержать только сессию выбранного проекта.</p>
 
-              <div className="code-block">
-                <div className="code-label" id="demo-code-label">
-                  <span>src/sessions.test.ts</span>
-                  <span>TypeScript</span>
-                </div>
-                <pre tabIndex={0} aria-labelledby="demo-code-label"><code>{demoCode}</code></pre>
+                  <div className="code-block">
+                    <div className="code-label" id="demo-code-label">
+                      <span>src/sessions.test.ts</span>
+                      <span>TypeScript</span>
+                    </div>
+                    <pre tabIndex={0} aria-labelledby="demo-code-label"><code>{demoCode}</code></pre>
+                  </div>
+
+                  <details className="activity">
+                    <summary>Чтение src/sessions.ts</summary>
+                    <p>В демонстрации прочитан код фильтрации сессий по проекту.</p>
+                  </details>
+
+                  <div className="edit-card">
+                    <details>
+                      <summary>Предложенные изменения <span className="added">+8</span> <span className="removed">−3</span></summary>
+                      <p>Добавить сценарий для двух проектов в <code>src/sessions.test.ts</code>.</p>
+                    </details>
+                    <div className="edit-actions">
+                      <button type="button" disabled>Отклонить</button>
+                      <button type="button" className="accent-button" disabled>Применить</button>
+                    </div>
+                  </div>
+                </article>
+              </>
+            )}
+            {chat.turns.map((turn) => (
+              <div className="chat-turn" key={turn.runId}>
+                <article className="message message-user">
+                  <h2>Вы</h2>
+                  <p className="chat-text">{turn.prompt}</p>
+                </article>
+                <article className="message message-assistant">
+                  <h2><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
+                  {turn.answer && <p className="chat-text">{turn.answer}</p>}
+                  {turn.status === 'running' && !turn.answer && <p role="status">Ожидаем ответ…</p>}
+                  {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
+                  {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
+                  {turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
+                </article>
               </div>
-
-              <details className="activity">
-                <summary>Чтение src/sessions.ts</summary>
-                <p>В демонстрации прочитан код фильтрации сессий по проекту.</p>
-              </details>
-
-              <div className="edit-card">
-                <details>
-                  <summary>Предложенные изменения <span className="added">+8</span> <span className="removed">−3</span></summary>
-                  <p>Добавить сценарий для двух проектов в <code>src/sessions.test.ts</code>.</p>
-                </details>
-                <div className="edit-actions">
-                  <button type="button" disabled>Отклонить</button>
-                  <button type="button" className="accent-button" disabled>Применить</button>
-                </div>
-              </div>
-            </article>
+            ))}
           </div>
         </section>
 
         <footer className="composer-dock">
-          <div className="composer">
+          <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
             <label className="visually-hidden" htmlFor="message">Сообщение</label>
-            <textarea id="message" rows={2} placeholder="Напишите сообщение…" />
+            <textarea
+              id="message"
+              rows={2}
+              placeholder="Напишите сообщение…"
+              value={draft}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (!event.repeat) sendMessage();
+              }}
+            />
             <div className="composer-toolbar">
-              <select aria-label="Режим">
-                <option>План</option>
+              <select aria-label="Режим" disabled>
                 <option>Чат</option>
-                <option>Агент</option>
               </select>
-              <ModelPicker key={connectionRevision} />
-              <button type="button" className="accent-button send-button" disabled aria-label="Отправить сообщение">
-                <span aria-hidden="true">↑</span>
-              </button>
+              <ModelPicker
+                key={connectionRevision}
+                selectedId={modelId}
+                onSelect={setModelId}
+                onReadyChange={setModelsReady}
+                disabled={chat.running}
+              />
+              {chat.running ? (
+                <button type="button" className="accent-button" disabled={chat.stopping} onClick={chat.stop}>Стоп</button>
+              ) : (
+                <button type="submit" className="accent-button send-button" disabled={!canSend} aria-label="Отправить сообщение">
+                  <span aria-hidden="true">↑</span>
+                </button>
+              )}
             </div>
-          </div>
+            {chat.stopFailed && <p role="alert">Не удалось остановить ответ. Попробуйте снова.</p>}
+          </form>
         </footer>
       </main>
 
@@ -207,7 +273,11 @@ function App() {
       >
         {connectionOpen && <PlusVibeSettings
           onBusyChange={setConnectionBusy}
-          onKeyChange={() => setConnectionRevision((revision) => revision + 1)}
+          onKeyChange={() => {
+            setModelsReady(false);
+            setModelId('');
+            setConnectionRevision((revision) => revision + 1);
+          }}
         />}
         <button type="button" className="connection-close" disabled={connectionBusy} onClick={() => setConnectionOpen(false)}>
           Закрыть

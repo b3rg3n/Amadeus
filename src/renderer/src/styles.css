@@ -285,6 +285,14 @@ code {
   margin-top: 12px;
 }
 
+.chat-turn + .chat-turn {
+  margin-top: 16px;
+}
+
+.chat-text {
+  white-space: pre-wrap;
+}
+
 .message-user {
   width: fit-content;
   max-width: 88%;
