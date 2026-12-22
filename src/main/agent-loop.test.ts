@@ -7,12 +7,13 @@ import type { ChatEvent, ChatRequest } from '../shared/chat';
 import { ChatRunner } from './chat-runner';
 import { streamPlusVibeChat } from './plusvibe-chat';
 import { ProjectTools } from './project-tools';
+import { webFetch } from './web-fetch';
 
-function fixture(fetchRequest: typeof fetch) {
+function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch) {
   const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
   const events: ChatEvent[] = [];
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round));
+    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round), fetchPage);
   return { input, events, runner };
 }
 
@@ -26,6 +27,37 @@ function calls(ids: string[]) {
     index, id, type: 'function', function: { name: 'list_files', arguments: '{}' },
   })) } });
 }
+
+it('в режиме «Веб» вызывает web_fetch без проекта и возвращает результат модели', async () => {
+  const url = 'https://example.com/';
+  const page = { url, text: 'Example Domain', truncated: false };
+  const fetchPage = vi.fn<typeof webFetch>().mockResolvedValue(page);
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [
+      { index: 0, type: 'function', id: 'web', function: { name: 'web_fetch', arguments: JSON.stringify({ url }) } },
+      { index: 1, type: 'function', id: 'project', function: { name: 'list_files', arguments: '{}' } },
+    ] } }))
+    .mockResolvedValueOnce(stream({ delta: { content: 'Example Domain' }, finish_reason: 'stop' }));
+  const { runner, input, events } = fixture(fetchRequest, fetchPage);
+  runner.start(input, undefined, 'web');
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(fetchPage).toHaveBeenCalledExactlyOnceWith(url, expect.any(AbortSignal));
+  const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
+  expect(first.tools).toEqual([expect.objectContaining({ function: expect.objectContaining({ name: 'web_fetch' }) })]);
+  const next = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages;
+  expect(next.at(-2)).toMatchObject({ role: 'tool', tool_call_id: 'web', content: JSON.stringify(page) });
+  expect(JSON.parse(next.at(-1).content)).toHaveProperty('error');
+});
+
+it('отклоняет локальные адреса и DNS-ответы до HTTP-запроса', async () => {
+  const signal = new AbortController().signal;
+  const resolve = vi.fn(async () => ['93.184.216.34', '192.168.1.1']);
+  await expect(webFetch('http://127.0.0.1/', signal, resolve)).rejects.toThrow('непубличный IP');
+  await expect(webFetch('http://[::1]/', signal, resolve)).rejects.toThrow('публичные HTTP(S)');
+  expect(resolve).not.toHaveBeenCalled();
+  await expect(webFetch('https://example.com/', signal, resolve)).rejects.toThrow('непубличный IP');
+  expect(resolve).toHaveBeenCalledExactlyOnceWith('example.com');
+});
 
 it.each(['applied', 'conflict', 'cancelled'] as const)('применение правки: %s', async (outcome) => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-apply-'));

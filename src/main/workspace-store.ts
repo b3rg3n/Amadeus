@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import type { ChatEvent, ChatMessage, ChatRequest } from '../shared/chat';
+import { usesProjectTools } from '../shared/chat-mode';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import {
   LOCAL_PROJECT_ID, projectSchema, selectionSchema, sessionSchema,
@@ -116,7 +117,7 @@ export class WorkspaceStore {
   beginChat(input: StartSessionChat): Promise<ChatRequest> {
     return this.enqueue(async () => {
       const session = this.getSession(input.sessionId);
-      if (input.mode && input.mode !== 'chat' && !this.getProject(session.projectId).path) {
+      if (usesProjectTools(input.mode) && !this.getProject(session.projectId).path) {
         throw new Error('Для этого режима откройте папку проекта');
       }
       if (session.turns.some((turn) => turn.runId === input.runId || turn.status === 'running')) {

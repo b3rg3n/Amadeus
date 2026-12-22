@@ -33,6 +33,7 @@ import {
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
 import { runIdentitySchema } from '../shared/chat';
+import { usesProjectTools } from '../shared/chat-mode';
 import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
@@ -318,10 +319,12 @@ app.whenReady().then(async () => {
     try {
       const providerId = request.data.providerId ?? PLUSVIBE_PROFILE.id;
       const mode = request.data.mode ?? 'chat';
-      if (mode !== 'chat') {
+      if (usesProjectTools(mode) || mode === 'web') {
         const pending = modelCatalogs.get(providerId);
         const catalog = await pending;
-        if (pending !== modelCatalogs.get(providerId) || !catalog?.ok || !catalog.toolCalling?.supported.includes(request.data.modelId)) {
+        const capability = catalog?.ok ? catalog.toolCalling : undefined;
+        if (pending !== modelCatalogs.get(providerId) || capability?.unsupported.includes(request.data.modelId)
+          || (usesProjectTools(mode) && !capability?.supported.includes(request.data.modelId))) {
           throw new Error('Поддержка инструментов для этой модели не подтверждена');
         }
       }
@@ -334,7 +337,7 @@ app.whenReady().then(async () => {
         }
       }
       let projectTools: ProjectTools | undefined;
-      if (mode !== 'chat') {
+      if (usesProjectTools(mode)) {
         const project = await workspace.projectForSession(request.data.sessionId);
         const provider = isPlusVibe ? PLUSVIBE_PROFILE : await compatible.load();
         if (!provider || provider.id !== providerId || !project.path || !await projectConsent.authorize(project, provider)) {

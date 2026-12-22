@@ -3,6 +3,7 @@ import type { ChatMode } from '../shared/chat-mode';
 const readTools = ['list_files', 'search_text', 'read_file'];
 const allowedTools: Record<ChatMode, readonly string[]> = {
   chat: [],
+  web: ['web_fetch'],
   plan: readTools,
   agent: [...readTools, 'propose_edit'],
 };

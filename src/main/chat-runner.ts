@@ -1,12 +1,13 @@
 import type { ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
 import { AgentLimitError, MAX_TOOL_CALLS, streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
-import type { ChatMode } from '../shared/chat-mode';
+import { usesProjectTools, type ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
 import { EditConflictError, EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName, type PreparedEdit } from './project-tools';
 import { randomUUID } from 'node:crypto';
 import type { EditDecision, EditOutcome } from '../shared/edit-preview';
 import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { webFetch, webFetchSchema, webFetchTool } from './web-fetch';
 
 const MAX_MODEL_REQUESTS = 8;
 type ChatConnection = { baseURL: string; key: string | null | undefined };
@@ -19,6 +20,7 @@ export class ChatRunner {
     private readonly loadKey: () => Promise<string | undefined>,
     private readonly emit: (event: ChatEvent) => void,
     private readonly stream = streamPlusVibeChat,
+    private readonly fetchPage = webFetch,
   ) {}
 
   get running(): boolean {
@@ -127,7 +129,8 @@ export class ChatRunner {
   }
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
-    const tools = run.mode !== 'chat' && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+    const tools = run.mode === 'web' ? [webFetchTool]
+      : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
     const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
     const { signal } = run.controller;
     let used = 0;
@@ -172,12 +175,27 @@ export class ChatRunner {
 
   private async toolResult(ids: RunIdentity, call: ChatCompletionMessageFunctionToolCall, signal: AbortSignal): Promise<string> {
     const { name, arguments: raw } = call.function;
-    if (!isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
+    if (name !== 'web_fetch' && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
     let input: unknown;
     try {
       input = JSON.parse(raw);
     } catch {
       return JSON.stringify({ error: 'Аргументы должны быть корректным JSON' });
+    }
+    if (name === 'web_fetch') {
+      const parsed = webFetchSchema.safeParse(input);
+      if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
+      try {
+        const result = await this.invokeTool(ids, name, (runSignal) => {
+          this.activity(ids, 'Чтение веб-страницы');
+          return this.fetchPage(parsed.data.url, runSignal);
+        });
+        return JSON.stringify(result);
+      } catch (error) {
+        signal.throwIfAborted();
+        return JSON.stringify({ error: error instanceof Error && !('code' in error) && error.name === 'Error'
+          ? error.message : 'Не удалось прочитать веб-страницу.' });
+      }
     }
     const parsed = projectToolSchemas[name].safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });

@@ -6,7 +6,7 @@ import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
 import { PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
-import { chatModeSchema, type ChatMode } from '../../shared/chat-mode';
+import { chatModeSchema, usesProjectTools, type ChatMode } from '../../shared/chat-mode';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
 import { Dialog } from './dialog';
 import { ModelPicker } from './model-picker';
@@ -61,11 +61,13 @@ function App() {
   const local = activeProfile?.apiType === 'lm-studio';
   const modelId = (activeProfile && !local && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : local && catalog.length === 1 ? catalog[0] : '';
   const toolCalling = modelCatalog?.ok ? modelCatalog.toolCalling : undefined;
-  const modeUnavailable = !session ? 'Откройте сессию.' : local ? 'LM Studio: локальный чат без инструментов.' : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
-    : !modelId ? 'Выберите модель.'
-    : toolCalling?.unsupported.includes(modelId) ? 'Модель не поддерживает вызов инструментов.'
-    : !toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '';
-  const mode = !modeUnavailable && modeChoice?.sessionId === session?.id && modeChoice?.providerId === providerId && modeChoice?.modelId === modelId
+  const webUnavailable = !session ? 'Откройте сессию.' : !modelId ? 'Выберите модель.'
+    : toolCalling?.unsupported.includes(modelId) ? 'Модель не поддерживает вызов инструментов.' : '';
+  const projectModeUnavailable = local ? 'В LM Studio доступен режим «Веб» без инструментов проекта.'
+    : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
+    : webUnavailable || (!toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
+  const mode = modeChoice?.sessionId === session?.id && modeChoice?.providerId === providerId && modeChoice?.modelId === modelId
+    && !(usesProjectTools(modeChoice.mode) ? projectModeUnavailable : modeChoice.mode === 'web' && webUnavailable)
     ? modeChoice.mode : 'chat';
   const draft = session ? drafts[session.id] ?? '' : '';
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading
@@ -204,14 +206,17 @@ function App() {
                 if (session && choice.success) setModeChoice({ sessionId: session.id, providerId, modelId, mode: choice.data });
               }}>
               <option value="chat">Чат</option>
-              <option value="plan" disabled={Boolean(modeUnavailable)}>План</option>
-              <option value="agent" disabled={Boolean(modeUnavailable)}>Агент</option>
+              <option value="web" disabled={Boolean(webUnavailable)}>Веб</option>
+              <option value="plan" disabled={Boolean(projectModeUnavailable)}>План</option>
+              <option value="agent" disabled={Boolean(projectModeUnavailable)}>Агент</option>
             </select>
           </label>
           <p id="chat-mode-description" className="chat-mode-description">
-            {modeUnavailable || (mode === 'chat' ? 'Чат без инструментов.' : mode === 'plan'
+            {mode === 'chat' ? webUnavailable || projectModeUnavailable || 'Чат без инструментов.'
+              : mode === 'web' ? 'Веб: модель может читать публичные страницы по ссылкам. Нужна поддержка вызова инструментов.'
+              : mode === 'plan'
               ? 'План: модель может просматривать список файлов, искать и читать текст проекта.'
-              : 'Агент: модель может читать проект и предлагать правки на просмотр.')}
+              : 'Агент: модель может читать проект и предлагать правки на просмотр.'}
           </p>
           <select aria-label="Провайдер API" value={providerId} disabled={!compatible || providerSwitching} onChange={(event) => {
             void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
