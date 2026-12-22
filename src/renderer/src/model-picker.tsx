@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { PlusVibeModelsResult } from '../../shared/plusvibe';
-import type { PlusVibePricing } from '../../shared/plusvibe-pricing';
-import { findModelPrice } from './model-price';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
-
-const priceFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 15 });
 
 const errorMessages: Record<Extract<PlusVibeModelsResult, { ok: false }>['reason'], string> = {
   'no-key': 'Добавьте API-ключ в разделе «Подключение PlusVibeAPI».',
@@ -25,7 +21,6 @@ interface ModelPickerProps {
 
 export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
   const [result, setResult] = useState<PlusVibeModelsResult>();
-  const [pricing, setPricing] = useState<PlusVibePricing | null>();
 
   useEffect(() => {
     let ignore = false;
@@ -36,19 +31,12 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
     }
     const request = profile ? window.amadeus.listCompatibleModels(profile.id) : window.amadeus.listPlusVibeModels();
     void request.then(finish, () => finish({ ok: false, reason: 'unavailable' }));
-    function finishPricing(next?: PlusVibePricing) {
-      if (!ignore) setPricing(next ?? null);
-    }
-    if (!profile) void window.amadeus.listPlusVibePricing().then(finishPricing, () => finishPricing());
     return () => { ignore = true; };
   }, []);
 
   const models = result?.ok ? result.modelIds : [];
   const local = profile?.apiType === 'lm-studio';
   const manual = profile && !local && !models.length;
-  const price = pricing && selectedId ? findModelPrice(pricing, selectedId) : undefined;
-  const variantLabel = selectedId.includes(':') ? price?.providerAlias ?? selectedId
-    : price?.providerAlias ? `по умолчанию (${price.providerAlias})` : 'по умолчанию';
   let status = '';
   if (!result) status = 'Загружаем модели…';
   else if (!result.ok) status = local ? 'LM Studio недоступна. Проверьте сервер и авторизацию, затем обновите список.' : profile ? (result.reason === 'no-key' ? 'Введите ключ в настройках профиля.' : 'Список моделей недоступен. Введите ID вручную.') : errorMessages[result.reason];
@@ -61,7 +49,7 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
           <input aria-label="ID модели" placeholder="Введите ID модели" maxLength={1024} value={selectedId}
             disabled={disabled} onChange={(event) => onSelect(event.currentTarget.value)} />
         ) : (
-          <select aria-label="Модель" aria-describedby={!profile && selectedId ? 'model-price' : undefined}
+          <select aria-label="Модель"
             title={selectedId || 'Выберите модель'} value={selectedId} disabled={disabled || !models.length} onChange={(event) => onSelect(event.currentTarget.value)}>
             <option value="" disabled>Выберите модель</option>
             {models.map((id) => <option key={id} value={id}>{id}</option>)}
@@ -69,13 +57,6 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
         )}
       </div>
       <p role="status">{status}</p>
-      {!profile && selectedId && <p id="model-price" role="status">
-        {pricing && price ? <>
-          Ориентир за 1 млн токенов ({pricing.currency}): вход {priceFormat.format(price.inputPerMillion)}, выход {priceFormat.format(price.outputPerMillion)}.
-          {' '}Вариант: {variantLabel}.
-          {' '}Фактические списания — в «Расходах».
-        </> : pricing === undefined ? 'Загружаем тариф…' : 'Тариф недоступен.'}
-      </p>}
     </div>
   );
 }

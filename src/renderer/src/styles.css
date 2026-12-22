@@ -624,7 +624,11 @@ code {
 .composer textarea {
   display: block;
   width: 100%;
+  min-height: calc(3lh + 8px);
+  max-height: min(35vh, 240px);
   padding: 4px 8px;
+  field-sizing: content;
+  overflow-y: auto;
   resize: none;
   border: 0;
   border-radius: 4px;
@@ -720,7 +724,7 @@ code {
 .edit-preview ins { background: #183b2c; color: #d0f5de; }
 
 .model-picker {
-  flex: 0 1 380px;
+  flex: 0 1 208px;
   min-width: 0;
 }
 
@@ -924,7 +928,7 @@ code {
     padding-inline: 12px;
   }
 
-  .workspace-header, .billing, .composer-toolbar {
+  .workspace-header, .billing {
     flex-wrap: wrap;
   }
 

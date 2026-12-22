@@ -1,5 +1,4 @@
 import { expect, it, vi } from 'vitest';
-import { findModelPrice } from '../renderer/src/model-price';
 import { listPlusVibePricing } from './plusvibe-pricing';
 
 it('сохраняет ставки и валюту, различает основной и закреплённые варианты', async () => {
@@ -17,10 +16,12 @@ it('сохраняет ставки и валюту, различает осно
   expect(fetchRequest.mock.calls[0][0]).toBe('https://plusvibeapi.ru/v1/pricing');
   expect(fetchRequest.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer fixture-key' }, redirect: 'error' });
   expect(pricing?.currency).toBe('RUB');
-  expect(findModelPrice(pricing!, 'vendor/example')).toMatchObject({ inputPerMillion: 0.0000123456789, outputPerMillion: 12.3456789 });
-  expect(findModelPrice(pricing!, 'vendor/example:network')?.isDefault).toBe(true);
-  expect(findModelPrice(pricing!, 'vendor/example:openrouter/host')?.outputPerMillion).toBe(0);
-  for (const id of ['vendor/example:broken', 'another', 'missing']) expect(findModelPrice(pricing!, id)).toBeUndefined();
+  expect(pricing?.models.map(({ model }) => model)).toEqual(['example', 'another']);
+  expect(pricing?.models[0].variants).toMatchObject([
+    { addressAs: 'example', pinAs: 'example:network', isDefault: true, inputPerMillion: 0.0000123456789, outputPerMillion: 12.3456789 },
+    { addressAs: 'example:openrouter/host', isDefault: false, inputPerMillion: 3, outputPerMillion: 0 },
+  ]);
+  expect(pricing?.models[1].variants).toMatchObject([{ addressAs: 'another:network', isDefault: false }]);
 });
 
 it('не отправляет запрос без ключа и обрабатывает недоступность тарифов отдельно', async () => {

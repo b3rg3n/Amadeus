@@ -300,7 +300,7 @@ function App() {
             <textarea
               ref={messageInput}
               id="message"
-              rows={2}
+              rows={3}
               placeholder="Напишите сообщение…"
               value={draft}
               disabled={!session}
