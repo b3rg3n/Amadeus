@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { LOCAL_PROJECT_ID } from '../shared/workspace';
+import { LOCAL_PROJECT_ID, startSessionChatSchema } from '../shared/workspace';
 import { WorkspaceStore } from './workspace-store';
 
 let root: string;
@@ -77,4 +77,25 @@ it('оставляет повреждённый файл сессии на ди�
   expect(snapshot.skippedSessions).toBe(1);
   expect(snapshot.sessions.map((item) => item.id)).toEqual([session.id]);
   expect(await readFile(brokenPath, 'utf8')).toBe('{');
+});
+
+it('отправляет вложение без текста и восстанавливает его в контексте после перезапуска', async () => {
+  const session = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId: session.id, runId: randomUUID() };
+  const attachments = [{ name: 'notes.txt', type: 'text', content: 'Заметки' }];
+  const input = { ...ids, modelId: 'fixture/model', prompt: '' };
+  expect(startSessionChatSchema.safeParse(input).success).toBe(false);
+  await expect(store.beginChat(startSessionChatSchema.parse({ ...input, attachments }))).resolves.toMatchObject({
+    messages: [{ role: 'user', content: '', attachments }],
+  });
+  await store.recordEvent({ ...ids, type: 'text', text: 'Прочитано' });
+  await store.recordEvent({ ...ids, type: 'done' });
+
+  store = new WorkspaceStore(root, checkpointError);
+  const next = { ...input, runId: randomUUID(), prompt: 'Продолжай' };
+  await expect(store.beginChat(next)).resolves.toMatchObject({ messages: [
+    { role: 'user', content: '', attachments },
+    { role: 'assistant', content: 'Прочитано' },
+    { role: 'user', content: next.prompt },
+  ] });
 });

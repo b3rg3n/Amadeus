@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import type { ChatEvent, ChatRequest } from '../shared/chat';
 import { ChatRunner } from './chat-runner';
-import { streamPlusVibeChat } from './plusvibe-chat';
+import { streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
 
 function request(): ChatRequest {
   return {
@@ -10,6 +10,21 @@ function request(): ChatRequest {
     messages: [{ role: 'user', content: 'Привет' }],
   };
 }
+
+it('передаёт текстовые вложения строкой и бинарные вложения в частях сообщения', () => {
+  const text = { name: 'notes.txt', type: 'text', content: 'Заметки' } as const;
+  expect(toCompletionMessage({ role: 'user', content: '', attachments: [text] })).toEqual({
+    role: 'user', content: 'Файл "notes.txt":\nЗаметки',
+  });
+  expect(toCompletionMessage({ role: 'user', content: 'Сравни', attachments: [
+    text, { name: 'screen.png', type: 'image/png', content: 'aW1n' },
+    { name: 'report.pdf', type: 'application/pdf', content: 'cGRm' },
+  ] })).toEqual({ role: 'user', content: [
+    { type: 'text', text: 'Сравни\n\nФайл "notes.txt":\nЗаметки' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,aW1n' } },
+    { type: 'file', file: { filename: 'report.pdf', file_data: 'data:application/pdf;base64,cGRm' } },
+  ] });
+});
 
 it('передаёт три SSE-фрагмента, usage и ровно одно завершение', async () => {
   const events: ChatEvent[] = [];

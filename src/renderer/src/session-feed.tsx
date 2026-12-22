@@ -58,7 +58,10 @@ export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDe
             <div className="chat-turn" key={turn.runId}>
               <article className="message message-user">
                 <h2 className="visually-hidden">Вы</h2>
-                <p className="chat-text">{turn.prompt}</p>
+                {turn.prompt.trim() && <p className="chat-text">{turn.prompt}</p>}
+                {!!turn.attachments?.length && <ul className="attachment-list" aria-label="Вложения сообщения">
+                  {turn.attachments.map((file, index) => <li key={`${index}:${file.name}`}><span title={file.name}>{file.name}</span></li>)}
+                </ul>}
               </article>
               <article className="message message-assistant">
                 <h2 className="message-author"><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>

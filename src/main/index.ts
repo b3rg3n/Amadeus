@@ -5,6 +5,7 @@ import {
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
+  PASTE_ATTACHMENTS_CHANNEL,
   STOP_CHAT_CHANNEL,
   DECIDE_EDIT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
@@ -37,6 +38,7 @@ import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
+import { readClipboardAttachments } from './clipboard-attachments';
 import { ProjectTools } from './project-tools';
 import { ProjectConsent } from './project-consent';
 import { SettingsStore } from './settings-store';
@@ -299,6 +301,11 @@ app.whenReady().then(async () => {
     quitting = true;
     resetBilling();
     void interruptChat().catch(notifyHistoryError).finally(() => app.quit());
+  });
+  ipcMain.handle(PASTE_ATTACHMENTS_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    if (!window.isFocused()) throw new Error('Окно не активно');
+    return readClipboardAttachments();
   });
   ipcMain.handle(START_CHAT_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);

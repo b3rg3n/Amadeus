@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatEvent, RunIdentity } from '../../shared/chat';
+import type { Attachment } from '../../shared/attachment';
 import type { ChatMode } from '../../shared/chat-mode';
 import type { EditPreview } from '../../shared/edit-preview';
 import type { Selection, Session, Workspace } from '../../shared/workspace';
@@ -119,19 +120,19 @@ export function useWorkspace() {
     }, 'Не удалось удалить сессию.');
   }
 
-  async function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode): Promise<boolean> {
-    if (active.current || !modelId || !prompt.trim()) return false;
+  async function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode, attachments?: Attachment[]): Promise<boolean> {
+    if (active.current || !modelId || !(prompt.trim() || attachments?.length)) return false;
     const previous = workspace?.sessions.find((session) => session.id === sessionId);
     if (!previous) return false;
     const ids = { sessionId, runId: crypto.randomUUID() };
-    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode });
+    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode, attachments });
     active.current = { ids, started };
     setRunningId(sessionId);
     setEditOutcome(undefined);
     setError('');
     updateSession(sessionId, (session) => ({
       ...session, providerId, modelId, updatedAt: new Date().toISOString(),
-      turns: [...session.turns, { runId: ids.runId, providerId, mode, prompt, answer: '', status: 'running' }],
+      turns: [...session.turns, { runId: ids.runId, providerId, mode, prompt, attachments, answer: '', status: 'running' }],
     }));
     try {
       if (await started) return true;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { attachmentsSchema } from './attachment';
 import { chatActivitySchema, type ChatError } from './chat';
 import { modelIdSchema } from './compatible-provider';
 import { PLUSVIBE_PROFILE } from './plusvibe';
@@ -14,8 +15,8 @@ const providerIdSchema = z.union([z.literal(PLUSVIBE_PROFILE.id), z.uuid()]);
 export const startSessionChatSchema = z.object({
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
   mode: chatModeSchema.optional(),
-  modelId: modelIdSchema, prompt: z.string().refine((text) => Boolean(text.trim())),
-});
+  modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
+}).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length));
 
 const chatErrorSchema = z.enum(['no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable', 'agent-limit'] satisfies ChatError[]);
 export const sessionSchema = z.object({
@@ -30,6 +31,7 @@ export const sessionSchema = z.object({
     providerId: providerIdSchema.optional(),
     mode: chatModeSchema.optional(),
     prompt: z.string(),
+    attachments: attachmentsSchema.optional(),
     answer: z.string(),
     activity: z.array(chatActivitySchema).optional(),
     status: z.enum(['running', 'done', 'cancelled', 'error', 'interrupted']),

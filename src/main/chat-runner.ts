@@ -1,5 +1,5 @@
 import type { ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
-import { AgentLimitError, MAX_TOOL_CALLS, streamPlusVibeChat } from './plusvibe-chat';
+import { AgentLimitError, MAX_TOOL_CALLS, streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
 import type { ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
@@ -127,8 +127,8 @@ export class ChatRunner {
   }
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
-    const messages: ChatCompletionMessageParam[] = [...request.messages];
     const tools = run.mode !== 'chat' && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+    const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
     const { signal } = run.controller;
     let used = 0;
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
@@ -14,6 +14,7 @@ import { PlusVibeSettings } from './plusvibe-settings';
 import { SessionDialog } from './session-dialog';
 import { SessionFeed } from './session-feed';
 import { useWorkspace } from './use-workspace';
+import { useAttachments } from './use-attachments';
 import './styles.css';
 
 function App() {
@@ -48,6 +49,10 @@ function App() {
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
+  const attachments = useAttachments(session?.id);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const messageInput = useRef<HTMLTextAreaElement>(null);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const activeProfile = compatibleActive ? compatible : undefined;
   const providerId = activeProfile?.id ?? PLUSVIBE_PROFILE.id;
   const modelSlot = `${session?.id}:${providerId}`;
@@ -63,7 +68,8 @@ function App() {
   const mode = !modeUnavailable && modeChoice?.sessionId === session?.id && modeChoice?.providerId === providerId && modeChoice?.modelId === modelId
     ? modeChoice.mode : 'chat';
   const draft = session ? drafts[session.id] ?? '' : '';
-  const canSend = Boolean(session && modelId.trim() && draft.trim() && !history.runningId && !history.busy && !providerSwitching
+  const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading
+    && !history.runningId && !history.busy && !providerSwitching
     && (!activeProfile?.useKey || activeProfile.hasKey));
 
   async function selectProvider(nextCompatible: boolean) {
@@ -91,8 +97,11 @@ function App() {
 
   function sendMessage() {
     if (canSend && session) {
-      void history.send(session.id, providerId, modelId.trim(), draft, mode).then((sent) => {
-        if (sent) setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
+      const files = attachments.files;
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined).then((sent) => {
+        if (!sent) return;
+        setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
+        attachments.remove(files);
       });
     }
   }
@@ -231,7 +240,37 @@ function App() {
         </footer>
       </aside>
 
-      <main className="workspace" aria-labelledby="session-title">
+      <main className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          const canAttach = Boolean(session && !attachments.loading);
+          event.dataTransfer.dropEffect = canAttach ? 'copy' : 'none';
+          setDraggingFiles(canAttach);
+        }}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDraggingFiles(false);
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          setDraggingFiles(false);
+          if (!session || attachments.loading) return;
+          void attachments.add(Array.from(event.dataTransfer.files));
+          messageInput.current?.focus();
+        }}
+        onPaste={(event) => {
+          if (!session) return;
+          const files = Array.from(event.clipboardData.files);
+          if (files.length) {
+            event.preventDefault();
+            void attachments.add(files);
+            messageInput.current?.focus();
+          } else if (!event.clipboardData.types.includes('text/plain') || event.clipboardData.types.includes('Files')) {
+            void attachments.add();
+          }
+        }}
+      >
         <header className="workspace-header">
           <button
             className="sidebar-toggle"
@@ -259,6 +298,7 @@ function App() {
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
             <label className="visually-hidden" htmlFor="message">Сообщение</label>
             <textarea
+              ref={messageInput}
               id="message"
               rows={2}
               placeholder="Напишите сообщение…"
@@ -271,7 +311,27 @@ function App() {
                 if (!event.repeat) sendMessage();
               }}
             />
+            {!!attachments.files.length && <ul className="attachment-list" aria-label="Вложения черновика">
+              {attachments.files.map((file, index) => <li key={`${index}:${file.name}`}>
+                <span title={file.name}>{file.name}</span>
+                <button type="button" aria-label={`Убрать ${file.name}`} onClick={() => attachments.remove([file])}>×</button>
+              </li>)}
+            </ul>}
+            {attachments.loading && <p role="status" className="attachment-status">Читаем вложения…</p>}
+            {attachments.error && <p role="alert" className="attachment-status">{attachments.error}</p>}
             <div className="composer-toolbar">
+              <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = '';
+                if (files.length) void attachments.add(files);
+                messageInput.current?.focus();
+              }} />
+              <button type="button" className="attach-button" aria-label="Прикрепить файлы" title="Прикрепить файлы"
+                disabled={!session || attachments.loading} onClick={() => fileInput.current?.click()}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <path d="m20.8 11.6-8.7 8.7a5 5 0 0 1-7.1-7.1l9.4-9.4a3.4 3.4 0 0 1 4.8 4.8l-9.4 9.4a1.7 1.7 0 0 1-2.4-2.4l8.7-8.7" />
+                </svg>
+              </button>
               <ModelPicker
                 key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}:${modelRefresh}`}
                 profile={activeProfile}
@@ -301,9 +361,12 @@ function App() {
         busy={history.busy}
         error={history.error}
         onClose={() => setSessionAction(undefined)}
-        onConfirm={(title) => {
-          if (!session) return Promise.resolve(false);
-          return sessionAction === 'rename' ? history.renameSession(session.id, title) : history.deleteSession(session.id);
+        onConfirm={async (title) => {
+          if (!session) return false;
+          if (sessionAction === 'rename') return history.renameSession(session.id, title);
+          const deleted = await history.deleteSession(session.id);
+          if (deleted) attachments.clear();
+          return deleted;
         }}
       />
 

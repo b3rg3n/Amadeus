@@ -3,6 +3,7 @@ import {
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
+  PASTE_ATTACHMENTS_CHANNEL,
   STOP_CHAT_CHANNEL,
   DECIDE_EDIT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
@@ -55,6 +56,7 @@ const amadeus: AmadeusApi = {
     return () => { ipcRenderer.removeListener(PLUSVIBE_BILLING_CHANNEL, handler); };
   },
   startChat: (request) => ipcRenderer.invoke(START_CHAT_CHANNEL, request),
+  pasteAttachments: () => ipcRenderer.invoke(PASTE_ATTACHMENTS_CHANNEL),
   stopChat: (ids) => ipcRenderer.invoke(STOP_CHAT_CHANNEL, ids),
   decideEdit: (input) => ipcRenderer.invoke(DECIDE_EDIT_CHANNEL, input),
   openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),

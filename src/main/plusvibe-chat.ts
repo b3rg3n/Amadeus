@@ -1,7 +1,7 @@
-import type { ChatEvent, ChatRequest } from '../shared/chat';
+import type { ChatEvent, ChatMessage, ChatRequest } from '../shared/chat';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { createOpenAIClient } from './plusvibe-client';
-import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
+import type { ChatCompletionContentPart, ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
 
 export const MAX_TOOL_CALLS = 20;
 export class AgentLimitError extends Error {}
@@ -13,6 +13,27 @@ interface ToolRound {
 
 type StreamEvent = Extract<ChatEvent, { type: 'text' | 'usage' }>
   | { type: 'toolCalls'; calls: ChatCompletionMessageFunctionToolCall[]; content: string };
+
+export function toCompletionMessage(message: ChatMessage): ChatCompletionMessageParam {
+  const { role, content } = message;
+  if (role === 'assistant' || !message.attachments?.length) return { role, content };
+
+  const parts: ChatCompletionContentPart[] = content.trim() ? [{ type: 'text', text: content }] : [];
+  for (const attachment of message.attachments) {
+    const { name, type, content: data } = attachment;
+    if (type === 'text') {
+      const text = `Файл ${JSON.stringify(name)}:\n${data}`;
+      const last = parts.at(-1);
+      if (last?.type === 'text') last.text += `\n\n${text}`;
+      else parts.push({ type: 'text', text });
+    } else if (type === 'application/pdf') {
+      parts.push({ type: 'file', file: { filename: name, file_data: `data:${type};base64,${data}` } });
+    } else {
+      parts.push({ type: 'image_url', image_url: { url: `data:${type};base64,${data}` } });
+    }
+  }
+  return { role, content: parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts };
+}
 
 export async function* streamPlusVibeChat(
   apiKey: string | null,
@@ -26,7 +47,7 @@ export async function* streamPlusVibeChat(
   const client = createOpenAIClient(baseURL, apiKey, 60_000, fetchRequest);
   const stream = await client.chat.completions.create({
     model: modelId,
-    messages: round?.messages ?? messages,
+    messages: round?.messages ?? messages.map(toCompletionMessage),
     stream: true,
     ...(round && { tools: round.tools }),
   }, { signal });

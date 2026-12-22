@@ -1,11 +1,16 @@
 import { z } from 'zod';
+import { attachmentsSchema } from './attachment';
 import type { EditOutcome, EditPreview } from './edit-preview';
 
 export const runIdentitySchema = z.object({ sessionId: z.uuid(), runId: z.uuid() });
 
 export const chatRequestSchema = runIdentitySchema.extend({
   modelId: z.string().min(1),
-  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1) })).min(1),
+  messages: z.array(z.discriminatedUnion('role', [
+    z.object({ role: z.literal('user'), content: z.string(), attachments: attachmentsSchema.optional() })
+      .refine(({ content, attachments }) => Boolean(content.trim() || attachments?.length)),
+    z.object({ role: z.literal('assistant'), content: z.string().min(1) }),
+  ])).min(1),
 });
 
 export type RunIdentity = z.infer<typeof runIdentitySchema>;
