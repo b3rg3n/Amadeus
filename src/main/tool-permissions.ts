@@ -1,9 +1,10 @@
 import type { ChatMode } from '../shared/chat-mode';
+import { webSearchTool } from './web-search';
 
 const readTools = ['list_files', 'search_text', 'read_file'];
 const allowedTools: Record<ChatMode, readonly string[]> = {
   chat: [],
-  web: ['web_fetch', 'web_search'],
+  web: ['web_fetch', webSearchTool.function.name],
   plan: readTools,
   agent: [...readTools, 'propose_edit'],
 };

@@ -40,7 +40,7 @@ function App() {
   const [models, setModels] = useState<Record<string, string>>({});
   const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
-  const [modeChoice, setModeChoice] = useState<{ sessionId: string; providerId: string; modelId: string; mode: ChatMode }>();
+  const [modeChoices, setModeChoices] = useState<Record<string, ChatMode>>({});
   const [searchSessionId, setSearchSessionId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
@@ -67,14 +67,14 @@ function App() {
   const projectModeUnavailable = local ? 'В LM Studio доступен режим «Веб» без инструментов проекта.'
     : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
     : webUnavailable || (!toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
-  const mode = modeChoice?.sessionId === session?.id && modeChoice?.providerId === providerId && modeChoice?.modelId === modelId
-    && !(usesProjectTools(modeChoice.mode) ? projectModeUnavailable : modeChoice.mode === 'web' && webUnavailable)
-    ? modeChoice.mode : 'chat';
+  const lastTurn = session?.turns.at(-1);
+  const mode = modeChoices[modelSlot] ?? (lastTurn?.mode === 'web' && lastTurn.providerId === providerId ? 'web' : 'chat');
+  const modeError = mode === 'web' ? webUnavailable : usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
   const canEnableSearch = mode === 'web' && providerId === PLUSVIBE_PROFILE.id;
   const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading
-    && !history.runningId && !history.busy && !providerSwitching
+    && !history.runningId && !history.busy && !providerSwitching && !modeError
     && (!activeProfile?.useKey || activeProfile.hasKey));
 
   async function selectProvider(nextCompatible: boolean) {
@@ -204,33 +204,6 @@ function App() {
           {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
         <footer className="sidebar-footer">
-          <label className="sidebar-mode">Режим
-            <select aria-label="Режим" aria-describedby="chat-mode-description" value={mode} disabled={!session || Boolean(history.runningId) || providerSwitching}
-              onChange={(event) => {
-                const choice = chatModeSchema.safeParse(event.currentTarget.value);
-                if (session && choice.success) {
-                  setSearchSessionId(undefined);
-                  setModeChoice({ sessionId: session.id, providerId, modelId, mode: choice.data });
-                }
-              }}>
-              <option value="chat">Чат</option>
-              <option value="web" disabled={Boolean(webUnavailable)}>Веб</option>
-              <option value="plan" disabled={Boolean(projectModeUnavailable)}>План</option>
-              <option value="agent" disabled={Boolean(projectModeUnavailable)}>Агент</option>
-            </select>
-          </label>
-          <p id="chat-mode-description" className="chat-mode-description">
-            {mode === 'chat' ? webUnavailable || projectModeUnavailable || 'Чат без инструментов.'
-              : mode === 'web' ? `Веб: модель может читать публичные страницы по ссылкам.${canEnableSearch ? '' : ' Поиск доступен через PlusVibeAPI.'}`
-              : mode === 'plan'
-              ? 'План: модель может просматривать список файлов, искать и читать текст проекта.'
-              : 'Агент: модель может читать проект и предлагать правки на просмотр.'}
-          </p>
-          {canEnableSearch && <label className="web-search-option">
-            <input type="checkbox" checked={searchEnabled} disabled={Boolean(history.runningId) || providerSwitching}
-              aria-describedby="web-search-description" onChange={(event) => setSearchSessionId(event.currentTarget.checked ? session?.id : undefined)} />
-            <span>Веб-поиск для сообщения<small id="web-search-description">До одного платного запроса через PlusVibeAPI.</small></span>
-          </label>}
           <select aria-label="Провайдер API" value={providerId} disabled={!compatible || providerSwitching} onChange={(event) => {
             void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
           }}>
@@ -350,6 +323,19 @@ function App() {
                   <path d="m20.8 11.6-8.7 8.7a5 5 0 0 1-7.1-7.1l9.4-9.4a3.4 3.4 0 0 1 4.8 4.8l-9.4 9.4a1.7 1.7 0 0 1-2.4-2.4l8.7-8.7" />
                 </svg>
               </button>
+              <select className="composer-mode" aria-label="Режим" aria-describedby="chat-mode-description" value={mode}
+                disabled={!session || Boolean(history.runningId) || providerSwitching}
+                onChange={(event) => {
+                  const choice = chatModeSchema.safeParse(event.currentTarget.value);
+                  if (!session || !choice.success) return;
+                  setSearchSessionId(undefined);
+                  setModeChoices((current) => ({ ...current, [modelSlot]: choice.data }));
+                }}>
+                <option value="chat">Чат</option>
+                <option value="web" disabled={Boolean(webUnavailable)} title={webUnavailable || undefined}>Веб</option>
+                <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
+                <option value="agent" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>Агент</option>
+              </select>
               <ModelPicker
                 key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}:${modelRefresh}`}
                 profile={activeProfile}
@@ -369,6 +355,17 @@ function App() {
                 </button>
               )}
             </div>
+            <p id="chat-mode-description" className="chat-mode-description" role={modeError ? 'status' : undefined}>
+              {modeError || (mode === 'chat' ? 'Чат без инструментов. Для чтения ссылок выберите «Веб».'
+                : mode === 'web' ? `Веб: чтение публичных страниц по ссылкам.${canEnableSearch ? '' : ' Поиск доступен через PlusVibeAPI.'}`
+                : mode === 'plan' ? 'План: чтение файлов и поиск по проекту.'
+                : 'Агент: чтение проекта и предложения правок.')}
+            </p>
+            {canEnableSearch && <label className="web-search-option">
+              <input type="checkbox" checked={searchEnabled} disabled={Boolean(modeError || history.runningId || providerSwitching)}
+                aria-describedby="web-search-description" onChange={(event) => setSearchSessionId(event.currentTarget.checked ? session?.id : undefined)} />
+              <span>Веб-поиск для сообщения<small id="web-search-description">До одного платного запроса через PlusVibeAPI.</small></span>
+            </label>}
             {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
           </form>
         </footer>

@@ -137,6 +137,7 @@ export class ChatRunner {
     const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
     const { signal } = run.controller;
     let used = 0;
+    if (run.mode === 'web' && tools) this.activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
     for (let round = 1; round <= MAX_MODEL_REQUESTS; round++) {
       signal.throwIfAborted();
@@ -145,6 +146,10 @@ export class ChatRunner {
       let receiving = false;
       for await (const event of this.stream(key, request, signal, undefined, baseURL, tools && { messages, tools })) {
         signal.throwIfAborted();
+        if (event.type === 'toolWarning') {
+          this.activity(run.ids, event.text);
+          continue;
+        }
         if (event.type !== 'toolCalls') {
           if (event.type === 'text' && !receiving) {
             receiving = true;
@@ -168,7 +173,10 @@ export class ChatRunner {
           messages.push({ role: 'tool', tool_call_id: call.id, content });
         }
       }
-      if (!continuation) return;
+      if (!continuation) {
+        if (run.mode === 'web' && used === 0) this.activity(run.ids, 'Модель ответила без вызова веб-инструментов');
+        return;
+      }
     }
   }
 
@@ -179,14 +187,14 @@ export class ChatRunner {
   private async toolResult(run: NonNullable<ChatRunner['active']>, call: ChatCompletionMessageFunctionToolCall, key: string | null): Promise<string> {
     const { ids, controller: { signal } } = run;
     const { name, arguments: raw } = call.function;
-    if (name !== 'web_fetch' && name !== 'web_search' && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
+    if (name !== 'web_fetch' && name !== webSearchTool.function.name && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
     let input: unknown;
     try {
       input = JSON.parse(raw);
     } catch {
       return JSON.stringify({ error: 'Аргументы должны быть корректным JSON' });
     }
-    if (name === 'web_search') {
+    if (name === webSearchTool.function.name) {
       if (!run.searchAllowed || key === null) return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
       if (run.searched) return JSON.stringify({ error: 'Один веб-поиск на сообщение. Используй уже полученные результаты.' });
       const parsed = webSearchSchema.safeParse(input);

@@ -12,7 +12,8 @@ interface ToolRound {
 }
 
 type StreamEvent = Extract<ChatEvent, { type: 'text' | 'usage' }>
-  | { type: 'toolCalls'; calls: ChatCompletionMessageFunctionToolCall[]; content: string };
+  | { type: 'toolCalls'; calls: ChatCompletionMessageFunctionToolCall[]; content: string }
+  | { type: 'toolWarning'; text: string };
 
 export function toCompletionMessage(message: ChatMessage): ChatCompletionMessageParam {
   const { role, content } = message;
@@ -45,12 +46,16 @@ export async function* streamPlusVibeChat(
 ): AsyncGenerator<StreamEvent> {
   const { modelId, messages, sessionId, runId } = request;
   const client = createOpenAIClient(baseURL, apiKey, 60_000, fetchRequest);
-  const stream = await client.chat.completions.create({
+  const { data: stream, response } = await client.chat.completions.create({
     model: modelId,
     messages: round?.messages ?? messages.map(toCompletionMessage),
     stream: true,
-    ...(round && { tools: round.tools }),
-  }, { signal });
+    ...(round && { tools: round.tools, tool_choice: 'auto' }),
+  }, { signal }).withResponse();
+  const warnings = response.headers.get('x-plusvibe-warnings');
+  if (round && warnings && /param_dropped:tools(?:[.\s,;]|$)/i.test(warnings)) {
+    yield { type: 'toolWarning', text: 'PlusVibeAPI сообщил, что убрал инструменты из запроса к модели' };
+  }
 
   let finishReason: string | null = null;
   let content = '';

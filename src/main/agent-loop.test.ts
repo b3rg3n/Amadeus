@@ -45,6 +45,8 @@ it('в режиме «Веб» вызывает web_fetch без проекта 
   expect(fetchPage).toHaveBeenCalledExactlyOnceWith(url, expect.any(AbortSignal));
   const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
   expect(first.tools).toEqual([expect.objectContaining({ function: expect.objectContaining({ name: 'web_fetch' }) })]);
+  expect(first.tool_choice).toBe('auto');
+  expect(events).toContainEqual(expect.objectContaining({ type: 'activity', activity: expect.objectContaining({ text: 'Инструменты в запросе к модели: web_fetch' }) }));
   const next = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages;
   expect(next.at(-2)).toMatchObject({ role: 'tool', tool_call_id: 'web', content: JSON.stringify(page) });
   expect(JSON.parse(next.at(-1).content)).toHaveProperty('error');
@@ -65,14 +67,14 @@ it.each([true, false])('поиск требует согласия и выпол
   const searchWeb = vi.fn<typeof webSearch>().mockResolvedValue(result);
   const fetchRequest = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: ['first', 'second'].map((id, index) => ({
-      id, index, type: 'function', function: { name: 'web_search', arguments: '{"query":" Electron "}' },
+      id, index, type: 'function', function: { name: 'search_public_web', arguments: '{"query":" Electron "}' },
     })) } }))
     .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
   const { runner, input, events } = fixture(fetchRequest, undefined, searchWeb);
   runner.start(input, undefined, 'web', undefined, enabled);
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
-  expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(enabled ? ['web_fetch', 'web_search'] : ['web_fetch']);
+  expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(enabled ? ['web_fetch', 'search_public_web'] : ['web_fetch']);
   const next = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages;
   expect(JSON.parse(next.at(-1).content)).toHaveProperty('error');
   if (enabled) {
@@ -82,6 +84,18 @@ it.each([true, false])('поиск требует согласия и выпол
     expect(searchWeb).not.toHaveBeenCalled();
     expect(JSON.parse(next.at(-2).content)).toHaveProperty('error');
   }
+});
+
+it('показывает предупреждение провайдера, если веб-инструменты были сняты', async () => {
+  const response = stream({ delta: { content: 'Не могу открыть страницу.' }, finish_reason: 'stop' });
+  response.headers.set('x-plusvibe-warnings', 'param_dropped:tools.web_search');
+  const { runner, input, events } = fixture(vi.fn<typeof fetch>().mockResolvedValue(response));
+  runner.start(input, undefined, 'web');
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(events.flatMap((event) => event.type === 'activity' ? [event.activity.text] : [])).toEqual(expect.arrayContaining([
+    'PlusVibeAPI сообщил, что убрал инструменты из запроса к модели',
+    'Модель ответила без вызова веб-инструментов',
+  ]));
 });
 
 it('веб-поиск использует фиксированный адрес PlusVibeAPI и возвращает только корректные ссылки', async () => {
