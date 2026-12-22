@@ -8,12 +8,13 @@ import { randomUUID } from 'node:crypto';
 import type { EditDecision, EditOutcome } from '../shared/edit-preview';
 import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { webFetch, webFetchSchema, webFetchTool } from './web-fetch';
+import { webSearch, webSearchSchema, webSearchTool } from './web-search';
 
 const MAX_MODEL_REQUESTS = 8;
 type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
-  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools };
+  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean };
   private pendingEdit?: { ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
@@ -21,16 +22,18 @@ export class ChatRunner {
     private readonly emit: (event: ChatEvent) => void,
     private readonly stream = streamPlusVibeChat,
     private readonly fetchPage = webFetch,
+    private readonly searchWeb = webSearch,
   ) {}
 
   get running(): boolean {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools): void {
+  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
-    const run = { ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools };
+    const run = { ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools,
+      searchAllowed: allowSearch && mode === 'web' && !connection, searched: false };
     this.active = run;
     void this.run(request, run, connection);
   }
@@ -129,7 +132,7 @@ export class ChatRunner {
   }
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
-    const tools = run.mode === 'web' ? [webFetchTool]
+    const tools = run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
       : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
     const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
     const { signal } = run.controller;
@@ -159,7 +162,7 @@ export class ChatRunner {
         messages.push({ role: 'assistant', content: event.content || null, tool_calls: event.calls });
         for (const call of event.calls) {
           signal.throwIfAborted();
-          const content = await this.toolResult(run.ids, call, signal);
+          const content = await this.toolResult(run, call, key);
           signal.throwIfAborted();
           this.activity(run.ids, JSON.parse(content).error ? 'Инструмент вернул ошибку' : 'Результат инструмента получен');
           messages.push({ role: 'tool', tool_call_id: call.id, content });
@@ -173,14 +176,32 @@ export class ChatRunner {
     this.emit({ ...ids, type: 'activity', activity: { text, time: new Date().toISOString() } });
   }
 
-  private async toolResult(ids: RunIdentity, call: ChatCompletionMessageFunctionToolCall, signal: AbortSignal): Promise<string> {
+  private async toolResult(run: NonNullable<ChatRunner['active']>, call: ChatCompletionMessageFunctionToolCall, key: string | null): Promise<string> {
+    const { ids, controller: { signal } } = run;
     const { name, arguments: raw } = call.function;
-    if (name !== 'web_fetch' && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
+    if (name !== 'web_fetch' && name !== 'web_search' && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
     let input: unknown;
     try {
       input = JSON.parse(raw);
     } catch {
       return JSON.stringify({ error: 'Аргументы должны быть корректным JSON' });
+    }
+    if (name === 'web_search') {
+      if (!run.searchAllowed || key === null) return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
+      if (run.searched) return JSON.stringify({ error: 'Один веб-поиск на сообщение. Используй уже полученные результаты.' });
+      const parsed = webSearchSchema.safeParse(input);
+      if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
+      try {
+        const result = await this.invokeTool(ids, name, (runSignal) => {
+          run.searched = true;
+          this.activity(ids, 'Поиск в интернете через PlusVibeAPI');
+          return this.searchWeb(parsed.data.query, key, runSignal);
+        });
+        return JSON.stringify(result);
+      } catch {
+        signal.throwIfAborted();
+        return JSON.stringify({ error: 'Не удалось выполнить поиск через PlusVibeAPI.' });
+      }
     }
     if (name === 'web_fetch') {
       const parsed = webFetchSchema.safeParse(input);

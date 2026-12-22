@@ -8,12 +8,13 @@ import { ChatRunner } from './chat-runner';
 import { streamPlusVibeChat } from './plusvibe-chat';
 import { ProjectTools } from './project-tools';
 import { webFetch } from './web-fetch';
+import { webSearch } from './web-search';
 
-function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch) {
+function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch, searchWeb?: typeof webSearch) {
   const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
   const events: ChatEvent[] = [];
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round), fetchPage);
+    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round), fetchPage, searchWeb);
   return { input, events, runner };
 }
 
@@ -57,6 +58,41 @@ it('отклоняет локальные адреса и DNS-ответы до 
   expect(resolve).not.toHaveBeenCalled();
   await expect(webFetch('https://example.com/', signal, resolve)).rejects.toThrow('непубличный IP');
   expect(resolve).toHaveBeenCalledExactlyOnceWith('example.com');
+});
+
+it.each([true, false])('поиск требует согласия и выполняется не более одного раза: %s', async (enabled) => {
+  const result = { query: 'Electron', results: [{ title: 'Docs', url: 'https://www.electronjs.org/docs/', snippet: 'Documentation' }] };
+  const searchWeb = vi.fn<typeof webSearch>().mockResolvedValue(result);
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: ['first', 'second'].map((id, index) => ({
+      id, index, type: 'function', function: { name: 'web_search', arguments: '{"query":" Electron "}' },
+    })) } }))
+    .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
+  const { runner, input, events } = fixture(fetchRequest, undefined, searchWeb);
+  runner.start(input, undefined, 'web', undefined, enabled);
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
+  expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(enabled ? ['web_fetch', 'web_search'] : ['web_fetch']);
+  const next = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages;
+  expect(JSON.parse(next.at(-1).content)).toHaveProperty('error');
+  if (enabled) {
+    expect(searchWeb).toHaveBeenCalledExactlyOnceWith('Electron', 'fixture-key', expect.any(AbortSignal));
+    expect(JSON.parse(next.at(-2).content)).toEqual(result);
+  } else {
+    expect(searchWeb).not.toHaveBeenCalled();
+    expect(JSON.parse(next.at(-2).content)).toHaveProperty('error');
+  }
+});
+
+it('веб-поиск использует фиксированный адрес PlusVibeAPI и возвращает только корректные ссылки', async () => {
+  const link = { title: 'Docs', url: 'https://www.electronjs.org/docs/', snippet: 'Documentation' };
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ results: [link, link, { ...link, url: 'file:///secret' }] }));
+  const signal = new AbortController().signal;
+  await expect(webSearch('Electron', 'fixture-key', signal, fetchRequest)).resolves.toEqual({ query: 'Electron', results: [link] });
+  const [url, options] = fetchRequest.mock.calls[0];
+  expect(String(url)).toBe('https://plusvibeapi.ru/v1/search');
+  expect(options).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer fixture-key' } });
+  expect(JSON.parse(String(options?.body))).toEqual({ query: 'Electron', max_results: 5, mode: 'turbo' });
 });
 
 it.each(['applied', 'conflict', 'cancelled'] as const)('применение правки: %s', async (outcome) => {

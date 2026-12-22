@@ -120,12 +120,12 @@ export function useWorkspace() {
     }, 'Не удалось удалить сессию.');
   }
 
-  async function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode, attachments?: Attachment[]): Promise<boolean> {
+  async function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode, attachments?: Attachment[], webSearch?: boolean): Promise<boolean> {
     if (active.current || !modelId || !(prompt.trim() || attachments?.length)) return false;
     const previous = workspace?.sessions.find((session) => session.id === sessionId);
     if (!previous) return false;
     const ids = { sessionId, runId: crypto.randomUUID() };
-    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode, attachments });
+    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode, attachments, webSearch });
     active.current = { ids, started };
     setRunningId(sessionId);
     setEditOutcome(undefined);

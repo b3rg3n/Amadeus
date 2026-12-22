@@ -41,6 +41,7 @@ function App() {
   const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
   const [modeChoice, setModeChoice] = useState<{ sessionId: string; providerId: string; modelId: string; mode: ChatMode }>();
+  const [searchSessionId, setSearchSessionId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
   const history = useWorkspace();
@@ -70,11 +71,14 @@ function App() {
     && !(usesProjectTools(modeChoice.mode) ? projectModeUnavailable : modeChoice.mode === 'web' && webUnavailable)
     ? modeChoice.mode : 'chat';
   const draft = session ? drafts[session.id] ?? '' : '';
+  const canEnableSearch = mode === 'web' && providerId === PLUSVIBE_PROFILE.id;
+  const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading
     && !history.runningId && !history.busy && !providerSwitching
     && (!activeProfile?.useKey || activeProfile.hasKey));
 
   async function selectProvider(nextCompatible: boolean) {
+    setSearchSessionId(undefined);
     setProviderError('');
     setProviderSwitching(true);
     try {
@@ -100,8 +104,9 @@ function App() {
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
-      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined).then((sent) => {
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, searchEnabled).then((sent) => {
         if (!sent) return;
+        if (searchEnabled) setSearchSessionId((current) => current === session.id ? undefined : current);
         setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
         attachments.remove(files);
       });
@@ -203,7 +208,10 @@ function App() {
             <select aria-label="Режим" aria-describedby="chat-mode-description" value={mode} disabled={!session || Boolean(history.runningId) || providerSwitching}
               onChange={(event) => {
                 const choice = chatModeSchema.safeParse(event.currentTarget.value);
-                if (session && choice.success) setModeChoice({ sessionId: session.id, providerId, modelId, mode: choice.data });
+                if (session && choice.success) {
+                  setSearchSessionId(undefined);
+                  setModeChoice({ sessionId: session.id, providerId, modelId, mode: choice.data });
+                }
               }}>
               <option value="chat">Чат</option>
               <option value="web" disabled={Boolean(webUnavailable)}>Веб</option>
@@ -213,11 +221,16 @@ function App() {
           </label>
           <p id="chat-mode-description" className="chat-mode-description">
             {mode === 'chat' ? webUnavailable || projectModeUnavailable || 'Чат без инструментов.'
-              : mode === 'web' ? 'Веб: модель может читать публичные страницы по ссылкам. Нужна поддержка вызова инструментов.'
+              : mode === 'web' ? `Веб: модель может читать публичные страницы по ссылкам.${canEnableSearch ? '' : ' Поиск доступен через PlusVibeAPI.'}`
               : mode === 'plan'
               ? 'План: модель может просматривать список файлов, искать и читать текст проекта.'
               : 'Агент: модель может читать проект и предлагать правки на просмотр.'}
           </p>
+          {canEnableSearch && <label className="web-search-option">
+            <input type="checkbox" checked={searchEnabled} disabled={Boolean(history.runningId) || providerSwitching}
+              aria-describedby="web-search-description" onChange={(event) => setSearchSessionId(event.currentTarget.checked ? session?.id : undefined)} />
+            <span>Веб-поиск для сообщения<small id="web-search-description">До одного платного запроса через PlusVibeAPI.</small></span>
+          </label>}
           <select aria-label="Провайдер API" value={providerId} disabled={!compatible || providerSwitching} onChange={(event) => {
             void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
           }}>
@@ -342,6 +355,7 @@ function App() {
                 profile={activeProfile}
                 selectedId={modelId}
                 onSelect={(id) => {
+                  setSearchSessionId(undefined);
                   if (session) setModels((current) => ({ ...current, [modelSlot]: id }));
                 }}
                 onCatalogChange={setCatalog}

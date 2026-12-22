@@ -701,6 +701,18 @@ code {
   font-size: 12px;
 }
 
+.web-search-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.web-search-option small {
+  display: block;
+  color: var(--muted);
+}
+
 .edit-preview {
   margin-top: 8px;
   padding: 12px;

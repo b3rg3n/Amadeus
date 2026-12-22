@@ -14,9 +14,10 @@ export const renameSessionSchema = z.object({ sessionId: sessionIdSchema, title:
 const providerIdSchema = z.union([z.literal(PLUSVIBE_PROFILE.id), z.uuid()]);
 export const startSessionChatSchema = z.object({
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
-  mode: chatModeSchema.optional(),
+  mode: chatModeSchema.optional(), webSearch: z.boolean().optional(),
   modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
-}).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length));
+}).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length))
+  .refine(({ mode, providerId, webSearch }) => !webSearch || (mode === 'web' && (providerId ?? PLUSVIBE_PROFILE.id) === PLUSVIBE_PROFILE.id));
 
 const chatErrorSchema = z.enum(['no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable', 'agent-limit'] satisfies ChatError[]);
 export const sessionSchema = z.object({
