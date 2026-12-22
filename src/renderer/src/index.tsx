@@ -17,21 +17,25 @@ import { useWorkspace } from './use-workspace';
 import { useAttachments } from './use-attachments';
 import './styles.css';
 
+const settingsTabs = [
+  { id: 'appearance', label: 'Внешний вид' },
+  { id: 'api', label: 'API и модели' },
+] as const;
+
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsEditId, setSettingsEditId] = useState(0);
+  const [settingsTab, setSettingsTab] = useState<(typeof settingsTabs)[number]['id']>('appearance');
   const [loadFailed, setLoadFailed] = useState(false);
   const [systemBackgroundAvailable, setSystemBackgroundAvailable] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [connectionOpen, setConnectionOpen] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connectionRevision, setConnectionRevision] = useState(0);
   const [compatible, setCompatible] = useState<CompatibleProfile>();
-  const [compatibleOpen, setCompatibleOpen] = useState(false);
+  const [compatibleLoading, setCompatibleLoading] = useState(true);
   const [compatibleBusy, setCompatibleBusy] = useState(false);
   const [compatibleRevision, setCompatibleRevision] = useState(0);
   const [compatibleActive, setCompatibleActive] = useState(false);
@@ -76,6 +80,8 @@ function App() {
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading
     && !history.runningId && !history.busy && !providerSwitching && !modeError
     && (!activeProfile?.useKey || activeProfile.hasKey));
+  const settingsBusy = saving || connectionBusy || compatibleBusy || providerSwitching;
+  const apiDisabled = settingsBusy || Boolean(history.runningId);
 
   async function selectProvider(nextCompatible: boolean) {
     setSearchSessionId(undefined);
@@ -122,20 +128,19 @@ function App() {
 
   useEffect(() => {
     void window.amadeus.loadSettings().then(setSettings, () => setLoadFailed(true));
-    void window.amadeus.loadCompatibleProfile().then(setCompatible, () => setProviderError('Не удалось загрузить профиль API.'));
+    void window.amadeus.loadCompatibleProfile().then(setCompatible, () => setProviderError('Не удалось загрузить профиль API.'))
+      .finally(() => setCompatibleLoading(false));
     void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
   }, []);
 
   function openSettings() {
-    if (!settings) return;
-
-    setPreview(settings);
-    setSettingsEditId((id) => id + 1);
+    setPreview(settings ?? DEFAULT_SETTINGS);
+    setSettingsTab(loadFailed ? 'api' : 'appearance');
     setSettingsOpen(true);
   }
 
   function cancelSettings() {
-    if (!saving) setSettingsOpen(false);
+    if (!settingsBusy) setSettingsOpen(false);
   }
 
   async function saveSettings(next: Settings) {
@@ -204,26 +209,11 @@ function App() {
           {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
         <footer className="sidebar-footer">
-          <select aria-label="Провайдер API" value={providerId} disabled={!compatible || providerSwitching} onChange={(event) => {
-            void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
-          }}>
-            <option value={PLUSVIBE_PROFILE.id}>{PLUSVIBE_PROFILE.name}</option>
-            {compatible && <option value={compatible.id}>{compatible.name}</option>}
-          </select>
-          <button type="button" disabled={!modelCatalog || Boolean(history.runningId) || providerSwitching} onClick={() => {
-            setCatalog(undefined);
-            setModelRefresh((revision) => revision + 1);
-          }}>Обновить модели</button>
-          <button type="button" aria-haspopup="dialog" aria-controls="compatible-dialog" disabled={providerSwitching} onClick={() => setCompatibleOpen(true)}>LM Studio / Другой API</button>
-          {providerError && <small role="alert">{providerError}</small>}
-          <button type="button" aria-haspopup="dialog" aria-controls="plusvibe-dialog" onClick={() => setConnectionOpen(true)}>
-            Подключение PlusVibeAPI
-          </button>
           <button
             type="button"
-            disabled={!settings}
+            disabled={!settings && !loadFailed}
             aria-haspopup="dialog"
-            aria-controls="appearance-dialog"
+            aria-controls="settings-dialog"
             onClick={openSettings}
           >Настройки</button>
           {loadFailed && <small role="alert">Не удалось загрузить настройки.</small>}
@@ -386,44 +376,72 @@ function App() {
         }}
       />
 
-      <Dialog id="appearance-dialog" labelledBy="appearance-title" open={settingsOpen} onCancel={cancelSettings}>
-        <AppearanceSettings
-          key={settingsEditId}
-          preview={preview}
-          saving={saving}
-          systemBackgroundAvailable={systemBackgroundAvailable}
-          onPreview={setPreview}
-          onSave={saveSettings}
-          onClose={cancelSettings}
-        />
-      </Dialog>
-      <Dialog id="compatible-dialog" labelledBy="compatible-title" open={compatibleOpen} onCancel={() => { if (!compatibleBusy) setCompatibleOpen(false); }}>
-        {compatibleOpen && <CompatibleSettings profile={compatible} busy={compatibleBusy} setBusy={setCompatibleBusy}
-          onClose={() => setCompatibleOpen(false)} onSaved={(profile) => {
-            if (compatibleActive) setCatalog(undefined);
-            setCompatible(profile);
-            setCompatibleRevision((revision) => revision + 1);
-            setCompatibleOpen(false);
-            if (profile.apiType === 'lm-studio' && !compatibleActive) void selectProvider(true);
-          }} />}
-      </Dialog>
-      <Dialog
-        id="plusvibe-dialog"
-        labelledBy="plusvibe-title"
-        open={connectionOpen}
-        onCancel={() => { if (!connectionBusy) setConnectionOpen(false); }}
-      >
-        {connectionOpen && <PlusVibeSettings
-          onBusyChange={setConnectionBusy}
-          onKeyChange={() => {
-            if (!compatibleActive) setCatalog(undefined);
-            setModels((current) => Object.fromEntries(Object.entries(current).filter(([slot]) => !slot.endsWith(`:${PLUSVIBE_PROFILE.id}`))));
-            setConnectionRevision((revision) => revision + 1);
-          }}
-        />}
-        <button type="button" className="connection-close" disabled={connectionBusy} onClick={() => setConnectionOpen(false)}>
-          Закрыть
-        </button>
+      <Dialog id="settings-dialog" className="settings-dialog" labelledBy="settings-title" open={settingsOpen} onCancel={cancelSettings}>
+        {settingsOpen && <>
+          <header className="settings-header">
+            <h2 id="settings-title">Настройки</h2>
+            <button type="button" aria-label="Закрыть настройки" disabled={settingsBusy} onClick={cancelSettings}>×</button>
+          </header>
+          <div className="settings-tabs" role="tablist" aria-label="Разделы настроек" onKeyDown={(event) => {
+            const index = settingsTabs.findIndex(({ id }) => id === settingsTab);
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
+              : event.key === 'ArrowLeft' ? (index + settingsTabs.length - 1) % settingsTabs.length
+              : event.key === 'ArrowRight' ? (index + 1) % settingsTabs.length : -1;
+            if (next < 0 || settingsBusy) return;
+            event.preventDefault();
+            const id = settingsTabs[next].id;
+            setSettingsTab(id);
+            event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${id}`)?.focus();
+          }}>
+            {settingsTabs.map(({ id, label }) => <button type="button" key={id} role="tab" id={`settings-tab-${id}`}
+              aria-controls={`settings-panel-${id}`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1}
+              disabled={settingsBusy} onClick={() => setSettingsTab(id)}>{label}</button>)}
+          </div>
+          <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
+            {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
+              onPreview={setPreview} onSave={saveSettings} onClose={cancelSettings} />
+              : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
+          </section>
+          <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
+            <div className="settings-api-card">
+              <h3>Активное подключение</h3>
+              <div className="settings-provider-controls">
+                <select aria-label="Провайдер API" value={providerId} disabled={!compatible || apiDisabled} onChange={(event) => {
+                  void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
+                }}>
+                  <option value={PLUSVIBE_PROFILE.id}>{PLUSVIBE_PROFILE.name}</option>
+                  {compatible && <option value={compatible.id}>{compatible.name}</option>}
+                </select>
+                <button type="button" disabled={!modelCatalog || apiDisabled} onClick={() => {
+                  setCatalog(undefined);
+                  setModelRefresh((revision) => revision + 1);
+                }}>Обновить модели</button>
+              </div>
+              <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
+                : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.modelIds.length}`
+                : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
+              {providerError && <p role="alert">{providerError}</p>}
+            </div>
+            {settingsTab === 'api' && <div className="settings-api-connections">
+              <section className="settings-api-card"><PlusVibeSettings disabled={apiDisabled}
+                onBusyChange={setConnectionBusy} onKeyChange={() => {
+                  if (!compatibleActive) setCatalog(undefined);
+                  setModels((current) => Object.fromEntries(Object.entries(current).filter(([slot]) => !slot.endsWith(`:${PLUSVIBE_PROFILE.id}`))));
+                  setConnectionRevision((revision) => revision + 1);
+                }} /></section>
+              <section className="settings-api-card">
+                {compatibleLoading ? <p role="status">Загружаем профиль API…</p>
+                  : <CompatibleSettings key={compatibleRevision} profile={compatible} busy={compatibleBusy} disabled={apiDisabled}
+                    setBusy={setCompatibleBusy} onSaved={(profile) => {
+                      if (compatibleActive) setCatalog(undefined);
+                      setCompatible(profile);
+                      setCompatibleRevision((revision) => revision + 1);
+                      if (profile.apiType === 'lm-studio' && !compatibleActive) void selectProvider(true);
+                    }} />}
+              </section>
+            </div>}
+          </section>
+        </>}
       </Dialog>
     </div>
   );

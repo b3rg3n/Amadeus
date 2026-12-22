@@ -837,7 +837,79 @@ code {
   }
 }
 
-.appearance-settings h2, .plusvibe-settings h2 {
+.settings-dialog {
+  width: min(740px, calc(100% - 32px));
+}
+
+.settings-header, .settings-provider-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-header {
+  justify-content: space-between;
+}
+
+.settings-header h2 {
+  font-size: 20px;
+}
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 16px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background-fill);
+}
+
+.settings-tabs button {
+  flex: 1;
+  border-color: transparent;
+}
+
+.settings-tabs button[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--active-fill);
+}
+
+.settings-api-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background-fill);
+}
+
+.settings-api-card p, .settings-api-card code {
+  overflow-wrap: anywhere;
+}
+
+.settings-api-card p {
+  color: var(--muted);
+}
+
+.settings-api-connections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  align-items: start;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.settings-provider-controls {
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.settings-provider-controls select {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.appearance-settings h2, .settings-api-card h3 {
   font-size: 16px;
 }
 
@@ -846,7 +918,7 @@ code {
   color: var(--muted);
 }
 
-.appearance-settings fieldset, .plusvibe-settings fieldset {
+.appearance-settings fieldset, .plusvibe-settings fieldset, .compatible-fields {
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -871,8 +943,10 @@ code {
   width: 100%;
 }
 
-.connection-close {
-  margin-top: 12px;
+.compatible-fields select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
 }
 
 .appearance-settings [aria-invalid='true'] {

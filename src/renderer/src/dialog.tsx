@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 interface DialogProps {
   id: string;
+  className?: string;
   labelledBy: string;
   open: boolean;
   onCancel: () => void;
   children: ReactNode;
 }
 
-export function Dialog({ id, labelledBy, open, onCancel, children }: DialogProps) {
+export function Dialog({ id, className, labelledBy, open, onCancel, children }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useLayoutEffect(() => {
@@ -23,7 +24,7 @@ export function Dialog({ id, labelledBy, open, onCancel, children }: DialogProps
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
+      className={className ? `modal-dialog ${className}` : 'modal-dialog'}
       id={id}
       aria-labelledby={labelledBy}
       onCancel={(event) => {

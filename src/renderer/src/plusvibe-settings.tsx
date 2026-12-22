@@ -9,11 +9,12 @@ const storageLabels: Record<PlusVibeConnection['keyStorage'], string> = {
 };
 
 interface PlusVibeSettingsProps {
+  disabled: boolean;
   onBusyChange: (busy: boolean) => void;
   onKeyChange: () => void;
 }
 
-export function PlusVibeSettings({ onBusyChange, onKeyChange }: PlusVibeSettingsProps) {
+export function PlusVibeSettings({ disabled, onBusyChange, onKeyChange }: PlusVibeSettingsProps) {
   const [connection, setConnection] = useState<PlusVibeConnection>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -44,17 +45,17 @@ export function PlusVibeSettings({ onBusyChange, onKeyChange }: PlusVibeSettings
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const key = keyInput.current?.value.trim();
-    if (busy || !key) return;
+    if (disabled || busy || !key) return;
     void updateKey(() => window.amadeus.savePlusVibeKey(key), 'Не удалось сохранить ключ. Проверьте введённое значение.');
   }
 
   return (
     <div className="plusvibe-settings">
-      <h2 id="plusvibe-title">{PLUSVIBE_PROFILE.name}</h2>
+      <h3>{PLUSVIBE_PROFILE.name}</h3>
       <p>Адрес API: <code>{PLUSVIBE_PROFILE.baseURL}</code></p>
       <p role="status">{connection ? storageLabels[connection.keyStorage] : !error && 'Проверяем состояние ключа…'}</p>
       <form onSubmit={save}>
-        <fieldset disabled={busy || (!connection && !error)}>
+        <fieldset disabled={disabled || busy || (!connection && !error)}>
           <legend className="visually-hidden">Ключ подключения</legend>
           <label htmlFor="plusvibe-api-key">API-ключ</label>
           <input
