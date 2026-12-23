@@ -170,7 +170,7 @@ export class WorkspaceStore {
       await this.saveSession({
         ...session, ...initial,
         providerId, modelId: input.modelId, updatedAt: new Date().toISOString(),
-        turns: [...session.turns, { runId: input.runId, providerId, mode: input.mode, prompt: input.prompt,
+        turns: [...session.turns, { runId: input.runId, providerId, modelId: input.modelId, mode: input.mode, prompt: input.prompt,
           attachments: input.attachments, answer: '', status: 'running' }],
       });
       if (initial.title) this.onPreview?.(session.id, initial.title);
@@ -180,11 +180,16 @@ export class WorkspaceStore {
 
   recordEvent(event: ChatEvent): Promise<void> {
     return this.enqueue(async () => {
-      if (event.type === 'usage' || event.type === 'editPreview' || event.type === 'editOutcome') return;
+      if (event.type === 'editPreview' || event.type === 'editOutcome') return;
       const session = this.sessions.get(event.sessionId);
       const turn = session?.turns.at(-1);
       if (!session || turn?.runId !== event.runId || turn.status !== 'running') return;
 
+      if (event.type === 'usage') {
+        turn.usage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+        this.scheduleCheckpoint();
+        return;
+      }
       if (event.type === 'text') {
         turn.answer += event.text;
         this.scheduleCheckpoint();

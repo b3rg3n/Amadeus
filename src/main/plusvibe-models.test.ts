@@ -6,12 +6,12 @@ const key = 'fake-key-for-local-tests';
 
 it('отличает явную поддержку инструментов от отказа и неизвестных возможностей', async () => {
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ object: 'list', data: [
-    { id: 'yes', supported_parameters: ['tools'] },
+    { id: 'yes', context_length: 128000, supported_parameters: ['tools'] },
     { id: 'no', capabilities: { tool_calling: false } },
     { id: 'unknown' },
   ] }));
   await expect(listOpenAIModels('http://127.0.0.1:1234/v1', null, false, fetchRequest)).resolves.toEqual({
-    ok: true, modelIds: ['no', 'unknown', 'yes'], toolCalling: { supported: ['yes'], unsupported: ['no'] },
+    ok: true, modelIds: ['no', 'unknown', 'yes'], contextLimits: { yes: 128000 }, toolCalling: { supported: ['yes'], unsupported: ['no'] },
   });
 });
 
@@ -20,9 +20,9 @@ it('использует публичный каталог PlusVibe без кл�
     .mockResolvedValueOnce(json({ object: 'list', data: [
       { id: 'vendor/model:yellow', type: 'chat' }, { id: 'vendor/missing', type: 'chat' },
     ] }))
-    .mockResolvedValueOnce(json([{ model: 'model', apiModel: 'vendor/model', caps: { toolCalling: true }, variants: [{ pinAs: 'vendor/model:yellow' }] }]));
+    .mockResolvedValueOnce(json([{ model: 'model', apiModel: 'vendor/model', caps: { toolCalling: true }, variants: [{ pinAs: 'vendor/model:yellow', maxContext: 64000 }] }]));
   await expect(listPlusVibeModels(key, fetchRequest, true)).resolves.toEqual({
-    ok: true, modelIds: ['vendor/missing', 'vendor/model:yellow'], toolCalling: { supported: ['vendor/model:yellow'], unsupported: [] },
+    ok: true, modelIds: ['vendor/missing', 'vendor/model:yellow'], contextLimits: { 'vendor/model:yellow': 64000 }, toolCalling: { supported: ['vendor/model:yellow'], unsupported: [] },
   });
   expect(String(fetchRequest.mock.calls[1][0])).toBe('https://plusvibeapi.ru/api/catalog');
   expect(new Headers(fetchRequest.mock.calls[1][1]?.headers).has('Authorization')).toBe(false);
@@ -44,9 +44,9 @@ it('LM Studio получает только метаданные и предла
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ models: [
     { type: 'llm', key: 'downloaded', loaded_instances: [] },
     { type: 'embedding', loaded_instances: [{ id: 'embedding' }] },
-    { type: 'llm', key: 'model', loaded_instances: [{ id: 'loaded-instance' }] },
+    { type: 'llm', key: 'model', loaded_instances: [{ id: 'loaded-instance', config: { context_length: 8192 } }] },
   ] }));
-  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, modelIds: ['loaded-instance'] });
+  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, modelIds: ['loaded-instance'], contextLimits: { 'loaded-instance': 8192 } });
   expect(fetchRequest).toHaveBeenCalledOnce();
   const [url, init] = fetchRequest.mock.calls[0];
   expect(String(url)).toBe('http://127.0.0.1:1234/api/v1/models');

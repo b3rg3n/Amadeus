@@ -11,6 +11,7 @@ import { PolzaSettings } from './polza-settings';
 import { POLZA_PROFILE, type CompatibleProfile } from '../../shared/compatible-provider';
 import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
+import { ContextMeter } from './context-meter';
 import { PlusVibeSettings } from './plusvibe-settings';
 import { SessionDialog } from './session-dialog';
 import { SessionFeed } from './session-feed';
@@ -417,6 +418,10 @@ function App() {
                   <path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6" />
                 </svg>
               </button>}
+              {session && <ContextMeter turns={session.turns} modelId={modelId} providerId={providerId}
+                limit={modelCatalog?.ok && modelCatalog.contextLimits && Object.hasOwn(modelCatalog.contextLimits, modelId)
+                  ? modelCatalog.contextLimits[modelId] : undefined}
+                draft={draft} files={attachments.files} />}
               </div>
               {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
                 value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>

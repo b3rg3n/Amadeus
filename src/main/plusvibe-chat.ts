@@ -48,7 +48,7 @@ export async function* streamPlusVibeChat(
   const { data: stream, response } = await client.chat.completions.create({
     model: modelId,
     messages: round?.messages ?? messages.map(toCompletionMessage),
-    stream: true,
+    stream: true, stream_options: { include_usage: true },
     ...(round && { tools: round.tools, tool_choice: 'auto' }),
   }, { signal }).withResponse();
   const warnings = response.headers.get('x-plusvibe-warnings');

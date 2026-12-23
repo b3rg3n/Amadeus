@@ -45,6 +45,8 @@ export const sessionSchema = z.object({
     prompt: z.string(),
     attachments: attachmentsSchema.optional(),
     answer: z.string(),
+    modelId: z.string().optional(),
+    usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
     activity: z.array(chatActivitySchema).optional(),
     status: z.enum(['running', 'done', 'cancelled', 'error', 'interrupted']),
     error: chatErrorSchema.optional(),

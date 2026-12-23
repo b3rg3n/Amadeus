@@ -3,7 +3,9 @@ import type { PlusVibeModelsResult } from '../shared/plusvibe';
 
 const catalogSchema = z.object({ models: z.array(z.object({
   type: z.string(),
-  loaded_instances: z.array(z.object({ id: z.string().min(1) })),
+  loaded_instances: z.array(z.object({ id: z.string().min(1),
+    config: z.object({ context_length: z.number().int().positive() }).optional().catch(undefined),
+  })),
 })) });
 
 /** Read server metadata only. Unloaded models and embedding models are not selectable. */
@@ -26,11 +28,15 @@ export async function listLMStudioModels(baseURL: string, key: string | null | u
   }
   const parsed = catalogSchema.safeParse(await response.json().catch(() => undefined));
   if (!parsed.success) return { ok: false, reason: 'unavailable' };
+  const limits = new Map<string, number>();
   const modelIds = new Set<string>();
   for (const model of parsed.data.models) {
     if (model.type !== 'llm') continue;
-    for (const instance of model.loaded_instances) modelIds.add(instance.id);
+    for (const instance of model.loaded_instances) {
+      modelIds.add(instance.id);
+      if (instance.config) limits.set(instance.id, instance.config.context_length);
+    }
   }
   // The picker defaults to the first loaded chat instance in server order.
-  return { ok: true, modelIds: [...modelIds] };
+  return { ok: true, modelIds: [...modelIds], ...(limits.size && { contextLimits: Object.fromEntries(limits) }) };
 }

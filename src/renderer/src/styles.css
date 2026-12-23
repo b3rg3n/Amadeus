@@ -775,6 +775,22 @@ code {
   flex: none;
 }
 
+.attach-button.context-meter {
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.context-meter:hover { background: var(--border); }
+.context-dialog header, .context-summary { display: flex; align-items: center; gap: 16px; }
+.context-dialog header { justify-content: space-between; }
+.context-dialog h2 { margin: 0; font-size: 18px; }
+.context-summary { margin-block: 20px; line-height: 1.7; }
+.context-summary svg { flex: none; }
+.context-dialog dl { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+.context-dialog dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.context-dialog p { margin-bottom: 0; color: var(--muted); font-size: 13px; }
+
 .dictation-button[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--active-fill);

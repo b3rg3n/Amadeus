@@ -33,7 +33,14 @@ export function useWorkspace() {
 
   function acceptEvent(event: ChatEvent) {
     const run = active.current;
-    if (!run || event.sessionId !== run.ids.sessionId || event.runId !== run.ids.runId || event.type === 'usage') return;
+    if (!run || event.sessionId !== run.ids.sessionId || event.runId !== run.ids.runId) return;
+    if (event.type === 'usage') {
+      const usage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+      updateSession(event.sessionId, (session) => ({ ...session,
+        turns: session.turns.map((turn) => turn.runId === event.runId ? { ...turn, usage } : turn),
+      }));
+      return;
+    }
     if (event.type === 'editPreview') {
       setPendingEdit({ ...run.ids, preview: event.preview });
       return;
@@ -161,7 +168,7 @@ export function useWorkspace() {
     setError('');
     updateSession(sessionId, (session) => ({
       ...session, providerId, modelId, updatedAt: new Date().toISOString(),
-      turns: [...session.turns, { runId: ids.runId, providerId, mode, prompt, attachments, answer: '', status: 'running' }],
+      turns: [...session.turns, { runId: ids.runId, providerId, modelId, mode, prompt, attachments, answer: '', status: 'running' }],
     }));
     try {
       if (await started) return true;

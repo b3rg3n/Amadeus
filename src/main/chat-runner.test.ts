@@ -69,7 +69,7 @@ it('передаёт три SSE-фрагмента, usage и ровно одно
   expect(fetchRequest).toHaveBeenCalledOnce();
   const [url, options] = fetchRequest.mock.calls[0];
   expect(String(url)).toBe('https://plusvibeapi.ru/v1/chat/completions');
-  expect(JSON.parse(String(options?.body))).toEqual({ model: input.modelId, messages: input.messages, stream: true });
+  expect(JSON.parse(String(options?.body))).toEqual({ model: input.modelId, messages: input.messages, stream: true, stream_options: { include_usage: true } });
 });
 
 it('отменяет только совпадающий запуск и отбрасывает поздний фрагмент', async () => {

@@ -147,3 +147,14 @@ it('поздний заголовок не отменяет переименов
   expect(await store.applyGeneratedTitle(sessionId, runId, 'Поздно')).toBe(false);
   expect((await store.load()).sessions).toHaveLength(0);
 });
+
+it('persists only the last context snapshot of a multi-step run', async () => {
+  const session = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId: session.id, runId: randomUUID() };
+  await store.beginChat({ ...ids, modelId: 'test', prompt: 'Hello' });
+  await store.recordEvent({ ...ids, type: 'usage', inputTokens: 10, outputTokens: 3 });
+  await store.recordEvent({ ...ids, type: 'usage', inputTokens: 25, outputTokens: 5 });
+  await store.recordEvent({ ...ids, type: 'done' });
+  const reopened = await new WorkspaceStore(root, checkpointError).load();
+  expect(reopened.sessions[0].turns[0]).toMatchObject({ modelId: 'test', usage: { inputTokens: 25, outputTokens: 5 } });
+});
