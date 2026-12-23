@@ -226,6 +226,18 @@ code {
   text-align: left;
 }
 
+.workspace-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.sidebar-actions .workspace-mode button { text-align: center; }
+.workspace-mode button[aria-pressed='true'] {
+  background: var(--active-fill);
+  border-color: var(--accent);
+}
+
 .session-list h2 {
   margin-bottom: 8px;
   padding-inline: 12px;

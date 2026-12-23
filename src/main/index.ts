@@ -469,14 +469,13 @@ app.whenReady().then(async () => {
       const providerId = request.data.providerId ?? PLUSVIBE_PROFILE.id;
       const mode = request.data.mode ?? 'chat';
       if (mode === 'commands' && process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
-      if (usesProjectTools(mode) || mode === 'web' || mode === 'commands') {
-        const pending = modelCatalogs.get(providerId);
-        const catalog = await pending;
-        const capability = catalog?.ok ? catalog.toolCalling : undefined;
-        if (pending !== modelCatalogs.get(providerId) || capability?.unsupported.includes(request.data.modelId)
-          || (usesProjectTools(mode) && !capability?.supported.includes(request.data.modelId))) {
-          throw new Error('Поддержка инструментов для этой модели не подтверждена');
-        }
+      const pending = modelCatalogs.get(providerId);
+      const catalog = await pending;
+      const capability = catalog?.ok ? catalog.toolCalling : undefined;
+      const plainChat = mode === 'chat' && Boolean(capability?.unsupported.includes(request.data.modelId));
+      if (pending !== modelCatalogs.get(providerId) || (!plainChat && capability?.unsupported.includes(request.data.modelId))
+        || (usesProjectTools(mode) && !capability?.supported.includes(request.data.modelId))) {
+        throw new Error('Поддержка инструментов для этой модели не подтверждена');
       }
       const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
       const connection = isPlusVibe ? undefined : await credentials(providerId);
@@ -511,7 +510,7 @@ app.whenReady().then(async () => {
           }
         }
         chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval,
-          key => { void nameSession(key).catch(notifyHistoryError); });
+          key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
       } else await workspace.interrupt();
       return true;
     } finally {

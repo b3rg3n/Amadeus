@@ -14,7 +14,7 @@ import { projectCommandSchema, projectCommandTool, runProjectCommand, runSystemC
 type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
-  private active?: { logOffset: number; ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean; autoApproval: AutoApproval };
+  private active?: { logOffset: number; ids: RunIdentity; controller: AbortController; mode: ChatMode; plainChat: boolean; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean; autoApproval: AutoApproval };
   private pendingEdit?: { ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
@@ -32,11 +32,11 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void): void {
+  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void, plainChat = false): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
-    const run = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools,
-      searchAllowed: allowSearch && mode === 'web' && !connection, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
+    const run = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
+      searchAllowed: allowSearch && (mode === 'web' || mode === 'chat') && !connection, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
     this.active = run;
     void this.run(request, run, connection, onDone);
   }
@@ -46,6 +46,7 @@ export class ChatRunner {
     if (run?.ids.sessionId !== ids.sessionId || run.ids.runId !== ids.runId) {
       throw new Error('Запуск больше не активен');
     }
+    if (run.plainChat) throw new Error('Инструменты недоступны для этой модели');
     assertToolAllowed(run.mode, name);
     return invoke(run.controller.signal);
   }
@@ -138,9 +139,11 @@ export class ChatRunner {
   }
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
-    const tools: ChatCompletionFunctionTool[] | undefined = run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
+    const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
+      : run.mode === 'chat' || run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
       : run.mode === 'commands' ? [systemCommandTool]
       : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+    if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
     if (tools && run.mode === 'agent' && process.platform === 'win32') tools.push(projectCommandTool);
     const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
     const { signal } = run.controller;

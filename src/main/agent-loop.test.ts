@@ -136,6 +136,16 @@ it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled
   },
 );
 
+it('чат объединяет ссылки и команды без доступа к проекту и платного поиска', async () => {
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
+  const { runner, input, events } = fixture(fetchRequest);
+  runner.start(input, undefined, 'chat');
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  const { tools } = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
+  expect(tools.map((tool: { function: { name: string } }) => tool.function.name))
+    .toEqual(process.platform === 'win32' ? ['web_fetch', 'run_command'] : ['web_fetch']);
+});
+
 it('в режиме «Веб» вызывает web_fetch без проекта и возвращает результат модели', async () => {
   const url = 'https://example.com/';
   const page = { url, text: 'Example Domain', truncated: false };

@@ -3,7 +3,7 @@ import { webSearchTool } from './web-search';
 
 const readTools = ['list_files', 'search_text', 'read_file'];
 const allowedTools: Record<ChatMode, readonly string[]> = {
-  chat: [],
+  chat: ['web_fetch', webSearchTool.function.name, 'run_command'],
   web: ['web_fetch', webSearchTool.function.name],
   plan: readTools,
   agent: [...readTools, 'propose_edit', 'run_terminal'],

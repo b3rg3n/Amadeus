@@ -6,7 +6,7 @@ import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
 import { PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
-import { autoApprovalSchema, chatModeSchema, usesProjectTools } from '../../shared/chat-mode';
+import { autoApprovalSchema, usesProjectTools } from '../../shared/chat-mode';
 import { PolzaSettings } from './polza-settings';
 import { POLZA_PROFILE, type CompatibleProfile } from '../../shared/compatible-provider';
 import { Dialog, DialogLayer } from './dialog';
@@ -85,15 +85,22 @@ function App() {
   const toolCalling = modelCatalog?.ok ? modelCatalog.toolCalling : undefined;
   const webUnavailable = !session ? 'Откройте сессию.' : !modelId ? 'Выберите модель.'
     : toolCalling?.unsupported.includes(modelId) ? 'Модель не поддерживает вызов инструментов.' : '';
-  const projectModeUnavailable = local ? 'В LM Studio доступен режим «Веб» без инструментов проекта.'
+  const projectModeUnavailable = local ? 'В LM Studio доступен только чат без инструментов проекта.'
     : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
     : webUnavailable || (!toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
   const lastTurn = session?.turns.at(-1);
-  const mode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined) ?? 'chat';
+  const savedMode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined) ?? 'chat';
+  const mode = savedMode === 'web' || savedMode === 'commands' ? 'chat' : savedMode;
+  const modeDisabled = !session || Boolean(history.runningId) || history.busy || providerSwitching;
+  function switchMode(next: 'chat' | 'agent' | 'plan') {
+    if (!session || modeDisabled || mode === next) return;
+    setSearchSessionId(undefined);
+    history.updatePreferences(session.id, providerId, { mode: next });
+  }
   const autoApproval = mode === 'agent' ? preferences?.autoApproval ?? 'ask' : 'ask';
-  const modeError = mode === 'web' || mode === 'commands' ? webUnavailable : usesProjectTools(mode) ? projectModeUnavailable : '';
+  const modeError = usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
-  const canEnableSearch = mode === 'web' && providerId === PLUSVIBE_PROFILE.id;
+  const canEnableSearch = mode === 'chat' && !webUnavailable && providerId === PLUSVIBE_PROFILE.id;
   const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
     && !history.runningId && !history.busy && !providerSwitching && !modeError
@@ -241,14 +248,24 @@ function App() {
           {compactLayout && <button type="button" className="sidebar-close" aria-label="Свернуть боковую панель" onClick={() => setCompactSidebar(false)}>×</button>}
         </div>
         <div className="sidebar-actions">
-          <button type="button" disabled={!data || history.busy} onClick={() => void history.openProject()}>Открыть папку</button>
+          <div className="workspace-mode" role="group" aria-label="Режим работы">
+            <button type="button" aria-pressed={mode !== 'agent'} disabled={modeDisabled}
+              onClick={() => { if (mode === 'agent') switchMode('chat'); }}>Чат</button>
+            <button type="button" aria-pressed={mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
+              title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>
+          </div>
           <select aria-label="Проект" value={project?.id ?? ''} disabled={!data || history.busy} onChange={(event) => {
             const projectId = event.currentTarget.value;
+            if (projectId === 'open-folder') {
+              void history.openProject();
+              return;
+            }
             const mostRecent = data?.sessions.filter((item) => item.projectId === projectId).sort(byDate)[0];
             void history.select({ projectId, sessionId: mostRecent?.id ?? null });
           }}>
             {!data && <option value="">Проекты</option>}
             {data?.projects.map((item) => <option key={item.id} value={item.id} title={item.path ?? undefined}>{item.name}</option>)}
+            <option value="open-folder">+ Открыть папку…</option>
           </select>
           <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
         </div>
@@ -407,20 +424,11 @@ function App() {
                 </svg>
               </button>}
               </div>
-              <select className="composer-mode" aria-label="Режим" aria-describedby="chat-mode-description" value={mode}
-                disabled={!session || Boolean(history.runningId) || providerSwitching}
-                onChange={(event) => {
-                  const choice = chatModeSchema.safeParse(event.currentTarget.value);
-                  if (!session || !choice.success) return;
-                  setSearchSessionId(undefined);
-                  history.updatePreferences(session.id, providerId, { mode: choice.data });
-                }}>
+              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby="chat-mode-description"
+                value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>
                 <option value="chat">Чат</option>
-                <option value="web" disabled={Boolean(webUnavailable)} title={webUnavailable || undefined}>Веб</option>
-                <option value="commands" disabled={Boolean(webUnavailable)} title={webUnavailable || undefined}>Команды</option>
                 <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
-                <option value="agent" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>Агент</option>
-              </select>
+              </select>}
               <ModelPicker
                 key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}:${modelRefresh}`}
                 profile={activeProfile}
@@ -442,9 +450,7 @@ function App() {
             </div>
             <div className="composer-hints">
             <p id="chat-mode-description" className="chat-mode-description" role={modeError ? 'status' : undefined}>
-              {modeError || (mode === 'chat' ? 'Чат без инструментов. Для чтения ссылок выберите «Веб».'
-                : mode === 'web' ? `Веб: чтение публичных страниц по ссылкам.${canEnableSearch ? '' : ' Поиск доступен через PlusVibeAPI.'}`
-                : mode === 'commands' ? 'Команды Windows: winver, hostname, whoami. Каждый запуск требует подтверждения.'
+              {modeError || (mode === 'chat' ? (webUnavailable || 'Чат: чтение ссылок и команды Windows с подтверждением.')
                 : mode === 'plan' ? 'План: чтение файлов и поиск по проекту.'
                 : 'Агент: чтение проекта, предложения правок и запуск PowerShell.')}
             </p>
