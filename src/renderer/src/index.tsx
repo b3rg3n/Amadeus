@@ -6,8 +6,9 @@ import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
 import { PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
-import { autoApprovalSchema, chatModeSchema, usesProjectTools, type AutoApproval, type ChatMode } from '../../shared/chat-mode';
-import type { CompatibleProfile } from '../../shared/compatible-provider';
+import { autoApprovalSchema, chatModeSchema, usesProjectTools } from '../../shared/chat-mode';
+import { PolzaSettings } from './polza-settings';
+import { POLZA_PROFILE, type CompatibleProfile } from '../../shared/compatible-provider';
 import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
@@ -54,14 +55,12 @@ function App() {
   const [compatibleLoading, setCompatibleLoading] = useState(true);
   const [compatibleBusy, setCompatibleBusy] = useState(false);
   const [compatibleRevision, setCompatibleRevision] = useState(0);
-  const [compatibleActive, setCompatibleActive] = useState(false);
-  const [providerSwitching, setProviderSwitching] = useState(false);
+  const [polza, setPolza] = useState<CompatibleProfile>(POLZA_PROFILE);
+  const [provider, setProvider] = useState<'plusvibe' | 'polza' | 'compatible'>('plusvibe');
+  const [providerSwitching, setProviderSwitching] = useState(true);
   const [providerError, setProviderError] = useState('');
-  const [models, setModels] = useState<Record<string, string>>({});
   const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
-  const [modeChoices, setModeChoices] = useState<Record<string, ChatMode>>({});
-  const [approvalChoices, setApprovalChoices] = useState<Record<string, AutoApproval>>({});
   const [searchSessionId, setSearchSessionId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
@@ -76,10 +75,10 @@ function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const activeProfile = compatibleActive ? compatible : undefined;
+  const activeProfile = provider === 'polza' ? polza : provider === 'compatible' ? compatible : undefined;
   const providerId = activeProfile?.id ?? PLUSVIBE_PROFILE.id;
-  const modelSlot = `${session?.id}:${providerId}`;
-  const rememberedModel = session ? models[modelSlot] ?? (session.providerId === providerId ? session.modelId : '') : '';
+  const preferences = session?.preferences?.[providerId];
+  const rememberedModel = session ? preferences?.modelId ?? (session.providerId === providerId ? session.modelId : '') : '';
   const catalog = modelCatalog?.ok ? modelCatalog.modelIds : [];
   const local = activeProfile?.apiType === 'lm-studio';
   const modelId = (activeProfile && !local && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : local && catalog.length === 1 ? catalog[0] : '';
@@ -90,8 +89,8 @@ function App() {
     : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
     : webUnavailable || (!toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
   const lastTurn = session?.turns.at(-1);
-  const mode = modeChoices[modelSlot] ?? (lastTurn?.mode === 'web' && lastTurn.providerId === providerId ? 'web' : 'chat');
-  const autoApproval = mode === 'agent' ? approvalChoices[modelSlot] ?? 'ask' : 'ask';
+  const mode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined) ?? 'chat';
+  const autoApproval = mode === 'agent' ? preferences?.autoApproval ?? 'ask' : 'ask';
   const modeError = mode === 'web' || mode === 'commands' ? webUnavailable : usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
   const canEnableSearch = mode === 'web' && providerId === PLUSVIBE_PROFILE.id;
@@ -102,14 +101,19 @@ function App() {
   const settingsBusy = saving || connectionBusy || compatibleBusy || providerSwitching;
   const apiDisabled = settingsBusy || Boolean(history.runningId);
 
-  async function selectProvider(nextCompatible: boolean) {
+  async function selectProvider(next: typeof provider) {
     setSearchSessionId(undefined);
     setProviderError('');
     setProviderSwitching(true);
     try {
-      await window.amadeus.setPlusVibeBillingActive(!nextCompatible);
+      await window.amadeus.setPlusVibeBillingActive(next === 'plusvibe');
       setCatalog(undefined);
-      setCompatibleActive(nextCompatible);
+      setProvider(next);
+      try {
+        localStorage.setItem('amadeus.activeProvider', next);
+      } catch {
+        setProviderError('Не удалось запомнить активное подключение.');
+      }
     } catch {
       setProviderError('Не удалось переключить провайдера.');
     } finally {
@@ -147,9 +151,21 @@ function App() {
 
   useEffect(() => {
     void window.amadeus.loadSettings().then(setSettings, () => setLoadFailed(true));
-    void window.amadeus.loadCompatibleProfile().then(setCompatible, () => setProviderError('Не удалось загрузить профиль API.'))
-      .finally(() => setCompatibleLoading(false));
+    void window.amadeus.polzaProfile().then(setPolza, () => setProviderError('Не удалось загрузить настройки Polza.ai.'));
+    let cancelled = false;
+    void window.amadeus.loadCompatibleProfile().then(async (profile) => {
+      if (cancelled) return;
+      setCompatible(profile);
+      const saved = localStorage.getItem('amadeus.activeProvider');
+      if (saved === 'polza' || (saved === 'compatible' && profile)) await selectProvider(saved);
+    }).catch(() => setProviderError('Не удалось восстановить подключение API.'))
+      .finally(() => {
+        if (cancelled) return;
+        setCompatibleLoading(false);
+        setProviderSwitching(false);
+      });
     void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => window.amadeus.onNativeDialog(setNativeDialogOpen), []);
@@ -315,7 +331,7 @@ function App() {
             <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
             <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
-          {!compatibleActive && <Billing connectionRevision={connectionRevision} />}
+          {!activeProfile && <Billing connectionRevision={connectionRevision} />}
         </header>
 
         <SessionFeed key={session?.id} session={session} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
@@ -393,7 +409,7 @@ function App() {
                   const choice = chatModeSchema.safeParse(event.currentTarget.value);
                   if (!session || !choice.success) return;
                   setSearchSessionId(undefined);
-                  setModeChoices((current) => ({ ...current, [modelSlot]: choice.data }));
+                  history.updatePreferences(session.id, providerId, { mode: choice.data });
                 }}>
                 <option value="chat">Чат</option>
                 <option value="web" disabled={Boolean(webUnavailable)} title={webUnavailable || undefined}>Веб</option>
@@ -407,7 +423,7 @@ function App() {
                 selectedId={modelId}
                 onSelect={(id) => {
                   setSearchSessionId(undefined);
-                  if (session) setModels((current) => ({ ...current, [modelSlot]: id }));
+                  if (session) history.updatePreferences(session.id, providerId, { modelId: id });
                 }}
                 onCatalogChange={setCatalog}
                 disabled={!session || Boolean(history.runningId) || providerSwitching}
@@ -433,7 +449,7 @@ function App() {
               <select value={autoApproval} disabled={!session || Boolean(history.runningId) || providerSwitching}
                 onChange={(event) => {
                   const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
-                  if (choice.success) setApprovalChoices((current) => ({ ...current, [modelSlot]: choice.data }));
+                  if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
                 }}>
                 <option value="ask">Всегда спрашивать</option>
                 <option value="edits">Только правки</option>
@@ -499,10 +515,12 @@ function App() {
             <div className="settings-api-card">
               <h3>Активное подключение</h3>
               <div className="settings-provider-controls">
-                <select aria-label="Провайдер API" value={providerId} disabled={!compatible || apiDisabled} onChange={(event) => {
-                  void selectProvider(event.currentTarget.value !== PLUSVIBE_PROFILE.id);
+                <select aria-label="Провайдер API" value={providerId} disabled={apiDisabled} onChange={(event) => {
+                  const id = event.currentTarget.value;
+                  void selectProvider(id === polza.id ? 'polza' : id === compatible?.id ? 'compatible' : 'plusvibe');
                 }}>
                   <option value={PLUSVIBE_PROFILE.id}>{PLUSVIBE_PROFILE.name}</option>
+                  <option value={polza.id}>{polza.name}</option>
                   {compatible && <option value={compatible.id}>{compatible.name}</option>}
                 </select>
                 <button type="button" disabled={!modelCatalog || apiDisabled} onClick={() => {
@@ -518,18 +536,26 @@ function App() {
             {settingsTab === 'api' && <div className="settings-api-connections">
               <section className="settings-api-card"><PlusVibeSettings disabled={apiDisabled}
                 onBusyChange={setConnectionBusy} onKeyChange={() => {
-                  if (!compatibleActive) setCatalog(undefined);
-                  setModels((current) => Object.fromEntries(Object.entries(current).filter(([slot]) => !slot.endsWith(`:${PLUSVIBE_PROFILE.id}`))));
+                  if (!activeProfile) setCatalog(undefined);
                   setConnectionRevision((revision) => revision + 1);
                 }} /></section>
+              <section className="settings-api-card">
+                <PolzaSettings profile={polza} disabled={apiDisabled} setBusy={setCompatibleBusy} onSaved={(profile) => {
+                  setPolza(profile);
+                  if (provider === 'polza') {
+                    setCatalog(undefined);
+                    setModelRefresh((revision) => revision + 1);
+                  } else if (profile.hasKey) void selectProvider('polza');
+                }} />
+              </section>
               <section className="settings-api-card">
                 {compatibleLoading ? <p role="status">Загружаем профиль API…</p>
                   : <CompatibleSettings key={compatibleRevision} profile={compatible} busy={compatibleBusy} disabled={apiDisabled}
                     setBusy={setCompatibleBusy} onSaved={(profile) => {
-                      if (compatibleActive) setCatalog(undefined);
+                      if (provider === 'compatible') setCatalog(undefined);
                       setCompatible(profile);
                       setCompatibleRevision((revision) => revision + 1);
-                      if (profile.apiType === 'lm-studio' && !compatibleActive) void selectProvider(true);
+                      if (profile.apiType === 'lm-studio' && provider !== 'compatible') void selectProvider('compatible');
                     }} />}
               </section>
             </div>}

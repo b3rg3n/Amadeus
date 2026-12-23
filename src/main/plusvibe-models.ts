@@ -1,3 +1,4 @@
+import { POLZA_PROFILE } from '../shared/compatible-provider';
 import { z } from 'zod';
 import type { PlusVibeModelsResult } from '../shared/plusvibe';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
@@ -56,7 +57,7 @@ export async function listOpenAIModels(baseURL: string, key: string | null | und
       return { ok: false, reason: 'unavailable' };
     }
 
-    const models = catalog.data.data.filter((model) => !plusVibe || model.type === 'chat');
+    const models = catalog.data.data.filter((model) => (!plusVibe && baseURL !== POLZA_PROFILE.baseURL) || model.type === 'chat');
     const modelIds = [...new Set(models.map((model) => model.id))].sort((first, second) => first.localeCompare(second));
     const support = new Map<string, boolean>();
     for (const model of models) {

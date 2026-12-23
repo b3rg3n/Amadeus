@@ -27,3 +27,8 @@ export const compatibleProfileIdSchema = z.uuid();
 export const modelIdSchema = z.string().trim().min(1).max(1024);
 export type CompatibleProfileInput = z.input<typeof saveCompatibleSchema>;
 export type CompatibleProfile = z.output<typeof compatibleConfigSchema> & { kind: 'openai'; hasKey: boolean; temporaryKey: boolean };
+export const POLZA_PROFILE = {
+  id: '76206bc4-f3ae-49b8-9910-879c52b3fad3',
+  name: 'Polza.ai', baseURL: 'https://polza.ai/api/v1', kind: 'openai', apiType: 'openai',
+  useKey: true, hasKey: false, temporaryKey: false,
+} as const satisfies CompatibleProfile;

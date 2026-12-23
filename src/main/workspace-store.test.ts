@@ -99,3 +99,22 @@ it('отправляет вложение без текста и восстан�
     { role: 'user', content: next.prompt },
   ] });
 });
+
+it('persists rapid preference changes before sending, isolated by session and provider', async () => {
+  const first = await store.createSession(LOCAL_PROJECT_ID);
+  const other = await store.createSession(LOCAL_PROJECT_ID);
+  const slot = { sessionId: first.id, providerId: randomUUID() };
+  const secondProvider = randomUUID();
+  await Promise.all([
+    store.updatePreferences({ ...slot, changes: { modelId: 'astra' } }),
+    store.updatePreferences({ ...slot, changes: { mode: 'agent' } }),
+    store.updatePreferences({ ...slot, changes: { autoApproval: 'all' } }),
+    store.updatePreferences({ ...slot, providerId: secondProvider, changes: { mode: 'chat' } }),
+  ]);
+  const { sessions } = await new WorkspaceStore(root, checkpointError).load();
+  expect(sessions.find(s => s.id === first.id)?.preferences).toEqual({
+    [slot.providerId]: { modelId: 'astra', mode: 'agent', autoApproval: 'all' },
+    [secondProvider]: { mode: 'chat' },
+  });
+  expect(sessions.find(s => s.id === other.id)?.preferences).toBeUndefined();
+});

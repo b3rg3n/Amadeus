@@ -109,3 +109,17 @@ it('отличает отсутствие сети от неожиданного
   await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: false, reason: 'network' });
   await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: false, reason: 'unavailable' });
 });
+
+it('Polza.ai: использует отдельный адрес и показывает только чат-модели', async () => {
+  const { POLZA_PROFILE } = await import('../shared/compatible-provider');
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ object: 'list', data: [
+    { id: 'vendor/chat', type: 'chat', supported_parameters: ['tools'] },
+    { id: 'vendor/image', type: 'image' },
+  ] }));
+  await expect(listOpenAIModels(POLZA_PROFILE.baseURL, key, false, fetchRequest)).resolves.toEqual({
+    ok: true, modelIds: ['vendor/chat'], toolCalling: { supported: ['vendor/chat'], unsupported: [] },
+  });
+  const [url, options] = fetchRequest.mock.calls[0];
+  expect(String(url)).toBe('https://polza.ai/api/v1/models');
+  expect(new Headers(options?.headers).get('Authorization')).toBe(`Bearer ${key}`);
+});

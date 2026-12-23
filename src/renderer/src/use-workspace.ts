@@ -3,7 +3,7 @@ import type { ChatEvent, RunIdentity } from '../../shared/chat';
 import type { Attachment } from '../../shared/attachment';
 import type { AutoApproval, ChatMode } from '../../shared/chat-mode';
 import type { EditPreview } from '../../shared/edit-preview';
-import type { Selection, Session, Workspace } from '../../shared/workspace';
+import type { Selection, Session, UpdatePreferences, Workspace } from '../../shared/workspace';
 
 export function useWorkspace() {
   const [workspace, setWorkspace] = useState<Workspace>();
@@ -104,6 +104,17 @@ export function useWorkspace() {
     }, 'Не удалось создать или открыть сессию.');
   }
 
+  function updatePreferences(sessionId: string, providerId: string, changes: UpdatePreferences['changes']) {
+    updateSession(sessionId, (session) => ({
+      ...session,
+      preferences: {
+        ...session.preferences,
+        [providerId]: { ...session.preferences?.[providerId], ...changes },
+      },
+    }));
+    void window.amadeus.updatePreferences({ sessionId, providerId, changes }).catch(() => setHistoryError(true));
+  }
+
   function renameSession(sessionId: string, title: string) {
     return perform(async () => {
       await window.amadeus.renameSession(sessionId, title);
@@ -166,5 +177,5 @@ export function useWorkspace() {
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId, stopping, pendingEdit, editOutcome, decideEdit, load, select, openProject, createSession, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId, stopping, pendingEdit, editOutcome, decideEdit, load, select, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

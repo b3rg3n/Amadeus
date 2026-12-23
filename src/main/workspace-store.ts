@@ -7,7 +7,7 @@ import { usesProjectTools } from '../shared/chat-mode';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import {
   LOCAL_PROJECT_ID, projectSchema, selectionSchema, sessionSchema,
-  type Project, type Selection, type Session, type StartSessionChat, type Workspace,
+  type Project, type Selection, type Session, type StartSessionChat, type UpdatePreferences, type Workspace,
 } from '../shared/workspace';
 
 const indexSchema = z.object({ projects: z.array(projectSchema), selection: selectionSchema });
@@ -88,6 +88,15 @@ export class WorkspaceStore {
       };
       await this.saveSession(session);
       return session;
+    });
+  }
+
+  updatePreferences({ sessionId, providerId, changes }: UpdatePreferences): Promise<void> {
+    return this.enqueue(async () => {
+      const session = this.getSession(sessionId);
+      const preferences = { ...session.preferences };
+      preferences[providerId] = { ...preferences[providerId], ...changes };
+      await this.saveSession({ ...session, preferences });
     });
   }
 

@@ -24,6 +24,7 @@ import {
   DECIDE_EDIT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
   LIST_PLUSVIBE_PRICING_CHANNEL,
+  POLZA_PROFILE_CHANNEL,
   LOAD_COMPATIBLE_PROFILE_CHANNEL,
   SAVE_COMPATIBLE_PROFILE_CHANNEL,
   LIST_COMPATIBLE_MODELS_CHANNEL,
@@ -39,6 +40,7 @@ import {
   SELECT_WORKSPACE_CHANNEL,
   CREATE_SESSION_CHANNEL,
   RENAME_SESSION_CHANNEL,
+  UPDATE_PREFERENCES_CHANNEL,
   DELETE_SESSION_CHANNEL,
   HISTORY_ERROR_CHANNEL,
   NATIVE_DIALOG_CHANNEL,
@@ -52,7 +54,7 @@ import { usesProjectTools } from '../shared/chat-mode';
 import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, getWindowMaterial } from '../shared/settings';
-import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
+import { updatePreferencesSchema, renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { readClipboardAttachments } from './clipboard-attachments';
 import { Dictation } from './dictation';
@@ -73,7 +75,8 @@ import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import type { PlusVibeModelsResult } from '../shared/plusvibe';
-import { compatibleProfileIdSchema } from '../shared/compatible-provider';
+import { PolzaStore } from './polza-store';
+import { POLZA_PROFILE, compatibleProfileIdSchema } from '../shared/compatible-provider';
 import { CompatibleProfileStore } from './compatible-profile-store';
 
 const SOLID_BACKGROUND = '#101114';
@@ -94,6 +97,8 @@ app.whenReady().then(async () => {
   };
   const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
   const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
+  const polza = new PolzaStore(app.getPath('userData'), encryption);
+  const credentials = (id: string) => id === POLZA_PROFILE.id ? polza.credentials() : compatible.credentials(id);
   const modelCatalogs = new Map<string, Promise<PlusVibeModelsResult>>();
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
@@ -207,6 +212,15 @@ app.whenReady().then(async () => {
     modelCatalogs.set(PLUSVIBE_PROFILE.id, catalog);
     return catalog;
   });
+  ipcMain.handle(POLZA_PROFILE_CHANNEL, async (event, key: unknown) => {
+    assertTrustedSender(event);
+    if (key !== undefined) {
+      if (key === null) await polza.remove();
+      else await polza.save(key);
+      modelCatalogs.delete(POLZA_PROFILE.id);
+    }
+    return polza.profile();
+  });
   ipcMain.handle(LOAD_COMPATIBLE_PROFILE_CHANNEL, (event) => {
     assertTrustedSender(event);
     return compatible.load();
@@ -214,13 +228,13 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_COMPATIBLE_PROFILE_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const profile = await compatible.save(input);
-    for (const id of modelCatalogs.keys()) if (id !== PLUSVIBE_PROFILE.id) modelCatalogs.delete(id);
+    for (const id of modelCatalogs.keys()) if (id !== PLUSVIBE_PROFILE.id && id !== POLZA_PROFILE.id) modelCatalogs.delete(id);
     return profile;
   });
   ipcMain.handle(LIST_COMPATIBLE_MODELS_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
     const id = compatibleProfileIdSchema.parse(input);
-    const catalog = compatible.credentials(id).then(({ baseURL, key, apiType }) => apiType === 'lm-studio'
+    const catalog = credentials(id).then(({ baseURL, key, apiType }) => apiType === 'lm-studio'
       ? listLMStudioModels(baseURL, key) : listOpenAIModels(baseURL, key));
     modelCatalogs.set(id, catalog);
     return catalog;
@@ -302,6 +316,10 @@ app.whenReady().then(async () => {
   ipcMain.handle(CREATE_SESSION_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
     return workspace.createSession(sessionIdSchema.parse(input));
+  });
+  ipcMain.handle(UPDATE_PREFERENCES_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return workspace.updatePreferences(updatePreferencesSchema.parse(input));
   });
   ipcMain.handle(RENAME_SESSION_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
@@ -448,7 +466,7 @@ app.whenReady().then(async () => {
         }
       }
       const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
-      const connection = isPlusVibe ? undefined : await compatible.credentials(providerId);
+      const connection = isPlusVibe ? undefined : await credentials(providerId);
       if (connection?.apiType === 'lm-studio') {
         const catalog = await listLMStudioModels(connection.baseURL, connection.key);
         if (!catalog.ok || !catalog.modelIds.includes(request.data.modelId)) {
@@ -458,7 +476,7 @@ app.whenReady().then(async () => {
       let projectTools: ProjectTools | undefined;
       if (usesProjectTools(mode)) {
         const project = await workspace.projectForSession(request.data.sessionId);
-        const provider = isPlusVibe ? PLUSVIBE_PROFILE : await compatible.load();
+        const provider = isPlusVibe ? PLUSVIBE_PROFILE : providerId === POLZA_PROFILE.id ? await polza.profile() : await compatible.load();
         if (!provider || provider.id !== providerId || !project.path || !await projectConsent.authorize(project, provider)) {
           return false;
         }

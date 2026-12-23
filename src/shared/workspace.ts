@@ -12,6 +12,15 @@ export const selectionSchema = z.object({ projectId: z.uuid(), sessionId: z.uuid
 export const sessionIdSchema = z.uuid();
 export const renameSessionSchema = z.object({ sessionId: sessionIdSchema, title: sessionTitleSchema });
 const providerIdSchema = z.union([z.literal(PLUSVIBE_PROFILE.id), z.uuid()]);
+const preferencesSchema = z.strictObject({
+  modelId: z.string().max(1024).optional(),
+  mode: chatModeSchema.optional(),
+  autoApproval: autoApprovalSchema.optional(),
+});
+export const updatePreferencesSchema = z.strictObject({
+  sessionId: sessionIdSchema, providerId: providerIdSchema, changes: preferencesSchema,
+});
+export type UpdatePreferences = z.infer<typeof updatePreferencesSchema>;
 export const startSessionChatSchema = z.object({
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
   mode: chatModeSchema.optional(), webSearch: z.boolean().optional(), autoApproval: autoApprovalSchema.optional(),
@@ -25,6 +34,7 @@ export const sessionSchema = z.object({
   projectId: z.uuid(),
   providerId: z.string().min(1),
   modelId: z.string(),
+  preferences: z.record(z.string(), preferencesSchema).optional(),
   title: sessionTitleSchema,
   updatedAt: z.iso.datetime(),
   turns: z.array(z.object({
