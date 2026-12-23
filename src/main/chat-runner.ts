@@ -1,17 +1,16 @@
-import type { ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
-import { AgentLimitError, MAX_TOOL_CALLS, streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
+import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatEvent, type ChatRequest, type RunIdentity } from '../shared/chat';
+import { AgentLimitError, streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
 import { usesProjectTools, type ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
 import { EditConflictError, EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName, type PreparedEdit } from './project-tools';
 import { randomUUID } from 'node:crypto';
 import type { EditDecision, EditOutcome } from '../shared/edit-preview';
-import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import type { ChatCompletionFunctionTool, ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { webFetch, webFetchSchema, webFetchTool } from './web-fetch';
 import { webSearch, webSearchSchema, webSearchTool } from './web-search';
-import { runSystemCommand, systemCommandSchema, systemCommandTool, type SystemCommand } from './system-command';
+import { projectCommandSchema, projectCommandTool, runProjectCommand, runSystemCommand, systemCommandSchema, systemCommandTool } from './system-command';
 
-const MAX_MODEL_REQUESTS = 8;
 type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
@@ -24,8 +23,9 @@ export class ChatRunner {
     private readonly stream = streamPlusVibeChat,
     private readonly fetchPage = webFetch,
     private readonly searchWeb = webSearch,
-    private readonly confirmCommand: (command: SystemCommand, signal: AbortSignal) => Promise<boolean> = async () => false,
+    private readonly confirmCommand: (command: string, signal: AbortSignal, cwd?: string) => Promise<boolean> = async () => false,
     private readonly executeCommand = runSystemCommand,
+    private readonly executeProjectCommand = runProjectCommand,
   ) {}
 
   get running(): boolean {
@@ -135,9 +135,10 @@ export class ChatRunner {
   }
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
-    const tools = run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
+    const tools: ChatCompletionFunctionTool[] | undefined = run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
       : run.mode === 'commands' ? [systemCommandTool]
       : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+    if (tools && run.mode === 'agent' && process.platform === 'win32') tools.push(projectCommandTool);
     const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
     const { signal } = run.controller;
     let used = 0;
@@ -191,19 +192,34 @@ export class ChatRunner {
   private async toolResult(run: NonNullable<ChatRunner['active']>, call: ChatCompletionMessageFunctionToolCall, key: string | null): Promise<string> {
     const { ids, controller: { signal } } = run;
     const { name, arguments: raw } = call.function;
-    if (name !== 'run_command' && name !== 'web_fetch' && name !== webSearchTool.function.name && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
+    if (name !== 'run_terminal' && name !== 'run_command' && name !== 'web_fetch' && name !== webSearchTool.function.name && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
     let input: unknown;
     try {
       input = JSON.parse(raw);
     } catch {
       return JSON.stringify({ error: 'Аргументы должны быть корректным JSON' });
     }
-    if (name === 'run_command') {
-      const parsed = systemCommandSchema.safeParse(input);
-      if (!parsed.success) return JSON.stringify({ error: 'Доступны только winver, hostname и whoami без аргументов.' });
-      const { command } = parsed.data;
+    if (name === 'run_terminal' || name === 'run_command') {
       try {
         const result = await this.invokeTool(ids, name, async (runSignal) => {
+          if (name === 'run_terminal') {
+            if (process.platform !== 'win32' || !run.projectTools) return { error: 'Для терминала агента нужен открытый проект в Windows.' };
+            const parsed = projectCommandSchema.safeParse(input);
+            if (!parsed.success) return { error: 'Укажите команду PowerShell (до 2000 символов).' };
+            const { command } = parsed.data;
+            const cwd = await run.projectTools.workingDirectory();
+            runSignal.throwIfAborted();
+            this.activity(ids, 'Запрошено разрешение на запуск в терминале');
+            if (!await this.confirmCommand(command, runSignal, cwd)) return { status: 'rejected', error: 'Пользователь отклонил запуск.' };
+            runSignal.throwIfAborted();
+            if (await run.projectTools.workingDirectory() !== cwd) return { error: 'Папка проекта изменилась.' };
+            runSignal.throwIfAborted();
+            this.activity(ids, 'Выполняется команда PowerShell');
+            return this.executeProjectCommand(command, cwd, runSignal);
+          }
+          const parsed = systemCommandSchema.safeParse(input);
+          if (!parsed.success) return { error: 'Доступны только winver, hostname и whoami без аргументов.' };
+          const { command } = parsed.data;
           this.activity(ids, `Запрошено разрешение на запуск: ${command}`);
           if (!await this.confirmCommand(command, runSignal)) return { status: 'rejected', error: 'Пользователь отклонил запуск.' };
           runSignal.throwIfAborted();

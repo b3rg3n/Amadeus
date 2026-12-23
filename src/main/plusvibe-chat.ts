@@ -1,9 +1,8 @@
-import type { ChatEvent, ChatMessage, ChatRequest } from '../shared/chat';
+import { MAX_TOOL_CALLS, type ChatEvent, type ChatMessage, type ChatRequest } from '../shared/chat';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { createOpenAIClient } from './plusvibe-client';
 import type { ChatCompletionContentPart, ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
 
-export const MAX_TOOL_CALLS = 20;
 export class AgentLimitError extends Error {}
 
 interface ToolRound {

@@ -54,6 +54,13 @@ body, h1, h2, p, pre {
   margin: 0;
 }
 
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
 button, select, textarea, input {
   font: inherit;
   color: inherit;
@@ -108,6 +115,8 @@ code {
   position: relative;
   display: flex;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* Blur the composited interface once; the native dialog lives in a sibling layer. */
@@ -206,8 +215,12 @@ code {
 
 .sidebar-actions, .sidebar-footer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
+
+.sidebar > :not(.session-list) { flex: none; }
+.session-list { min-height: 0; overflow: auto; }
 
 .sidebar-actions button, .sidebar-footer button {
   text-align: left;
@@ -248,9 +261,11 @@ code {
 }
 
 .session-actions {
-  grid-template-columns: repeat(2, auto);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
   margin-top: 8px;
 }
+
+.session-actions button { min-width: 0; padding-inline: 4px; overflow-wrap: anywhere; }
 
 .session-dialog-form input {
   display: block;
@@ -281,6 +296,7 @@ code {
   display: grid;
   flex: 1;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   margin: 8px 8px 8px 0;
@@ -313,6 +329,7 @@ code {
 
 .session-heading {
   min-width: 0;
+  flex: 1;
 }
 
 .session-heading span {
@@ -339,6 +356,7 @@ code {
   margin-left: auto;
   color: var(--muted);
   min-width: 0;
+  flex: none;
 }
 
 .billing > span {
@@ -351,6 +369,8 @@ code {
   color: var(--text);
   white-space: nowrap;
 }
+
+.billing button { flex: none; }
 
 .billing-summary {
   display: grid;
@@ -380,6 +400,7 @@ code {
 
 .billing-history {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 8px;
   margin-top: 16px;
@@ -414,6 +435,7 @@ code {
 
 .message-feed {
   height: 100%;
+  min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 20px 24px 24px;
@@ -422,6 +444,7 @@ code {
 .feed-region {
   position: relative;
   min-height: 0;
+  min-width: 0;
 }
 
 .empty-feed {
@@ -429,6 +452,8 @@ code {
 }
 
 .feed-content, .composer {
+  width: 100%;
+  min-width: 0;
   max-width: var(--content-width);
   margin-inline: auto;
 }
@@ -573,7 +598,9 @@ code {
   position: relative;
   min-width: 0;
   max-height: 65dvh;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   padding: 12px 24px 16px;
 }
 
@@ -588,6 +615,8 @@ code {
 .message-markdown > * + * {
   margin-top: 8px;
 }
+
+.message-markdown img { max-width: 100%; height: auto; }
 
 .message-markdown h1, .message-markdown h2, .message-markdown h3,
 .message-markdown h4, .message-markdown h5, .message-markdown h6 {
@@ -612,6 +641,7 @@ code {
 }
 
 .markdown-table {
+  max-width: 100%;
   overflow: auto;
 }
 
@@ -643,7 +673,14 @@ code {
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--panel-fill);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-wrap: anywhere;
 }
+
+.composer-body { min-height: 0; overflow: auto; }
+.composer-hints { min-height: 0; overflow: auto; max-height: 12dvh; flex-shrink: 2; }
 
 .composer textarea {
   display: block;
@@ -669,10 +706,14 @@ code {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
+  flex: none;
 }
+
+.composer-toolbar > button { flex: none; }
 
 .composer-mode {
   min-height: 36px;
+  min-width: 0;
   padding-inline: 6px;
 }
 
@@ -694,6 +735,7 @@ code {
   display: flex;
   gap: 4px;
   margin-right: auto;
+  flex: none;
 }
 
 .dictation-button[aria-pressed='true'] {
@@ -773,6 +815,7 @@ code {
 }
 
 .attachment-list li span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -873,6 +916,7 @@ code {
 
 .model-picker-controls {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .model-picker-controls input, .model-picker-controls select {
@@ -920,6 +964,9 @@ select option:disabled {
     border-radius: 8px;
     padding: 4px;
     box-shadow: 0 8px 24px #0005;
+    max-width: calc(100vw - 16px);
+    max-height: min(70dvh, 480px);
+    overflow: auto;
   }
 
   .app-shell[data-interface-style='liquid-glass'] select::picker(select) {
@@ -931,6 +978,7 @@ select option:disabled {
     background: transparent;
     padding: 6px 10px;
     border-radius: 5px;
+    overflow-wrap: anywhere;
   }
 
   select option:checked {
@@ -946,6 +994,10 @@ select option:disabled {
     background-image: none;
     padding-right: 12px;
   }
+
+  select { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; }
+  select option { white-space: normal; }
+  select::picker-icon { flex: none; }
 }
 
 .model-picker-controls input {
@@ -956,6 +1008,9 @@ select option:disabled {
   margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
+  max-height: 3lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 .accent-button, .accent-button:enabled:hover {
@@ -972,6 +1027,7 @@ select option:disabled {
 
 .modal-dialog {
   width: min(480px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
   max-height: calc(100% - 32px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -980,6 +1036,7 @@ select option:disabled {
   border-radius: 12px;
   background: var(--panel-fill);
   color: var(--text);
+  overflow-wrap: anywhere;
   opacity: 0;
   transform: translateY(8px);
   transition: opacity var(--panel-motion) ease, transform var(--panel-motion) ease,
@@ -1036,6 +1093,7 @@ select option:disabled {
 
 .settings-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 12px 0 16px;
   padding: 4px;
@@ -1045,7 +1103,7 @@ select option:disabled {
 }
 
 .settings-tabs button {
-  flex: 1;
+  flex: 1 1 auto;
   border-color: transparent;
 }
 
@@ -1358,7 +1416,7 @@ select option:disabled {
   }
 }
 
-@container (max-width: 330px) {
+@container (max-width: 400px) {
   .composer-toolbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
@@ -1367,6 +1425,32 @@ select option:disabled {
     grid-column: 1 / -1;
     grid-row: 2;
   }
+}
+
+@media (max-width: 1199px) {
+  .app-shell { --sidebar-width: clamp(208px, 22vw, 248px); }
+}
+
+@media (max-width: 759px) {
+  .app-content > .sidebar:not([inert]) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 2;
+    width: min(280px, 85%);
+    margin: 0;
+    background-color: var(--panel);
+    box-shadow: 8px 0 24px #0006;
+  }
+  .app-content-with-titlebar > .sidebar:not([inert]) { top: 36px; }
+  .workspace { margin-left: 8px; }
+  .sidebar-close { margin-left: auto; flex: none; }
+}
+
+@media (max-height: 600px) {
+  .sidebar { gap: 12px; padding-block: 12px; }
+  .composer-dock { padding-block: 6px 8px; }
+  .composer textarea { min-height: calc(2lh + 8px); max-height: 22dvh; }
+  .composer .attachment-list { max-height: 18dvh; }
 }
 
 @media (prefers-reduced-motion: reduce) {

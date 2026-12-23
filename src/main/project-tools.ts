@@ -66,6 +66,10 @@ function parts(path: string): string[] {
 export class ProjectTools {
   constructor(private readonly root: string) {}
 
+  async workingDirectory(): Promise<string> {
+    return (await this.resolve('')).target;
+  }
+
   async execute(name: ProjectToolName, input: unknown, signal: AbortSignal): Promise<unknown> {
     signal.throwIfAborted();
     switch (name) {

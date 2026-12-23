@@ -14,6 +14,16 @@ export const systemCommandTool = {
   },
 };
 
+export const projectCommandSchema = z.strictObject({ command: z.string().trim().min(1).max(2000).refine((command) => !command.includes('\0')) });
+export const projectCommandTool = {
+  type: 'function' as const,
+  function: {
+    name: 'run_terminal' as const,
+    description: 'Run a non-interactive Windows PowerShell command in the project folder after explicit user approval. Use for project tasks such as builds and tests. Each call starts a new shell; returns exit code, stdout and stderr.',
+    parameters: z.toJSONSchema(projectCommandSchema),
+  },
+};
+
 export async function runSystemCommand(command: SystemCommand, signal: AbortSignal) {
   if (process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
   signal.throwIfAborted();
@@ -25,4 +35,26 @@ export async function runSystemCommand(command: SystemCommand, signal: AbortSign
   });
   return { command, exitCode: 0, stdout: stdout.trim(), stderr: stderr.trim(),
     ...(command === 'winver' && { message: 'Windows version dialog opened and closed by the user.' }) };
+}
+
+export async function runProjectCommand(command: string, cwd: string, signal: AbortSignal) {
+  if (process.platform !== 'win32') throw new Error('Терминал агента доступен в Windows.');
+  signal.throwIfAborted();
+  const executable = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const script = `[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new()\n${command}`;
+  // PowerShell accepts UTF-16LE here, so Windows passes quotes and newlines unchanged.
+  const args = ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
+  try {
+    const { stdout, stderr } = await promisify(execFile)(executable, args, {
+      cwd, shell: false, windowsHide: true, timeout: 120_000, maxBuffer: 64 * 1024, signal,
+    });
+    return { exitCode: 0, stdout, stderr };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof Error && 'code' in error && typeof error.code === 'number') {
+      const { code, stdout, stderr } = error as Error & { code: number; stdout: string; stderr: string };
+      return { exitCode: code, stdout, stderr };
+    }
+    throw error;
+  }
 }

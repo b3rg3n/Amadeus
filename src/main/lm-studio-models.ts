@@ -31,5 +31,6 @@ export async function listLMStudioModels(baseURL: string, key: string | null | u
     if (model.type !== 'llm') continue;
     for (const instance of model.loaded_instances) modelIds.add(instance.id);
   }
-  return { ok: true, modelIds: [...modelIds].sort() };
+  // The picker defaults to the first loaded chat instance in server order.
+  return { ok: true, modelIds: [...modelIds] };
 }

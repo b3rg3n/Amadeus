@@ -9,7 +9,7 @@ import { streamPlusVibeChat } from './plusvibe-chat';
 import { ProjectTools } from './project-tools';
 import { webFetch } from './web-fetch';
 import { webSearch } from './web-search';
-import { runSystemCommand } from './system-command';
+import { runProjectCommand, runSystemCommand } from './system-command';
 
 function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch, searchWeb?: typeof webSearch) {
   const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
@@ -62,6 +62,56 @@ it.each([true, false])('winver запускается только после п
     expect(JSON.parse(payload.messages.at(-1).content)).toHaveProperty('status', 'rejected');
   }
 });
+
+it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled', 'plan'] as const)(
+  'терминал агента: %s', async (decision) => {
+    const command = 'Get-Location';
+    const cwd = await realpath(tmpdir());
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+        index: 0, type: 'function', id: 'terminal', function: { name: 'run_terminal', arguments: JSON.stringify({ command }) },
+      }] } }))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
+    const { input, events } = fixture(fetchRequest);
+    let confirm!: (approved: boolean) => void;
+    const confirmCommand = vi.fn(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
+    const result = { exitCode: 0, stdout: cwd, stderr: '' };
+    const execute = vi.fn<typeof runProjectCommand>().mockResolvedValue(result);
+    const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+      (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round),
+      undefined, undefined, confirmCommand, undefined, execute);
+    runner.start(input, undefined, decision === 'plan' ? 'plan' : 'agent', new ProjectTools(cwd));
+    await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalled());
+    if (decision !== 'plan') {
+      await vi.waitFor(() => expect(confirmCommand).toHaveBeenCalledExactlyOnceWith(command, expect.any(AbortSignal), cwd));
+      expect(execute).not.toHaveBeenCalled();
+      if (decision === 'cancelled') runner.stop(input);
+      confirm(decision !== 'rejected');
+    }
+    expect(JSON.parse(String(fetchRequest.mock.calls[0][1]?.body)).tools.some(
+      (tool: { function: { name: string } }) => tool.function.name === 'run_terminal',
+    )).toBe(decision !== 'plan');
+    if (decision === 'cancelled') {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(events.at(-1)?.type).toBe('cancelled');
+      expect(execute).not.toHaveBeenCalled();
+      expect(fetchRequest).toHaveBeenCalledOnce();
+      return;
+    }
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    const payload = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body));
+    const content = JSON.parse(payload.messages.at(-1).content);
+    if (decision === 'approved') {
+      expect(execute).toHaveBeenCalledExactlyOnceWith(command, cwd, expect.any(AbortSignal));
+      expect(content).toEqual(result);
+    } else {
+      expect(execute).not.toHaveBeenCalled();
+      expect(content).toHaveProperty('error');
+      if (decision === 'plan') expect(confirmCommand).not.toHaveBeenCalled();
+      else expect(content).toHaveProperty('status', 'rejected');
+    }
+  },
+);
 
 it('в режиме «Веб» вызывает web_fetch без проекта и возвращает результат модели', async () => {
   const url = 'https://example.com/';
@@ -253,7 +303,7 @@ it('собирает перемежающиеся фрагменты, прове
   }
 });
 
-it.each([{ batch: 1, requests: 8, executed: 7 }, { batch: 10, requests: 3, executed: 20 }])(
+it.each([{ batch: 10, requests: 101, executed: 1000 }, { batch: 80, requests: 13, executed: 960 }])(
   'останавливает бесконечный сценарий: пакет из $batch вызовов', async ({ batch, requests, executed }) => {
     const fetchRequest = vi.fn<typeof fetch>().mockImplementation(async () => calls(Array.from({ length: batch }, (_, index) => `call-${index}`)));
     const { input, events, runner } = fixture(fetchRequest);

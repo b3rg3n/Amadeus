@@ -30,6 +30,16 @@ function App() {
   const [dialogLayer, setDialogLayer] = useState<HTMLDivElement | null>(null);
   const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [compactSidebar, setCompactSidebar] = useState(false);
+  const [compactLayout, setCompactLayout] = useState(() => window.matchMedia('(max-width: 759px)').matches);
+  const visibleSidebar = compactLayout ? compactSidebar : sidebarOpen;
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 759px)');
+    const update = () => { setCompactLayout(media.matches); setCompactSidebar(false); };
+    media.addEventListener('change', update);
+    update();
+    return () => media.removeEventListener('change', update);
+  }, []);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
@@ -199,13 +209,14 @@ function App() {
       <DialogLayer.Provider value={dialogLayer}>
       <div className={systemBackgroundAvailable ? 'app-content app-content-with-titlebar' : 'app-content'}>
       {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
-      <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!sidebarOpen}>
+      <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!visibleSidebar}>
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">A</span>
           <div>
             <strong>Amadeus</strong>
             <small>Рабочая область</small>
           </div>
+          {compactLayout && <button type="button" className="sidebar-close" aria-label="Свернуть боковую панель" onClick={() => setCompactSidebar(false)}>×</button>}
         </div>
         <div className="sidebar-actions">
           <button type="button" disabled={!data || history.busy} onClick={() => void history.openProject()}>Открыть папку</button>
@@ -289,9 +300,9 @@ function App() {
             className="sidebar-toggle"
             type="button"
             aria-controls="session-sidebar"
-            aria-expanded={sidebarOpen}
-            aria-label={sidebarOpen ? 'Свернуть боковую панель' : 'Развернуть боковую панель'}
-            onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-expanded={visibleSidebar}
+            aria-label={visibleSidebar ? 'Свернуть боковую панель' : 'Развернуть боковую панель'}
+            onClick={() => compactLayout ? setCompactSidebar(!compactSidebar) : setSidebarOpen(!sidebarOpen)}
           >
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
               <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
@@ -300,7 +311,7 @@ function App() {
           </button>
           <div className="session-heading">
             <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
-            <h1 id="session-title">{session?.title ?? 'Нет открытой сессии'}</h1>
+            <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
           {!compatibleActive && <Billing connectionRevision={connectionRevision} />}
         </header>
@@ -309,6 +320,7 @@ function App() {
 
         <footer className="composer-dock">
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
+            <div className="composer-body">
             <label className="visually-hidden" htmlFor="message">Сообщение</label>
             <textarea
               ref={messageInput}
@@ -339,6 +351,7 @@ function App() {
               </p>
               <button type="button" onClick={() => void dictation.cancel()}>Отменить диктовку</button>
             </div>}
+            </div>
             <div className="composer-toolbar">
               <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
@@ -405,12 +418,13 @@ function App() {
                 </button>
               )}
             </div>
+            <div className="composer-hints">
             <p id="chat-mode-description" className="chat-mode-description" role={modeError ? 'status' : undefined}>
               {modeError || (mode === 'chat' ? 'Чат без инструментов. Для чтения ссылок выберите «Веб».'
                 : mode === 'web' ? `Веб: чтение публичных страниц по ссылкам.${canEnableSearch ? '' : ' Поиск доступен через PlusVibeAPI.'}`
                 : mode === 'commands' ? 'Команды Windows: winver, hostname, whoami. Каждый запуск требует подтверждения.'
                 : mode === 'plan' ? 'План: чтение файлов и поиск по проекту.'
-                : 'Агент: чтение проекта и предложения правок.')}
+                : 'Агент: чтение проекта, предложения правок и запуск PowerShell с подтверждением каждой команды.')}
             </p>
             {canEnableSearch && <label className="web-search-option">
               <input type="checkbox" checked={searchEnabled} disabled={Boolean(modeError || history.runningId || providerSwitching)}
@@ -418,6 +432,7 @@ function App() {
               <span>Веб-поиск для сообщения<small id="web-search-description">До одного платного запроса через PlusVibeAPI.</small></span>
             </label>}
             {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
+            </div>
           </form>
         </footer>
       </main>

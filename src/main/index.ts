@@ -325,11 +325,12 @@ app.whenReady().then(async () => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
     }
-  }, undefined, undefined, undefined, async (command, signal) => {
+  }, undefined, undefined, undefined, async (command, signal, cwd) => {
     const result = await withNativeDialog(() => dialog.showMessageBox(window, {
       type: 'question', title: 'Разрешение на запуск команды',
-      message: `Модель запрашивает запуск ${command}.exe`,
-      detail: command === 'winver' ? 'Откроется системное окно сведений о версии Windows. Закройте его после просмотра.'
+      message: cwd ? 'Модель запрашивает запуск команды PowerShell' : `Модель запрашивает запуск ${command}.exe`,
+      detail: cwd ? `Папка проекта: ${cwd}\n\nКоманда:\n${command}\n\nТекстовый результат команды будет передан модели.`
+        : command === 'winver' ? 'Откроется системное окно сведений о версии Windows. Закройте его после просмотра.'
         : 'Текстовый результат команды будет передан модели.',
       buttons: ['Отклонить', 'Запустить'], defaultId: 0, cancelId: 0, noLink: true, signal,
     }));

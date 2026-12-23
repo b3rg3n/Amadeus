@@ -1,4 +1,5 @@
-import type { ChatActivity, ChatError, ChatEvent, RunIdentity } from '../../shared/chat';
+import { useLayoutEffect, useRef } from 'react';
+import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatActivity, type ChatError, type ChatEvent, type RunIdentity } from '../../shared/chat';
 import type { EditDecision, EditOutcome, EditPreview } from '../../shared/edit-preview';
 import { EditPreviewCard } from './edit-preview-card';
 import type { Session } from '../../shared/workspace';
@@ -13,7 +14,7 @@ const chatErrors: Record<ChatError, string> = {
   'rate-limited': 'Слишком много запросов. Попробуйте позже.',
   network: 'Не удалось связаться с провайдером. Проверьте адрес API и подключение к сети.',
   unavailable: 'Не удалось начать чат или получить полный ответ провайдера.',
-  'agent-limit': 'Достигнут лимит задачи: до 8 запросов модели и 20 вызовов инструментов.',
+  'agent-limit': `Достигнут лимит задачи: до ${MAX_MODEL_REQUESTS} запросов модели и ${MAX_TOOL_CALLS} вызовов инструментов.`,
 };
 
 type PendingEdit = RunIdentity & { preview: EditPreview };
@@ -25,14 +26,25 @@ const editMessages: Record<EditOutcome, string> = {
 const activityTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function ActivityLog({ entries, running, reviewing }: { entries: ChatActivity[]; running: boolean; reviewing: boolean }) {
+  const listRef = useRef<HTMLOListElement>(null);
+
+  function scrollToLatest() {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }
+
+  useLayoutEffect(scrollToLatest, [entries.length, running]);
+
   if (!running && !entries.length) return null;
-  return <details className="activity-log" open={running || undefined}>
+  return <details className="activity-log" open={running || undefined} onToggle={(event) => {
+    if (event.currentTarget.open) scrollToLatest();
+  }}>
     <summary>
       {running && <span className="activity-indicator" aria-hidden="true" />}
       <span role="status">{running ? reviewing ? 'Ожидает решения по правке' : 'Работает…' : 'Журнал работы'}</span>
       {entries.length > 0 && <span className="activity-count">{entries.length}</span>}
     </summary>
-    {entries.length > 0 && <ol aria-label="Этапы запроса">
+    {entries.length > 0 && <ol ref={listRef} aria-label="Этапы запроса">
       {entries.map((entry, index) => <li key={index}>
         <time dateTime={entry.time}>{activityTime.format(new Date(entry.time))}</time>
         <span>{entry.text}</span>
