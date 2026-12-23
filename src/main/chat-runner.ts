@@ -1,7 +1,7 @@
 import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatEvent, type ChatRequest, type RunIdentity } from '../shared/chat';
 import { AgentLimitError, streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
-import { usesProjectTools, type ChatMode } from '../shared/chat-mode';
+import { usesProjectTools, type AutoApproval, type ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
 import { EditConflictError, EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName, type PreparedEdit } from './project-tools';
 import { randomUUID } from 'node:crypto';
@@ -14,7 +14,7 @@ import { projectCommandSchema, projectCommandTool, runProjectCommand, runSystemC
 type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
-  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean };
+  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean; autoApproval: AutoApproval };
   private pendingEdit?: { ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
@@ -32,11 +32,11 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false): void {
+  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false, autoApproval: AutoApproval = 'ask'): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
     const run = { ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools,
-      searchAllowed: allowSearch && mode === 'web' && !connection, searched: false };
+      searchAllowed: allowSearch && mode === 'web' && !connection, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
     this.active = run;
     void this.run(request, run, connection);
   }
@@ -69,12 +69,13 @@ export class ChatRunner {
     });
   }
 
-  private async reviewEdit(ids: RunIdentity, edit: PreparedEdit, tools: ProjectTools, signal: AbortSignal) {
+  private async reviewEdit(ids: RunIdentity, edit: PreparedEdit, tools: ProjectTools, signal: AbortSignal, autoApprove: boolean) {
     signal.throwIfAborted();
     const proposalId = randomUUID();
     let abort: () => void = () => {};
     try {
-      const decision = await new Promise<EditDecision['decision']>((resolve, reject) => {
+      if (autoApprove) this.activity(ids, `Правка одобрена автоматически: ${edit.preview.path.slice(0, 800)}`);
+      const decision = autoApprove ? 'approve' : await new Promise<EditDecision['decision']>((resolve, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
         this.pendingEdit = { ids, proposalId, resolve };
@@ -209,8 +210,12 @@ export class ChatRunner {
             const { command } = parsed.data;
             const cwd = await run.projectTools.workingDirectory();
             runSignal.throwIfAborted();
-            this.activity(ids, 'Запрошено разрешение на запуск в терминале');
-            if (!await this.confirmCommand(command, runSignal, cwd)) return { status: 'rejected', error: 'Пользователь отклонил запуск.' };
+            if (run.autoApproval === 'commands' || run.autoApproval === 'all') {
+              this.activity(ids, `Команда одобрена автоматически: ${command.slice(0, 800)}`);
+            } else {
+              this.activity(ids, 'Запрошено разрешение на запуск в терминале');
+              if (!await this.confirmCommand(command, runSignal, cwd)) return { status: 'rejected', error: 'Пользователь отклонил запуск.' };
+            }
             runSignal.throwIfAborted();
             if (await run.projectTools.workingDirectory() !== cwd) return { error: 'Папка проекта изменилась.' };
             runSignal.throwIfAborted();
@@ -275,7 +280,7 @@ export class ChatRunner {
           if (!tools) throw new Error('Нет разрешения на чтение проекта');
           return { tools, edit: await tools.previewEdit(parsed.data, toolSignal) };
         });
-        return JSON.stringify(await this.reviewEdit(ids, edit, tools, signal));
+        return JSON.stringify(await this.reviewEdit(ids, edit, tools, signal, run.autoApproval === 'edits' || run.autoApproval === 'all'));
       }
       const result = await this.executeProjectTool(ids, name, parsed.data);
       signal.throwIfAborted();

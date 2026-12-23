@@ -468,7 +468,7 @@ app.whenReady().then(async () => {
       const storedRequest = await workspace.beginChat(request.data);
       if (!quitting && generation === rendererGeneration && canSendEvent()) {
         plusVibeRun = isPlusVibe;
-        chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch);
+        chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval);
       } else await workspace.interrupt();
       return true;
     } finally {

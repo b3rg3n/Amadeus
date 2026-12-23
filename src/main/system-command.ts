@@ -19,7 +19,7 @@ export const projectCommandTool = {
   type: 'function' as const,
   function: {
     name: 'run_terminal' as const,
-    description: 'Run a non-interactive Windows PowerShell command in the project folder after explicit user approval. Use for project tasks such as builds and tests. Each call starts a new shell; returns exit code, stdout and stderr.',
+    description: 'Run a non-interactive Windows PowerShell command in the project folder according to the user approval settings. Use for project tasks such as builds and tests. Each call starts a new shell; returns exit code, stdout and stderr.',
     parameters: z.toJSONSchema(projectCommandSchema),
   },
 };

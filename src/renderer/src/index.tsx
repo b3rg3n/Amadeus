@@ -6,7 +6,7 @@ import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
 import { PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
-import { chatModeSchema, usesProjectTools, type ChatMode } from '../../shared/chat-mode';
+import { autoApprovalSchema, chatModeSchema, usesProjectTools, type AutoApproval, type ChatMode } from '../../shared/chat-mode';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
 import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
@@ -61,6 +61,7 @@ function App() {
   const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
   const [modeChoices, setModeChoices] = useState<Record<string, ChatMode>>({});
+  const [approvalChoices, setApprovalChoices] = useState<Record<string, AutoApproval>>({});
   const [searchSessionId, setSearchSessionId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
@@ -90,6 +91,7 @@ function App() {
     : webUnavailable || (!toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
   const lastTurn = session?.turns.at(-1);
   const mode = modeChoices[modelSlot] ?? (lastTurn?.mode === 'web' && lastTurn.providerId === providerId ? 'web' : 'chat');
+  const autoApproval = mode === 'agent' ? approvalChoices[modelSlot] ?? 'ask' : 'ask';
   const modeError = mode === 'web' || mode === 'commands' ? webUnavailable : usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
   const canEnableSearch = mode === 'web' && providerId === PLUSVIBE_PROFILE.id;
@@ -127,7 +129,7 @@ function App() {
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
-      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, searchEnabled).then((sent) => {
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, searchEnabled, autoApproval).then((sent) => {
         if (!sent) return;
         if (searchEnabled) setSearchSessionId((current) => current === session.id ? undefined : current);
         setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
@@ -424,8 +426,21 @@ function App() {
                 : mode === 'web' ? `Веб: чтение публичных страниц по ссылкам.${canEnableSearch ? '' : ' Поиск доступен через PlusVibeAPI.'}`
                 : mode === 'commands' ? 'Команды Windows: winver, hostname, whoami. Каждый запуск требует подтверждения.'
                 : mode === 'plan' ? 'План: чтение файлов и поиск по проекту.'
-                : 'Агент: чтение проекта, предложения правок и запуск PowerShell с подтверждением каждой команды.')}
+                : 'Агент: чтение проекта, предложения правок и запуск PowerShell.')}
             </p>
+            {mode === 'agent' && <label className="auto-approval-option">
+              Автоапрув
+              <select value={autoApproval} disabled={!session || Boolean(history.runningId) || providerSwitching}
+                onChange={(event) => {
+                  const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
+                  if (choice.success) setApprovalChoices((current) => ({ ...current, [modelSlot]: choice.data }));
+                }}>
+                <option value="ask">Всегда спрашивать</option>
+                <option value="edits">Только правки</option>
+                <option value="commands">Только команды</option>
+                <option value="all">Команды и правки</option>
+              </select>
+            </label>}
             {canEnableSearch && <label className="web-search-option">
               <input type="checkbox" checked={searchEnabled} disabled={Boolean(modeError || history.runningId || providerSwitching)}
                 aria-describedby="web-search-description" onChange={(event) => setSearchSessionId(event.currentTarget.checked ? session?.id : undefined)} />

@@ -3,7 +3,7 @@ import { attachmentsSchema } from './attachment';
 import { chatActivitySchema, type ChatError } from './chat';
 import { modelIdSchema } from './compatible-provider';
 import { PLUSVIBE_PROFILE } from './plusvibe';
-import { chatModeSchema } from './chat-mode';
+import { autoApprovalSchema, chatModeSchema } from './chat-mode';
 
 export const LOCAL_PROJECT_ID = '00000000-0000-4000-8000-000000000000';
 export const sessionTitleSchema = z.string().trim().min(1).max(120);
@@ -14,7 +14,7 @@ export const renameSessionSchema = z.object({ sessionId: sessionIdSchema, title:
 const providerIdSchema = z.union([z.literal(PLUSVIBE_PROFILE.id), z.uuid()]);
 export const startSessionChatSchema = z.object({
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
-  mode: chatModeSchema.optional(), webSearch: z.boolean().optional(),
+  mode: chatModeSchema.optional(), webSearch: z.boolean().optional(), autoApproval: autoApprovalSchema.optional(),
   modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
 }).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length))
   .refine(({ mode, providerId, webSearch }) => !webSearch || (mode === 'web' && (providerId ?? PLUSVIBE_PROFILE.id) === PLUSVIBE_PROFILE.id));

@@ -33,7 +33,7 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
-  propose_edit: 'Propose one replacement in an existing text file. old_text must occur exactly once. The change is applied only if the user approves and the file is unchanged.',
+  propose_edit: 'Propose one replacement in an existing text file. old_text must occur exactly once. The change is applied according to the user approval settings and only if the file is unchanged.',
 };
 
 export function projectToolDefinitions(mode: ChatMode) {

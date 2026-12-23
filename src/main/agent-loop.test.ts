@@ -63,7 +63,7 @@ it.each([true, false])('winver запускается только после п
   }
 });
 
-it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled', 'plan'] as const)(
+it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled', 'plan', 'edits', 'commands', 'all'] as const)(
   'терминал агента: %s', async (decision) => {
     const command = 'Get-Location';
     const cwd = await realpath(tmpdir());
@@ -80,9 +80,11 @@ it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled
     const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
       (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round),
       undefined, undefined, confirmCommand, undefined, execute);
-    runner.start(input, undefined, decision === 'plan' ? 'plan' : 'agent', new ProjectTools(cwd));
+    const autoApproval = decision === 'edits' || decision === 'commands' || decision === 'all' ? decision : 'ask';
+    runner.start(input, undefined, decision === 'plan' ? 'plan' : 'agent', new ProjectTools(cwd), false, decision === 'plan' ? 'all' : autoApproval);
     await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalled());
-    if (decision !== 'plan') {
+    const autoApproved = autoApproval === 'commands' || autoApproval === 'all';
+    if (decision !== 'plan' && !autoApproved) {
       await vi.waitFor(() => expect(confirmCommand).toHaveBeenCalledExactlyOnceWith(command, expect.any(AbortSignal), cwd));
       expect(execute).not.toHaveBeenCalled();
       if (decision === 'cancelled') runner.stop(input);
@@ -101,9 +103,10 @@ it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
     const payload = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body));
     const content = JSON.parse(payload.messages.at(-1).content);
-    if (decision === 'approved') {
+    if (decision === 'approved' || decision === 'edits' || autoApproved) {
       expect(execute).toHaveBeenCalledExactlyOnceWith(command, cwd, expect.any(AbortSignal));
       expect(content).toEqual(result);
+      if (autoApproved) expect(confirmCommand).not.toHaveBeenCalled();
     } else {
       expect(execute).not.toHaveBeenCalled();
       expect(content).toHaveProperty('error');
@@ -193,7 +196,7 @@ it('веб-поиск использует фиксированный адрес
   expect(JSON.parse(String(options?.body))).toEqual({ query: 'Electron', max_results: 5, mode: 'turbo' });
 });
 
-it.each(['applied', 'conflict', 'cancelled'] as const)('применение правки: %s', async (outcome) => {
+it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'all'] as const)('применение правки: %s', async (outcome) => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-apply-'));
   try {
     const path = join(root, 'note.txt');
@@ -207,7 +210,15 @@ it.each(['applied', 'conflict', 'cancelled'] as const)('применение п�
       }] } }))
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)));
+    const autoApproval = outcome === 'edits' || outcome === 'commands' || outcome === 'all' ? outcome : 'ask';
+    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, autoApproval);
+    if (autoApproval === 'edits' || autoApproval === 'all') {
+      await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+      expect(events.some((event) => event.type === 'editPreview')).toBe(false);
+      expect(events).toContainEqual(expect.objectContaining({ type: 'editOutcome', outcome: 'applied' }));
+      expect(await readFile(path, 'utf8')).toBe(original.replace('old', 'new'));
+      return;
+    }
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
     const event = events.at(-1);
     if (event?.type !== 'editPreview') throw new Error('Missing preview');
@@ -225,9 +236,9 @@ it.each(['applied', 'conflict', 'cancelled'] as const)('применение п�
     runner.decideEdit(decision);
     expect(() => runner.decideEdit(decision)).toThrow('не активно');
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
-    expect(events).toContainEqual(expect.objectContaining({ type: 'editOutcome', outcome }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'editOutcome', outcome: outcome === 'commands' ? 'applied' : outcome }));
     const tool = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages.at(-1);
-    expect(JSON.parse(tool.content)).toMatchObject({ status: outcome, applied: outcome === 'applied' });
+    expect(JSON.parse(tool.content)).toMatchObject({ status: outcome === 'commands' ? 'applied' : outcome, applied: outcome !== 'conflict' });
     if (outcome === 'conflict') expect(JSON.parse(tool.content).message).toContain('new diff');
     expect(await readFile(path, 'utf8')).toBe(outcome === 'conflict' ? external : original.replace('old', 'new'));
   } finally {

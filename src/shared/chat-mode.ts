@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const chatModeSchema = z.enum(['chat', 'web', 'plan', 'agent', 'commands']);
 export type ChatMode = z.infer<typeof chatModeSchema>;
 
+export const autoApprovalSchema = z.enum(['ask', 'edits', 'commands', 'all']);
+export type AutoApproval = z.infer<typeof autoApprovalSchema>;
+
 export function usesProjectTools(mode?: ChatMode): boolean {
   return mode === 'plan' || mode === 'agent';
 }

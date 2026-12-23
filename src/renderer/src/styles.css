@@ -887,6 +887,15 @@ code {
   color: var(--muted);
 }
 
+.auto-approval-option {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+
 .edit-preview {
   margin-top: 8px;
   padding: 12px;
