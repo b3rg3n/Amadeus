@@ -36,6 +36,7 @@ export const sessionSchema = z.object({
   modelId: z.string(),
   preferences: z.record(z.string(), preferencesSchema).optional(),
   title: sessionTitleSchema,
+  titleSource: z.enum(['manual', 'preview', 'generated']).optional(),
   updatedAt: z.iso.datetime(),
   turns: z.array(z.object({
     runId: z.uuid(),

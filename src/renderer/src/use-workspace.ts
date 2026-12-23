@@ -50,7 +50,10 @@ export function useWorkspace() {
   useEffect(() => {
     const unsubscribeChat = window.amadeus.onChatEvent(acceptEvent);
     const unsubscribeHistory = window.amadeus.onHistoryError(() => setHistoryError(true));
-    return () => { unsubscribeChat(); unsubscribeHistory(); };
+    const unsubscribeTitle = window.amadeus.onSessionTitle((id, title) => {
+      updateSession(id, (session) => ({ ...session, title }));
+    });
+    return () => { unsubscribeTitle(); unsubscribeChat(); unsubscribeHistory(); };
   }, []);
 
   async function perform(operation: () => Promise<void>, errorMessage: string) {

@@ -12,6 +12,13 @@ import {
 
 const indexSchema = z.object({ projects: z.array(projectSchema), selection: selectionSchema });
 const localProject: Project = { id: LOCAL_PROJECT_ID, name: 'Локальный чат', path: null };
+function preview(session: Session, prompt: string, file?: string): Partial<Session> {
+  if (session.titleSource || session.title !== 'Новая сессия') return {};
+  const text = (prompt.trim() || file || 'Вложение').replace(/\s+/g, ' ');
+  const title = text.length > 64 ? text.slice(0, 63).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + '…' : text;
+  return { title, titleSource: 'preview' };
+}
+
 const initialSelection: Selection = { projectId: LOCAL_PROJECT_ID, sessionId: null };
 
 async function readJson(path: string): Promise<unknown> {
@@ -100,10 +107,28 @@ export class WorkspaceStore {
     });
   }
 
+  titlePrompt(sessionId: string, runId: string): Promise<string | undefined> {
+    return this.enqueue(() => {
+      const session = this.sessions.get(sessionId);
+      const first = session?.turns[0];
+      if (session?.titleSource !== 'preview' || first?.runId !== runId || first.status !== 'done') return;
+      return first.prompt.trim().slice(0, 1500);
+    });
+  }
+
+  applyGeneratedTitle(sessionId: string, runId: string, title: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      const session = this.sessions.get(sessionId);
+      if (session?.titleSource !== 'preview' || session.turns[0]?.runId !== runId) return false;
+      await this.saveSession({ ...session, title, titleSource: 'generated' });
+      return true;
+    });
+  }
+
   renameSession(sessionId: string, title: string): Promise<void> {
     return this.enqueue(async () => {
       const session = this.getSession(sessionId);
-      await this.saveSession({ ...session, title });
+      await this.saveSession({ ...session, title, titleSource: 'manual' });
     });
   }
 
@@ -141,7 +166,8 @@ export class WorkspaceStore {
       }
       messages.push({ role: 'user', content: input.prompt, attachments: input.attachments });
       await this.saveSession({
-        ...session, providerId, modelId: input.modelId, updatedAt: new Date().toISOString(),
+        ...session, ...(session.turns.length ? {} : preview(session, input.prompt, input.attachments?.[0]?.name)),
+        providerId, modelId: input.modelId, updatedAt: new Date().toISOString(),
         turns: [...session.turns, { runId: input.runId, providerId, mode: input.mode, prompt: input.prompt,
           attachments: input.attachments, answer: '', status: 'running' }],
       });
@@ -214,6 +240,8 @@ export class WorkspaceStore {
       let session: Session;
       try {
         session = sessionSchema.parse(await readJson(join(this.sessionsDir, name)));
+        const first = session.turns[0];
+        if (first) Object.assign(session, preview(session, first.prompt, first.attachments?.[0]?.name));
         if (`${session.id}.json` !== name || !this.projects.some((project) => project.id === session.projectId)) throw new Error('Сессия недоступна');
       } catch {
         this.skippedSessions++;

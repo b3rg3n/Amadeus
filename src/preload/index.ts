@@ -40,6 +40,7 @@ import {
   RENAME_SESSION_CHANNEL,
   UPDATE_PREFERENCES_CHANNEL,
   DELETE_SESSION_CHANNEL,
+  SESSION_TITLE_CHANNEL,
   HISTORY_ERROR_CHANNEL,
   NATIVE_DIALOG_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
@@ -111,6 +112,11 @@ const amadeus: AmadeusApi = {
   updatePreferences: (input) => ipcRenderer.invoke(UPDATE_PREFERENCES_CHANNEL, input),
   renameSession: (sessionId, title) => ipcRenderer.invoke(RENAME_SESSION_CHANNEL, { sessionId, title }),
   deleteSession: (sessionId) => ipcRenderer.invoke(DELETE_SESSION_CHANNEL, sessionId),
+  onSessionTitle(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, id: string, title: string) => listener(id, title);
+    ipcRenderer.on(SESSION_TITLE_CHANNEL, handler);
+    return () => { ipcRenderer.removeListener(SESSION_TITLE_CHANNEL, handler); };
+  },
   onHistoryError(listener) {
     const handler = () => listener();
     ipcRenderer.on(HISTORY_ERROR_CHANNEL, handler);

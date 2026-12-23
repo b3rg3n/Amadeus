@@ -63,7 +63,7 @@ function App() {
   const [modelRefresh, setModelRefresh] = useState(0);
   const [searchSessionId, setSearchSessionId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [sessionAction, setSessionAction] = useState<'rename' | 'delete'>();
+  const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string }>();
   const history = useWorkspace();
   const data = history.workspace;
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
@@ -125,9 +125,12 @@ function App() {
     if (session) setDrafts((current) => ({ ...current, [session.id]: value }));
   }
 
-  function openSessionDialog(action: 'rename' | 'delete') {
+  const targetSession = projectSessions.find(item => item.id === sessionAction?.id);
+
+  function openSessionDialog(action: 'rename' | 'delete', id: string) {
+    document.getElementById(`actions-${id}`)?.hidePopover();
     history.clearError();
-    setSessionAction(action);
+    setSessionAction({ action, id });
   }
 
   function sendMessage() {
@@ -252,19 +255,21 @@ function App() {
         <div className="session-list">
           <h2>Сессии</h2>
           {projectSessions.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={item.id === session?.id ? 'session-active' : 'session-other'}
-              aria-current={item.id === session?.id}
-              disabled={history.busy}
-              onClick={() => void history.select({ projectId: item.projectId, sessionId: item.id })}
-            >{item.title}{item.id === history.runningId && ' …'}</button>
+            <div key={item.id} className="session-row">
+              <button type="button" title={item.title}
+                className={item.id === session?.id ? 'session-active' : 'session-other'}
+                aria-current={item.id === session?.id} disabled={history.busy}
+                onClick={() => void history.select({ projectId: item.projectId, sessionId: item.id })}
+              >{item.title}{item.id === history.runningId && ' …'}</button>
+              <button type="button" className="session-more" disabled={history.busy}
+                aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
+              <div id={`actions-${item.id}`} popover="auto" className="session-actions">
+                <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename', item.id)}>Переименовать</button>
+                <button type="button" disabled={history.busy || item.id === history.runningId}
+                  onClick={() => openSessionDialog('delete', item.id)}>Удалить</button>
+              </div>
+            </div>
           ))}
-          {session && <div className="session-actions">
-            <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename')}>Переименовать</button>
-            <button type="button" disabled={history.busy || session.id === history.runningId} onClick={() => openSessionDialog('delete')}>Удалить</button>
-          </div>}
           {history.error && !sessionAction && <p role="alert">{history.error}</p>}
           {!data && history.error && <button type="button" disabled={history.busy} onClick={() => void history.load()}>Повторить загрузку</button>}
           {!!data?.skippedSessions && <p role="status">Не удалось открыть некоторые файлы сессий.</p>}
@@ -472,16 +477,16 @@ function App() {
       <div className="dialog-layer" ref={setDialogLayer} />
 
       <SessionDialog
-        action={sessionAction}
-        session={session}
+        action={sessionAction?.action}
+        session={targetSession}
         busy={history.busy}
         error={history.error}
         onClose={() => setSessionAction(undefined)}
         onConfirm={async (title) => {
-          if (!session) return false;
-          if (sessionAction === 'rename') return history.renameSession(session.id, title);
-          const deleted = await history.deleteSession(session.id);
-          if (deleted) attachments.clear();
+          if (!targetSession) return false;
+          if (sessionAction?.action === 'rename') return history.renameSession(targetSession.id, title);
+          const deleted = await history.deleteSession(targetSession.id);
+          if (deleted && targetSession.id === session?.id) attachments.clear();
           return deleted;
         }}
       />
