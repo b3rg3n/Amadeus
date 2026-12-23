@@ -32,13 +32,13 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false, autoApproval: AutoApproval = 'ask'): void {
+  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
     const run = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools,
       searchAllowed: allowSearch && mode === 'web' && !connection, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
     this.active = run;
-    void this.run(request, run, connection);
+    void this.run(request, run, connection, onDone);
   }
 
   invokeTool<T>(ids: RunIdentity, name: unknown, invoke: (signal: AbortSignal) => T): T {
@@ -116,10 +116,11 @@ export class ChatRunner {
     run?.controller.abort();
   }
 
-  private async run(request: ChatRequest, run: NonNullable<ChatRunner['active']>, connection?: ChatConnection): Promise<void> {
+  private async run(request: ChatRequest, run: NonNullable<ChatRunner['active']>, connection?: ChatConnection, onDone?: (key: string | null) => void): Promise<void> {
+    let key: string | null | undefined;
     let terminal: ChatEvent;
     try {
-      const key = connection ? connection.key : await this.loadKey();
+      key = connection ? connection.key : await this.loadKey();
       if (this.active !== run) return;
       if (key !== undefined) {
         await this.complete(key, request, run, connection?.baseURL);
@@ -133,6 +134,7 @@ export class ChatRunner {
     if (this.active !== run) return;
     this.active = undefined;
     this.emit(terminal);
+    if (terminal.type === 'done' && key !== undefined) onDone?.(key);
   }
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {

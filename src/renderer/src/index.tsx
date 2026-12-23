@@ -365,9 +365,7 @@ function App() {
             {attachments.loading && <p role="status" className="attachment-status">Читаем вложения…</p>}
             {attachments.error && <p role="alert" className="attachment-status">{attachments.error}</p>}
             {dictation.owner === 'composer' && dictation.error && <p role="alert" className="attachment-status">{dictation.error}</p>}
-            {dictation.owner === 'composer' && dictation.stats?.fallback && <p role="status" className="attachment-status">Vulkan недоступен для этой записи — распознано на CPU.</p>}
-            {dictation.owner === 'composer' && dictation.stats?.singleUseFallback && <p role="status" className="attachment-status">Постоянный процесс Whisper недоступен — запись распознана в одноразовом режиме.</p>}
-            {dictation.owner === 'composer' && dictation.stats && settings?.dictation.statistics && <DictationStatistics stats={dictation.stats} />}
+            {dictation.owner === 'composer' && dictation.error && dictation.stats && <DictationStatistics stats={dictation.stats} />}
             {dictation.owner === 'composer' && dictation.phase !== 'idle' && <div className="dictation-actions">
               <p role="status" className="attachment-status">
               {dictation.phase === 'starting' ? 'Подключаем микрофон…' : dictation.phase === 'recording'

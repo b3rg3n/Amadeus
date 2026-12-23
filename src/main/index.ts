@@ -69,6 +69,7 @@ import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
 import { listLMStudioModels } from './lm-studio-models';
 import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
+import { generateTitle } from './session-title';
 import { PlusVibeBillingService } from './plusvibe-billing';
 import { listPlusVibeGenerations } from './plusvibe-generations';
 import { listPlusVibePricing } from './plusvibe-pricing';
@@ -298,7 +299,10 @@ app.whenReady().then(async () => {
   function notifyHistoryError() {
     if (canSendEvent()) webContents.send(HISTORY_ERROR_CHANNEL);
   }
-  const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError);
+  function publishTitle(id: string, title: string) {
+    if (canSendEvent()) webContents.send(SESSION_TITLE_CHANNEL, id, title);
+  }
+  const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
   let nativeDialogs = 0;
   async function withNativeDialog<T>(show: () => Promise<T>) {
     if (++nativeDialogs === 1 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, true);
@@ -507,7 +511,18 @@ app.whenReady().then(async () => {
       if (!quitting && generation === rendererGeneration && canSendEvent()) {
         polzaRun = providerId === POLZA_PROFILE.id;
         plusVibeRun = isPlusVibe;
-        chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval);
+        const { sessionId, runId, modelId } = storedRequest;
+        async function nameSession(key: string | null) {
+          const prompt = await workspace.titlePrompt(sessionId, runId);
+          if (!prompt || quitting || generation !== rendererGeneration) return;
+          // Naming is optional: retain the local preview if the provider refuses it.
+          const title = await generateTitle(prompt, modelId, key, connection?.baseURL).catch(() => undefined);
+          if (title && !quitting && await workspace.applyGeneratedTitle(sessionId, runId, title)) {
+            publishTitle(sessionId, title);
+          }
+        }
+        chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval,
+          key => { void nameSession(key).catch(notifyHistoryError); });
       } else await workspace.interrupt();
       return true;
     } finally {

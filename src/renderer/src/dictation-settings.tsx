@@ -154,8 +154,6 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
         <label>Словарь терминов<textarea rows={3} maxLength={1000} value={value.terms}
           onChange={(event) => onChange({ ...value, terms: event.currentTarget.value })} /></label>
         <p>Подсказка помогает модели распознать термины. Whisper учитывает ограниченное число токенов; прописанные слова не подставляются автоматически.</p>
-        <label className="dictation-check"><input type="checkbox" checked={value.statistics}
-          onChange={(event) => onChange({ ...value, statistics: event.currentTarget.checked })} /> Показывать статистику в чате</label>
       </details>
       <div className="dictation-actions">
         <button type="button" className="accent-button" disabled={saving || testBusy || !dirty || (value.model !== saved.model && !modelReady)} onClick={() => {

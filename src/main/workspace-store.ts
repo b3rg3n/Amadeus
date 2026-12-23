@@ -47,7 +47,8 @@ export class WorkspaceStore {
   private pending = Promise.resolve();
   private checkpoint?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly directory: string, private readonly onCheckpointError: () => void) {
+  constructor(private readonly directory: string, private readonly onCheckpointError: () => void,
+    private readonly onPreview?: (id: string, title: string) => void) {
     this.indexPath = join(directory, 'workspace.json');
     this.sessionsDir = join(directory, 'sessions');
   }
@@ -165,12 +166,14 @@ export class WorkspaceStore {
         }
       }
       messages.push({ role: 'user', content: input.prompt, attachments: input.attachments });
+      const initial = session.turns.length ? {} : preview(session, input.prompt, input.attachments?.[0]?.name);
       await this.saveSession({
-        ...session, ...(session.turns.length ? {} : preview(session, input.prompt, input.attachments?.[0]?.name)),
+        ...session, ...initial,
         providerId, modelId: input.modelId, updatedAt: new Date().toISOString(),
         turns: [...session.turns, { runId: input.runId, providerId, mode: input.mode, prompt: input.prompt,
           attachments: input.attachments, answer: '', status: 'running' }],
       });
+      if (initial.title) this.onPreview?.(session.id, initial.title);
       return { sessionId: input.sessionId, runId: input.runId, modelId: input.modelId, messages };
     });
   }

@@ -118,3 +118,32 @@ it('persists rapid preference changes before sending, isolated by session and pr
   });
   expect(sessions.find(s => s.id === other.id)?.preferences).toBeUndefined();
 });
+
+async function firstAnswer() {
+  const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId, runId: randomUUID() };
+  await store.beginChat({ ...ids, modelId: 'fixture/model', prompt: 'Добавь\n меню сессий' });
+  expect(await store.titlePrompt(sessionId, ids.runId)).toBeUndefined();
+  await store.recordEvent({ ...ids, type: 'done' });
+  return ids;
+}
+
+it('сохраняет заголовок первого запроса после перезапуска', async () => {
+  const { sessionId, runId } = await firstAnswer();
+  expect((await store.load()).sessions[0].title).toBe('Добавь меню сессий');
+  expect(await store.titlePrompt(sessionId, runId)).toBe('Добавь\n меню сессий');
+  expect(await store.titlePrompt(sessionId, randomUUID())).toBeUndefined();
+  expect(await store.applyGeneratedTitle(sessionId, runId, 'Меню сессий')).toBe(true);
+  const reopened = await new WorkspaceStore(root, checkpointError).load();
+  expect(reopened.sessions[0].title).toBe('Меню сессий');
+});
+
+it('поздний заголовок не отменяет переименование и удаление', async () => {
+  const { sessionId, runId } = await firstAnswer();
+  await store.renameSession(sessionId, 'Мой чат');
+  expect(await store.applyGeneratedTitle(sessionId, runId, 'Поздно')).toBe(false);
+  expect((await store.load()).sessions[0].title).toBe('Мой чат');
+  await store.deleteSession(sessionId);
+  expect(await store.applyGeneratedTitle(sessionId, runId, 'Поздно')).toBe(false);
+  expect((await store.load()).sessions).toHaveLength(0);
+});

@@ -16,6 +16,14 @@ export function useWorkspace() {
   const [editOutcome, setEditOutcome] = useState<Extract<ChatEvent, { type: 'editOutcome' }>>();
   const active = useRef<{ ids: RunIdentity; started: Promise<boolean> } | undefined>(undefined);
 
+  useEffect(() => {
+    if (editOutcome?.outcome !== 'applied') return;
+    const timer = window.setTimeout(() => {
+      setEditOutcome(current => current === editOutcome ? undefined : current);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [editOutcome]);
+
   function updateSession(id: string, update: (session: Session) => Session) {
     setWorkspace((current) => current && {
       ...current, sessions: current.sessions.map((session) => session.id === id ? update(session) : session),

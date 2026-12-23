@@ -1,3 +1,4 @@
+import { ApiKeyRow } from './api-key-row';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { MAX_API_KEY_LENGTH, PLUSVIBE_PROFILE, type PlusVibeConnection } from '../../shared/plusvibe';
 
@@ -50,34 +51,15 @@ export function PlusVibeSettings({ disabled, onBusyChange, onKeyChange }: PlusVi
   }
 
   return (
-    <div className="plusvibe-settings">
-      <h3>{PLUSVIBE_PROFILE.name}</h3>
+    <form className="session-dialog-form" onSubmit={save}>
+      <fieldset className="compatible-fields" disabled={disabled || busy || (!connection && !error)}>
+        <ApiKeyRow name={PLUSVIBE_PROFILE.name} hasKey={!!connection && connection.keyStorage !== 'none'}
+          inputRef={keyInput} maxLength={MAX_API_KEY_LENGTH}
+          onRemove={() => void updateKey(() => window.amadeus.removePlusVibeKey(), 'Не удалось удалить ключ.')} />
+      </fieldset>
       <p>Адрес API: <code>{PLUSVIBE_PROFILE.baseURL}</code></p>
       <p role="status">{connection ? storageLabels[connection.keyStorage] : !error && 'Проверяем состояние ключа…'}</p>
-      <form onSubmit={save}>
-        <fieldset disabled={disabled || busy || (!connection && !error)}>
-          <legend className="visually-hidden">Ключ подключения</legend>
-          <label htmlFor="plusvibe-api-key">API-ключ</label>
-          <input
-            ref={keyInput}
-            id="plusvibe-api-key"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={MAX_API_KEY_LENGTH}
-            required
-          />
-          <div className="appearance-actions">
-            <button className="accent-button" type="submit">{connection?.profile.hasKey ? 'Заменить ключ' : 'Сохранить ключ'}</button>
-            <button
-              type="button"
-              disabled={connection?.keyStorage === 'none'}
-              onClick={() => void updateKey(() => window.amadeus.removePlusVibeKey(), 'Не удалось удалить ключ.')}
-            >Удалить ключ</button>
-          </div>
-        </fieldset>
-      </form>
       {error && <p role="alert">{error}</p>}
-    </div>
+    </form>
   );
 }

@@ -1156,10 +1156,42 @@ select option:disabled {
 
 .settings-api-connections {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
-  align-items: start;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
   margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background-fill);
+}
+
+.settings-api-connections .settings-api-card {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.settings-api-connections .settings-api-card + .settings-api-card {
+  border-top: 1px solid var(--border);
+}
+
+.settings-api-connections :is(.compatible-fields, p, h3, input[type='password']) {
+  margin: 0;
+}
+
+.settings-api-connections p { font-size: 13px; }
+
+.api-key-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 108px 86px;
+  align-items: center;
+  gap: 8px;
+}
+
+.api-key-row input { min-width: 0; height: 36px; }
+
+@container (max-width: 510px) {
+  .api-key-row { grid-template-columns: 1fr 1fr; }
+  .api-key-row :is(h3, input) { grid-column: 1 / -1; }
 }
 
 .settings-provider-controls {

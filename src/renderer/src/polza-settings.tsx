@@ -1,3 +1,4 @@
+import { ApiKeyRow } from './api-key-row';
 ﻿import { useState } from 'react';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
 
@@ -27,15 +28,12 @@ export function PolzaSettings({ profile, disabled, setBusy, onSaved }: {
       const form = event.currentTarget;
       void update(form, String(new FormData(form).get('key')).trim());
     }}>
-      <h3>Polza.ai</h3>
       <fieldset className="compatible-fields" disabled={disabled}>
+        <ApiKeyRow name={profile.name} hasKey={profile.hasKey}
+          onRemove={form => void update(form, null)} />
+        <p>Адрес API: <code>{profile.baseURL}</code></p>
         <p role="status">{profile.temporaryKey ? 'Ключ хранится до закрытия приложения.' : profile.hasKey ? 'Ключ сохранён.' : 'Добавьте ключ Polza.ai.'}</p>
-        <label>API-ключ<input required type="password" name="key" autoComplete="off" maxLength={4096} /></label>
         {error && <p role="alert">{error}</p>}
-        <div className="appearance-actions">
-          <button className="accent-button" type="submit">{profile.hasKey ? 'Заменить' : 'Сохранить и выбрать'}</button>
-          {profile.hasKey && <button type="button" onClick={(event) => void update(event.currentTarget.form!, null)}>Удалить</button>}
-        </div>
       </fieldset>
     </form>
   );
