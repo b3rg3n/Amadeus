@@ -927,10 +927,18 @@ code {
 .auto-approval-option {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  min-width: 0;
   gap: 6px;
-  margin-top: 4px;
   font-size: 13px;
+}
+
+.auto-approval-option select {
+  min-height: 36px;
+  min-width: 0;
+}
+
+@container (max-width: 650px) {
+  .auto-approval-option span { display: none; }
 }
 
 .edit-preview {

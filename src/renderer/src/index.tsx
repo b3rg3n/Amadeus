@@ -100,6 +100,7 @@ function App() {
   const autoApproval = mode === 'agent' ? preferences?.autoApproval ?? 'ask' : 'ask';
   const modeError = usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
+  const modeNotice = mode === 'chat' ? webUnavailable : modeError;
   const canEnableSearch = mode === 'chat' && !webUnavailable && providerId === PLUSVIBE_PROFILE.id;
   const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
@@ -383,13 +384,6 @@ function App() {
             {attachments.error && <p role="alert" className="attachment-status">{attachments.error}</p>}
             {dictation.owner === 'composer' && dictation.error && <p role="alert" className="attachment-status">{dictation.error}</p>}
             {dictation.owner === 'composer' && dictation.error && dictation.stats && <DictationStatistics stats={dictation.stats} />}
-            {dictation.owner === 'composer' && dictation.phase !== 'idle' && <div className="dictation-actions">
-              <p role="status" className="attachment-status">
-              {dictation.phase === 'starting' ? 'Подключаем микрофон…' : dictation.phase === 'recording'
-                ? 'Запись… Нажмите микрофон ещё раз, чтобы закончить.' : 'Whisper распознаёт запись…'}
-              </p>
-              <button type="button" onClick={() => void dictation.cancel()}>Отменить диктовку</button>
-            </div>}
             </div>
             <div className="composer-toolbar">
               <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
@@ -424,11 +418,24 @@ function App() {
                 </svg>
               </button>}
               </div>
-              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby="chat-mode-description"
+              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
                 value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>
                 <option value="chat">Чат</option>
                 <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
               </select>}
+              {mode === 'agent' && <label className="auto-approval-option">
+                <span>Автоапрув</span>
+                <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!session || Boolean(history.runningId) || providerSwitching}
+                  onChange={(event) => {
+                    const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
+                    if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
+                  }}>
+                  <option value="ask">Всегда спрашивать</option>
+                  <option value="edits">Только правки</option>
+                  <option value="commands">Только команды</option>
+                  <option value="all">Команды и правки</option>
+                </select>
+              </label>}
               <ModelPicker
                 key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}:${modelRefresh}`}
                 profile={activeProfile}
@@ -449,24 +456,7 @@ function App() {
               )}
             </div>
             <div className="composer-hints">
-            <p id="chat-mode-description" className="chat-mode-description" role={modeError ? 'status' : undefined}>
-              {modeError || (mode === 'chat' ? (webUnavailable || 'Чат: чтение ссылок и команды Windows с подтверждением.')
-                : mode === 'plan' ? 'План: чтение файлов и поиск по проекту.'
-                : 'Агент: чтение проекта, предложения правок и запуск PowerShell.')}
-            </p>
-            {mode === 'agent' && <label className="auto-approval-option">
-              Автоапрув
-              <select value={autoApproval} disabled={!session || Boolean(history.runningId) || providerSwitching}
-                onChange={(event) => {
-                  const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
-                  if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
-                }}>
-                <option value="ask">Всегда спрашивать</option>
-                <option value="edits">Только правки</option>
-                <option value="commands">Только команды</option>
-                <option value="all">Команды и правки</option>
-              </select>
-            </label>}
+            {modeNotice && <p id="chat-mode-description" className="chat-mode-description" role="status">{modeNotice}</p>}
             {canEnableSearch && <label className="web-search-option">
               <input type="checkbox" checked={searchEnabled} disabled={Boolean(modeError || history.runningId || providerSwitching)}
                 aria-describedby="web-search-description" onChange={(event) => setSearchSessionId(event.currentTarget.checked ? session?.id : undefined)} />
