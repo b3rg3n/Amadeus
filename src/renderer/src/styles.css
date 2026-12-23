@@ -897,9 +897,55 @@ code {
   background-color: var(--hover-fill);
 }
 
-.model-picker-controls select option {
+select option {
   color: var(--text);
   background: var(--panel);
+}
+
+select option:disabled {
+  color: var(--muted);
+}
+
+/* Chromium's customizable select keeps keyboard navigation and native selection
+   semantics while allowing the popup itself to follow the current theme. */
+@supports (appearance: base-select) {
+  select, select::picker(select) {
+    appearance: base-select;
+  }
+
+  select::picker(select) {
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 8px 24px #0005;
+  }
+
+  .app-shell[data-interface-style='liquid-glass'] select::picker(select) {
+    border-radius: 12px;
+    background-image: var(--glass-highlight);
+  }
+
+  select option {
+    background: transparent;
+    padding: 6px 10px;
+    border-radius: 5px;
+  }
+
+  select option:checked {
+    background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+  }
+
+  select option:enabled:hover, select option:focus-visible {
+    background: color-mix(in srgb, var(--accent) 30%, var(--panel));
+  }
+
+  .model-picker-controls select {
+    appearance: base-select;
+    background-image: none;
+    padding-right: 12px;
+  }
 }
 
 .model-picker-controls input {
@@ -1220,8 +1266,27 @@ code {
   border-radius: 20px;
 }
 
-.app-shell[data-interface-style='liquid-glass'] :is(.workspace-header, .composer) {
+.app-shell[data-interface-style='liquid-glass'] .workspace-header {
   backdrop-filter: blur(16px) saturate(135%);
+}
+
+/* Keep the changing textarea and image content outside the backdrop-filter
+   render surface. Only the glass background needs to sample the backdrop. */
+.app-shell[data-interface-style='liquid-glass'] .composer {
+  position: relative;
+  z-index: 0;
+  background: transparent;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .composer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-highlight), var(--panel-fill);
+  backdrop-filter: blur(16px) saturate(135%);
+  pointer-events: none;
 }
 
 .app-shell[data-interface-style='liquid-glass'] .workspace-header {

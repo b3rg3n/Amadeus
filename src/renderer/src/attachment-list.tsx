@@ -2,6 +2,20 @@ import { memo, useId, useState } from 'react';
 import type { Attachment } from '../../shared/attachment';
 import { Dialog } from './dialog';
 
+// Draft edits preserve attachment objects. Use their identity rather than their
+// position so removing a neighbour never replaces an existing image element.
+const attachmentKeys = new WeakMap<Attachment, number>();
+let nextAttachmentKey = 0;
+
+export function attachmentKey(file: Attachment) {
+  let key = attachmentKeys.get(file);
+  if (key === undefined) {
+    key = nextAttachmentKey++;
+    attachmentKeys.set(file, key);
+  }
+  return key;
+}
+
 export const AttachmentList = memo(function AttachmentList({ files, onRemove }: {
   files: Attachment[];
   onRemove?: (file: Attachment) => void;
@@ -10,9 +24,9 @@ export const AttachmentList = memo(function AttachmentList({ files, onRemove }: 
   const id = useId();
   return <>
     <ul className="attachment-list" aria-label={onRemove ? 'Вложения черновика' : 'Вложения сообщения'}>
-      {files.map((file, index) => {
+      {files.map((file) => {
         const src = file.type.startsWith('image/') ? `data:${file.type};base64,${file.content}` : undefined;
-        return <li key={`${index}:${file.name}`}>
+        return <li key={attachmentKey(file)}>
           {src && <button type="button" className="attachment-thumbnail" aria-label={`Открыть изображение ${file.name}`}
             onClick={() => setPreview({ name: file.name, src })}>
             <img src={src} alt="" loading={onRemove ? 'eager' : 'lazy'} decoding="async" />
