@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { Fragment, useLayoutEffect, useRef } from 'react';
 import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatActivity, type ChatError, type ChatEvent, type RunIdentity } from '../../shared/chat';
 import type { EditDecision, EditOutcome, EditPreview } from '../../shared/edit-preview';
 import { EditPreviewCard } from './edit-preview-card';
@@ -53,6 +53,28 @@ function ActivityLog({ entries, running, reviewing }: { entries: ChatActivity[];
   </details>;
 }
 
+function TurnTimeline({ turn, reviewing }: { turn: Session['turns'][number]; reviewing: boolean }) {
+  const groups: { offset: number; entries: ChatActivity[] }[] = [{ offset: 0, entries: [] }];
+  let current = groups[0];
+  for (const entry of turn.activity ?? []) {
+    const offset = entry.offset ?? 0;
+    if (offset > current.offset && offset <= turn.answer.length && turn.answer.slice(current.offset, offset).trim()) {
+      current = { offset, entries: [] };
+      groups.push(current);
+    }
+    current.entries.push(entry);
+  }
+
+  return groups.map(({ offset, entries }, index) => {
+    const text = turn.answer.slice(offset, groups[index + 1]?.offset);
+    const running = turn.status === 'running' && index === groups.length - 1;
+    return <Fragment key={offset}>
+      <ActivityLog entries={entries} running={running && !text.trim()} reviewing={reviewing} />
+      {text && <MessageMarkdown text={text} streaming={running} />}
+    </Fragment>;
+  });
+}
+
 export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDecision }: {
   session?: Session; ready: boolean; pendingEdit?: PendingEdit;
   editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
@@ -76,8 +98,7 @@ export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDe
               </article>
               <article className="message message-assistant">
                 <h2 className="message-author"><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
-                <ActivityLog entries={turn.activity ?? []} running={turn.status === 'running'} reviewing={pendingEdit?.runId === turn.runId} />
-                {turn.answer && <MessageMarkdown text={turn.answer} streaming={turn.status === 'running'} />}
+                <TurnTimeline turn={turn} reviewing={pendingEdit?.runId === turn.runId} />
                 {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
                   ? <EditPreviewCard key={pendingEdit.preview.proposalId} preview={pendingEdit.preview} onDecision={(decision) => onEditDecision(pendingEdit, decision)} />

@@ -14,7 +14,7 @@ import { projectCommandSchema, projectCommandTool, runProjectCommand, runSystemC
 type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
-  private active?: { ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean; autoApproval: AutoApproval };
+  private active?: { logOffset: number; ids: RunIdentity; controller: AbortController; mode: ChatMode; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean; autoApproval: AutoApproval };
   private pendingEdit?: { ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
@@ -35,7 +35,7 @@ export class ChatRunner {
   start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false, autoApproval: AutoApproval = 'ask'): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
-    const run = { ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools,
+    const run = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, projectTools,
       searchAllowed: allowSearch && mode === 'web' && !connection, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
     this.active = run;
     void this.run(request, run, connection);
@@ -169,6 +169,8 @@ export class ChatRunner {
         if (round === MAX_MODEL_REQUESTS || used + event.calls.length > MAX_TOOL_CALLS) throw new AgentLimitError();
         used += event.calls.length;
         continuation = true;
+        // Only tool continuations split the feed. Usage events belong to the preceding round.
+        run.logOffset += event.content.length;
 
         messages.push({ role: 'assistant', content: event.content || null, tool_calls: event.calls });
         for (const call of event.calls) {
@@ -187,7 +189,8 @@ export class ChatRunner {
   }
 
   private activity(ids: RunIdentity, text: string): void {
-    this.emit({ ...ids, type: 'activity', activity: { text, time: new Date().toISOString() } });
+    const offset = this.active?.ids === ids ? this.active.logOffset : 0;
+    this.emit({ ...ids, type: 'activity', activity: { text, time: new Date().toISOString(), ...(offset && { offset }) } });
   }
 
   private async toolResult(run: NonNullable<ChatRunner['active']>, call: ChatCompletionMessageFunctionToolCall, key: string | null): Promise<string> {

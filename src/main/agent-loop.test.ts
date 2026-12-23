@@ -24,6 +24,26 @@ function stream(...chunks: { delta: object; finish_reason?: string }[]) {
   return new Response(`${data}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
 }
 
+it('разделяет журнал после уведомлений, а не после каждого фрагмента текста', async () => {
+  const notice = (id: string) => stream(
+    { delta: { content: 'Проверяю ' } },
+    { delta: { content: id } },
+    { finish_reason: 'tool_calls', delta: { tool_calls: [
+      { index: 0, id, type: 'function', function: { name: 'run_command', arguments: '{}' } },
+    ] } },
+  );
+  const { runner, input, events } = fixture(vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(notice('a'))
+    .mockResolvedValueOnce(notice('b'))
+    .mockResolvedValueOnce(stream({ delta: { content: 'Готово' }, finish_reason: 'stop' })));
+  runner.start(input, undefined, 'commands');
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  const answer = events.flatMap(e => e.type === 'text' ? [e.text] : []).join('');
+  const offsets = [...new Set(events.flatMap(e => e.type === 'activity' ? [e.activity.offset ?? 0] : []))];
+  expect(offsets.map((start, i) => answer.slice(start, offsets[i + 1])))
+    .toEqual(['Проверяю a', 'Проверяю b', 'Готово']);
+});
+
 function calls(ids: string[]) {
   return stream({ finish_reason: 'tool_calls', delta: { tool_calls: ids.map((id, index) => ({
     index, id, type: 'function', function: { name: 'list_files', arguments: '{}' },

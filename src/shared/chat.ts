@@ -24,6 +24,8 @@ export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited'
 export const chatActivitySchema = z.object({
   text: z.string().max(1024),
   time: z.iso.datetime(),
+  // UTF-16 position in the accumulated answer. Older logs precede the whole answer.
+  offset: z.number().int().nonnegative().optional(),
 });
 export type ChatActivity = z.infer<typeof chatActivitySchema>;
 
