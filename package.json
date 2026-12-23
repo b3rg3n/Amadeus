@@ -18,11 +18,26 @@
   },
   "build": {
     "appId": "ru.amadeus.desktop",
-    "files": ["out/main/**", "out/preload/**", "out/renderer/**"],
+    "files": [
+      "out/main/**",
+      "out/preload/**",
+      "out/renderer/**"
+    ],
     "win": {
       "target": "nsis",
       "signExecutable": false,
-      "extraResources": [{ "from": "whisper", "to": "whisper", "filter": ["ggml-base-q5_1.bin", "LICENSE-whisper.txt", "cpu/*.{exe,dll}", "vulkan/*.{exe,dll}"] }]
+      "extraResources": [
+        {
+          "from": "whisper",
+          "to": "whisper",
+          "filter": [
+            "ggml-base-q5_1.bin",
+            "LICENSE-whisper.txt",
+            "cpu/*.{exe,dll}",
+            "vulkan/*.{exe,dll}"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -35,6 +50,8 @@
     "tar": "8.1.12"
   },
   "dependencies": {
+    "highlight.js": "^11.13.0",
+    "lowlight": "^3.3.0",
     "openai": "^7.80.0",
     "parse5": "^8.1.1",
     "react": "^19.3.1",

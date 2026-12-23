@@ -1,7 +1,39 @@
 import { createContext, memo, useContext, useLayoutEffect, useRef, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { common, createLowlight } from 'lowlight';
+import powershell from 'highlight.js/lib/languages/powershell';
 import { parseMessageLink } from '../../shared/message-link';
+
+const syntax = createLowlight({ ...common, powershell });
+const autoLanguages = ['javascript', 'typescript', 'python', 'bash', 'powershell', 'json', 'xml', 'css', 'sql', 'cpp', 'csharp', 'java', 'rust', 'go'];
+
+type SyntaxNode = ReturnType<typeof syntax.highlight>['children'][number];
+
+function token(node: SyntaxNode, index: number): React.ReactNode {
+  if (node.type === 'text') return node.value;
+  if (node.type !== 'element') return null;
+  const classes = node.properties.className;
+  return <span key={index} className={Array.isArray(classes) ? classes.join(' ') : undefined}>{node.children.map(token)}</span>;
+}
+
+const HighlightedCode = memo(function HighlightedCode({ code, language, streaming }: {
+  code: string; language?: string; streaming: boolean;
+}) {
+  // Bound repeated parsing during streaming and multi-language detection on history load.
+  if (code.length > (streaming ? 8000 : 50000)) return code;
+  try {
+    if (language) {
+      if (!syntax.registered(language)) return code;
+      return syntax.highlight(language, code).children.map(token);
+    }
+    if (streaming || code.length > 6000) return code;
+    const result = syntax.highlightAuto(code, { subset: autoLanguages });
+    return (result.data?.relevance ?? 0) >= 3 ? result.children.map(token) : code;
+  } catch {
+    return code;
+  }
+});
 
 function CopyCode({ text }: { text: string }) {
   const [copyResult, setCopyResult] = useState('');
@@ -44,7 +76,7 @@ export function MessageCode({ code, label = 'Код' }: { code: string; label?: 
       <pre ref={block} tabIndex={0} aria-label={label} onScroll={(event) => {
         const element = event.currentTarget;
         follow.current = element.scrollHeight - element.clientHeight - element.scrollTop <= 12;
-      }}><code>{code}</code></pre>
+      }}><code><HighlightedCode code={code} language={label === 'Код' ? undefined : label.toLowerCase()} streaming={streaming} /></code></pre>
     </div>
   );
 }

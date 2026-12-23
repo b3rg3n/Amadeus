@@ -611,6 +611,14 @@ code {
   white-space: pre;
 }
 
+.code-block :is(.hljs-comment, .hljs-quote) { color: #9caac0; font-style: italic; }
+.code-block :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta, .hljs-doctag) { color: #ff8897; }
+.code-block :is(.hljs-title, .hljs-section, .hljs-selector-id) { color: #cda6ff; }
+.code-block :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-name) { color: #9ce2ae; }
+.code-block :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-attr, .hljs-attribute, .hljs-property) { color: #83caff; }
+.code-block :is(.hljs-type, .hljs-built_in, .hljs-variable, .hljs-selector-class, .hljs-title.class_) { color: #ffc487; }
+.code-block .hljs-deletion { color: #ff99a4; }
+
 .composer-dock {
   position: relative;
   min-width: 0;
