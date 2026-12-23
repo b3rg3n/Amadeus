@@ -158,7 +158,7 @@ export function useWorkspace() {
     }));
     try {
       if (await started) return true;
-      setError('Доступ к проекту не разрешён. Сообщение не отправлено.');
+      setError('Сообщение не отправлено. Проверь подключение и папку проекта.');
     } catch {
       setError('Не удалось начать чат.');
     }

@@ -62,7 +62,6 @@ import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { ProjectTools } from './project-tools';
-import { ProjectConsent } from './project-consent';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore, type KeyEncryption } from './plusvibe-key-store';
 import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
@@ -312,16 +311,6 @@ app.whenReady().then(async () => {
       if (--nativeDialogs === 0 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, false);
     }
   }
-  const projectConsent = new ProjectConsent(async (project, providerName, baseURL) => {
-    const result = await withNativeDialog(() => dialog.showMessageBox(window, {
-      type: 'question', title: 'Доступ к проекту',
-      message: `Разрешить передачу содержимого проекта провайдеру ${providerName}?`,
-      detail: `Папка: ${project.path}\nAPI: ${baseURL}\n\nМодель сможет запрашивать имена файлов и текст из проекта. Согласие действует до закрытия приложения.`,
-      buttons: ['Не разрешать', 'Разрешить'], defaultId: 0, cancelId: 0, noLink: true,
-    }));
-    return result.response === 1;
-  });
-
   ipcMain.handle(LOAD_WORKSPACE_CHANNEL, (event) => {
     assertTrustedSender(event);
     return workspace.load();
@@ -501,7 +490,7 @@ app.whenReady().then(async () => {
       if (usesProjectTools(mode)) {
         const project = await workspace.projectForSession(request.data.sessionId);
         const provider = isPlusVibe ? PLUSVIBE_PROFILE : providerId === POLZA_PROFILE.id ? await polza.profile() : await compatible.load();
-        if (!provider || provider.id !== providerId || !project.path || !await projectConsent.authorize(project, provider)) {
+        if (!provider || provider.id !== providerId || !project.path) {
           return false;
         }
         projectTools = new ProjectTools(project.path);
