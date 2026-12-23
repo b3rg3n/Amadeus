@@ -9,6 +9,7 @@ import { streamPlusVibeChat } from './plusvibe-chat';
 import { ProjectTools } from './project-tools';
 import { webFetch } from './web-fetch';
 import { webSearch } from './web-search';
+import { runSystemCommand } from './system-command';
 
 function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch, searchWeb?: typeof webSearch) {
   const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
@@ -28,6 +29,39 @@ function calls(ids: string[]) {
     index, id, type: 'function', function: { name: 'list_files', arguments: '{}' },
   })) } });
 }
+
+it.each([true, false])('winver запускается только после подтверждения: %s', async (approved) => {
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [
+      { index: 0, type: 'function', id: 'invalid', function: { name: 'run_command', arguments: '{"command":"winver","args":["/x"]}' } },
+      { index: 1, type: 'function', id: 'valid', function: { name: 'run_command', arguments: '{"command":"winver"}' } },
+    ] } }))
+    .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
+  const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Запусти winver' }] };
+  const events: ChatEvent[] = [];
+  let confirm!: (approved: boolean) => void;
+  const confirmCommand = vi.fn(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
+  const result = { command: 'winver', exitCode: 0, stdout: '', stderr: '' } as const;
+  const execute = vi.fn<typeof runSystemCommand>().mockResolvedValue(result);
+  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round),
+    undefined, undefined, confirmCommand, execute);
+  runner.start(input, undefined, 'commands');
+  await vi.waitFor(() => expect(confirmCommand).toHaveBeenCalledExactlyOnceWith('winver', expect.any(AbortSignal)));
+  expect(execute).not.toHaveBeenCalled();
+  confirm(approved);
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  const payload = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body));
+  expect(payload.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(['run_command']);
+  expect(JSON.parse(payload.messages.at(-2).content)).toHaveProperty('error');
+  if (approved) {
+    expect(execute).toHaveBeenCalledExactlyOnceWith('winver', expect.any(AbortSignal));
+    expect(JSON.parse(payload.messages.at(-1).content)).toEqual(result);
+  } else {
+    expect(execute).not.toHaveBeenCalled();
+    expect(JSON.parse(payload.messages.at(-1).content)).toHaveProperty('status', 'rejected');
+  }
+});
 
 it('в режиме «Веб» вызывает web_fetch без проекта и возвращает результат модели', async () => {
   const url = 'https://example.com/';

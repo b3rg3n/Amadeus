@@ -26,7 +26,7 @@ describe('Хранилище настроек', () => {
   });
 
   it('загружает сохранённые настройки после перезапуска', async () => {
-    const settings = { accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system' };
+    const settings = { accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system', interfaceStyle: 'liquid-glass' };
     await expect(store.save(settings)).resolves.toEqual(settings);
     await expect(new SettingsStore(directory).load()).resolves.toEqual(settings);
     expect(await readdir(directory)).toEqual(['settings.json']);
@@ -34,7 +34,7 @@ describe('Хранилище настроек', () => {
 
   it('загружает файл предыдущей версии без режима фона окна', async () => {
     await writeFile(filePath, '{"accent":"#123456","surfaceOpacity":80}', 'utf8');
-    await expect(store.load()).resolves.toEqual({ accent: '#123456', surfaceOpacity: 80, windowBackground: 'solid' });
+    await expect(store.load()).resolves.toEqual({ ...DEFAULT_SETTINGS, accent: '#123456', surfaceOpacity: 80 });
     expect(await readdir(directory)).toEqual(['settings.json']);
   });
 

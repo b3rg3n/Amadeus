@@ -36,7 +36,7 @@ import { runIdentitySchema } from '../shared/chat';
 import { usesProjectTools } from '../shared/chat-mode';
 import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
-import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
+import { DEFAULT_SETTINGS, getWindowMaterial } from '../shared/settings';
 import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { readClipboardAttachments } from './clipboard-attachments';
@@ -82,19 +82,19 @@ app.whenReady().then(async () => {
     console.error('Не удалось прочитать настройки окна:', error);
     return DEFAULT_SETTINGS;
   });
-  const startsWithSystemBackground = systemBackgroundAvailable && initialSettings.windowBackground === 'system';
+  let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
 
   nativeTheme.themeSource = 'dark';
   const window = new BrowserWindow({
     title: 'Amadeus',
     width: 1024,
     height: 700,
-    backgroundColor: startsWithSystemBackground ? '#00000000' : SOLID_BACKGROUND,
+    backgroundColor: activeMaterial === 'none' ? SOLID_BACKGROUND : '#00000000',
     // Electron extends the system material into the client area of a window without a standard title bar.
     ...(systemBackgroundAvailable && {
       titleBarStyle: 'hidden',
       titleBarOverlay: { color: '#00000000', symbolColor: '#F3F4F6', height: 36 },
-      backgroundMaterial: startsWithSystemBackground ? 'mica' : 'none',
+      backgroundMaterial: activeMaterial,
     }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -121,7 +121,6 @@ app.whenReady().then(async () => {
     }
   }
 
-  let activeBackground: Settings['windowBackground'] = startsWithSystemBackground ? 'system' : 'solid';
   ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
     assertTrustedSender(event);
     return app.getVersion();
@@ -137,11 +136,11 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_SETTINGS_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const saved = await settings.save(input);
-    if (systemBackgroundAvailable && saved.windowBackground !== activeBackground && !window.isDestroyed()) {
-      const useSystemBackground = saved.windowBackground === 'system';
-      window.setBackgroundMaterial(useSystemBackground ? 'mica' : 'none');
-      window.setBackgroundColor(useSystemBackground ? '#00000000' : SOLID_BACKGROUND);
-      activeBackground = saved.windowBackground;
+    const material = getWindowMaterial(saved, systemBackgroundAvailable);
+    if (material !== activeMaterial && !window.isDestroyed()) {
+      window.setBackgroundColor(material === 'none' ? SOLID_BACKGROUND : '#00000000');
+      window.setBackgroundMaterial(material);
+      activeMaterial = material;
     }
     return saved;
   });
@@ -281,6 +280,15 @@ app.whenReady().then(async () => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
     }
+  }, undefined, undefined, undefined, async (command, signal) => {
+    const result = await dialog.showMessageBox(window, {
+      type: 'question', title: 'Разрешение на запуск команды',
+      message: `Модель запрашивает запуск ${command}.exe`,
+      detail: command === 'winver' ? 'Откроется системное окно сведений о версии Windows. Закройте его после просмотра.'
+        : 'Текстовый результат команды будет передан модели.',
+      buttons: ['Отклонить', 'Запустить'], defaultId: 0, cancelId: 0, noLink: true, signal,
+    });
+    return !signal.aborted && result.response === 1;
   });
   let preparing = false;
   let rendererGeneration = 0;
@@ -319,7 +327,8 @@ app.whenReady().then(async () => {
     try {
       const providerId = request.data.providerId ?? PLUSVIBE_PROFILE.id;
       const mode = request.data.mode ?? 'chat';
-      if (usesProjectTools(mode) || mode === 'web') {
+      if (mode === 'commands' && process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
+      if (usesProjectTools(mode) || mode === 'web' || mode === 'commands') {
         const pending = modelCatalogs.get(providerId);
         const catalog = await pending;
         const capability = catalog?.ok ? catalog.toolCalling : undefined;

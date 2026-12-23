@@ -987,6 +987,137 @@ code {
   max-width: 100%;
 }
 
+.interface-style-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.interface-style-options button {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.interface-style-options button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--active-fill);
+}
+
+.interface-style-sample {
+  position: relative;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #16171b;
+}
+
+.interface-style-sample::before, .interface-style-sample::after {
+  content: '';
+  position: absolute;
+  inset: 6px 6px 6px 33%;
+  border: 1px solid #ffffff25;
+  border-radius: 5px;
+  background: #272a32;
+}
+
+.interface-style-sample::before {
+  inset: 6px 73% 6px 6px;
+}
+
+.interface-style-sample.liquid-glass {
+  background: linear-gradient(125deg, #274172, #28314d 48%, #52366c);
+}
+
+.interface-style-sample.liquid-glass::before, .interface-style-sample.liquid-glass::after {
+  border-radius: 8px;
+  background: linear-gradient(155deg, #e3edff52, #d7e2ff0c);
+  box-shadow: inset 0 1px #ffffff38;
+}
+
+.app-shell[data-interface-style='liquid-glass'] {
+  --text: #f5f7ff;
+  --muted: #b8c4db;
+  --border: #dbe8ff30;
+  --focus: #b8e1ff;
+  --panel: #232b43;
+  --panel-fill: color-mix(in srgb, var(--panel) calc(35% + var(--surface-opacity) * .53), transparent);
+  --background-fill: color-mix(in srgb, #141a2d calc(40% + var(--surface-opacity) * .40), transparent);
+  --hover-fill: color-mix(in srgb, #586788 60%, transparent);
+  --active-fill: color-mix(in srgb, var(--accent) 20%, var(--panel-fill));
+  --glass-highlight: linear-gradient(145deg, #dce9ff14, transparent 46%, #aabaff08);
+  --glass-shadow: inset 0 1px #edf4ff26, 0 8px 24px #06081335;
+  background-color: #10162a;
+  background-image: radial-gradient(ellipse at 8% 0%, #4169a977, transparent 56%),
+    radial-gradient(ellipse at 96% 92%, #6446818c, transparent 54%),
+    radial-gradient(ellipse at 66% 4%, #327e8b4d, transparent 47%);
+}
+
+.app-shell[data-interface-style='liquid-glass'][data-window-background='system'] {
+  background-color: transparent;
+}
+
+.app-shell[data-interface-style='liquid-glass'][data-window-material='acrylic'] {
+  --panel-fill: color-mix(in srgb, var(--panel) calc(12% + var(--surface-opacity) * .35), transparent);
+  --background-fill: color-mix(in srgb, #101624 calc(10% + var(--surface-opacity) * .28), transparent);
+  background-image: radial-gradient(ellipse at 8% 0%, #4169a94d, transparent 56%),
+    radial-gradient(ellipse at 96% 92%, #6446814d, transparent 54%);
+}
+
+.app-shell[data-interface-style='liquid-glass'][data-window-material='acrylic'] .modal-dialog {
+  background-color: #1c2336d9;
+}
+
+.app-shell[data-interface-style='liquid-glass'] :is(.sidebar, .workspace, .composer, .modal-dialog) {
+  background-image: var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .sidebar:not([inert]) {
+  margin: 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background-color: var(--panel-fill);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace {
+  border-radius: 20px;
+}
+
+.app-shell[data-interface-style='liquid-glass'] :is(.workspace-header, .composer, .modal-dialog) {
+  backdrop-filter: blur(16px) saturate(135%);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace-header {
+  background-color: #dbe8ff08;
+}
+
+.app-shell[data-interface-style='liquid-glass'] :is(.composer, .modal-dialog) {
+  border-radius: 22px;
+}
+
+.app-shell[data-interface-style='liquid-glass'] :is(button, select) {
+  border-radius: 12px;
+  box-shadow: inset 0 1px #f2f6ff13;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .session-active {
+  box-shadow: inset 2px 0 var(--accent), inset 0 1px #f2f6ff19;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .message-user {
+  border: 1px solid var(--border);
+  background: var(--glass-highlight), var(--active-fill);
+  box-shadow: inset 0 1px #edf4ff19;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .modal-dialog[open]::backdrop {
+  background: rgb(7 11 24 / 44%);
+  backdrop-filter: blur(6px);
+}
+
 .send-button {
   width: 36px;
   flex: none;

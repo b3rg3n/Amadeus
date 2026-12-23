@@ -59,7 +59,18 @@ export function AppearanceSettings({
       <p>Цвет и непрозрачность сразу видны в рабочей области.</p>
       <form onSubmit={save}>
         <fieldset disabled={saving}>
-          <legend className="visually-hidden">Цвет и прозрачность</legend>
+          <legend className="visually-hidden">Стиль, цвет и прозрачность</legend>
+          <span id="interface-style-label">Стиль интерфейса</span>
+          <div className="interface-style-options" role="group" aria-labelledby="interface-style-label">
+            {([
+              { id: 'classic', label: 'Классический' },
+              { id: 'liquid-glass', label: 'Liquid Glass' },
+            ] as const).map(({ id, label }) => <button type="button" key={id} aria-pressed={preview.interfaceStyle === id}
+              onClick={() => onPreview({ ...preview, interfaceStyle: id })}>
+              <span className={`interface-style-sample ${id}`} aria-hidden="true" />
+              {label}
+            </button>)}
+          </div>
           <label htmlFor="appearance-accent">Акцентный цвет (HEX)</label>
           <input
             id="appearance-accent"
@@ -106,25 +117,31 @@ export function AppearanceSettings({
             onChange={(event) => onPreview({ ...preview, surfaceOpacity: event.currentTarget.valueAsNumber })}
           />
 
-          <label htmlFor="appearance-window-background">Фон окна</label>
-          <select
-            id="appearance-window-background"
-            value={systemBackgroundAvailable ? preview.windowBackground : 'solid'}
-            disabled={!systemBackgroundAvailable}
-            aria-describedby="window-background-hint"
-            onChange={(event) => onPreview({
-              ...preview,
-              windowBackground: event.currentTarget.value === 'system' ? 'system' : 'solid',
-            })}
-          >
-            <option value="solid">Обычный</option>
-            <option value="system">Системный (Mica)</option>
-          </select>
-          <p id="window-background-hint">
+          {preview.interfaceStyle === 'liquid-glass' ? <p>
             {systemBackgroundAvailable
-              ? 'Режим фона меняется после сохранения. В Mica боковая панель открыта системному фону, а ползунок меняет непрозрачность рабочей области и элементов. Эффект Mica зависит от настроек Windows.'
-              : 'Фон Mica доступен начиная с Windows 11 22H2. Сейчас используется обычный фон.'}
-          </p>
+              ? 'После сохранения включится системный Acrylic: фон за окном будет виден с размытием, если в Windows включены эффекты прозрачности.'
+              : 'Системная прозрачность Acrylic доступна с Windows 11 22H2. На этой системе эффект работает внутри окна.'}
+          </p> : <>
+            <label htmlFor="appearance-window-background">Фон окна</label>
+            <select
+              id="appearance-window-background"
+              value={systemBackgroundAvailable ? preview.windowBackground : 'solid'}
+              disabled={!systemBackgroundAvailable}
+              aria-describedby="window-background-hint"
+              onChange={(event) => onPreview({
+                ...preview,
+                windowBackground: event.currentTarget.value === 'system' ? 'system' : 'solid',
+              })}
+            >
+              <option value="solid">Обычный</option>
+              <option value="system">Системный (Mica)</option>
+            </select>
+            <p id="window-background-hint">
+              {systemBackgroundAvailable
+                ? 'Режим фона меняется после сохранения. В Mica боковая панель открыта системному фону, а ползунок меняет непрозрачность рабочей области и элементов. Эффект Mica зависит от настроек Windows.'
+                : 'Фон Mica доступен начиная с Windows 11 22H2. Сейчас используется обычный фон.'}
+            </p>
+          </>}
 
           <div className="appearance-actions">
             <button type="button" onClick={() => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { settingsSchema } from './settings';
+import { getWindowMaterial, settingsSchema } from './settings';
 
 describe('Схема настроек', () => {
   it('использует #E4002B и 100% по умолчанию', () => {
-    expect(settingsSchema.parse({})).toEqual({ accent: '#E4002B', surfaceOpacity: 100, windowBackground: 'solid' });
+    expect(settingsSchema.parse({})).toEqual({ accent: '#E4002B', surfaceOpacity: 100, windowBackground: 'solid', interfaceStyle: 'classic' });
   });
 
   it('принимает шестизначный HEX-цвет', () => {
@@ -24,5 +24,19 @@ describe('Схема настроек', () => {
 
   it('отклоняет неизвестный режим фона окна', () => {
     expect(settingsSchema.safeParse({ windowBackground: 'acrylic' }).success).toBe(false);
+  });
+
+  it('принимает Liquid Glass и отклоняет неизвестный стиль', () => {
+    expect(settingsSchema.parse({ interfaceStyle: 'liquid-glass' }).interfaceStyle).toBe('liquid-glass');
+    expect(settingsSchema.safeParse({ interfaceStyle: 'unknown' }).success).toBe(false);
+  });
+
+  it('включает Acrylic для Liquid Glass и сохраняет выбор Mica для классического стиля', () => {
+    const glass = settingsSchema.parse({ interfaceStyle: 'liquid-glass' });
+    const classic = settingsSchema.parse({ windowBackground: 'system' });
+    expect(getWindowMaterial(glass, true)).toBe('acrylic');
+    expect(getWindowMaterial(glass, false)).toBe('none');
+    expect(getWindowMaterial(classic, true)).toBe('mica');
+    expect(getWindowMaterial(settingsSchema.parse({}), true)).toBe('none');
   });
 });

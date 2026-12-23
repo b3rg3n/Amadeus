@@ -9,6 +9,7 @@ import type { EditDecision, EditOutcome } from '../shared/edit-preview';
 import type { ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { webFetch, webFetchSchema, webFetchTool } from './web-fetch';
 import { webSearch, webSearchSchema, webSearchTool } from './web-search';
+import { runSystemCommand, systemCommandSchema, systemCommandTool, type SystemCommand } from './system-command';
 
 const MAX_MODEL_REQUESTS = 8;
 type ChatConnection = { baseURL: string; key: string | null | undefined };
@@ -23,6 +24,8 @@ export class ChatRunner {
     private readonly stream = streamPlusVibeChat,
     private readonly fetchPage = webFetch,
     private readonly searchWeb = webSearch,
+    private readonly confirmCommand: (command: SystemCommand, signal: AbortSignal) => Promise<boolean> = async () => false,
+    private readonly executeCommand = runSystemCommand,
   ) {}
 
   get running(): boolean {
@@ -133,11 +136,12 @@ export class ChatRunner {
 
   private async complete(key: string | null, request: ChatRequest, run: NonNullable<ChatRunner['active']>, baseURL?: string): Promise<void> {
     const tools = run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
+      : run.mode === 'commands' ? [systemCommandTool]
       : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
     const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
     const { signal } = run.controller;
     let used = 0;
-    if (run.mode === 'web' && tools) this.activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
+    if ((run.mode === 'web' || run.mode === 'commands') && tools) this.activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
     for (let round = 1; round <= MAX_MODEL_REQUESTS; round++) {
       signal.throwIfAborted();
@@ -187,12 +191,30 @@ export class ChatRunner {
   private async toolResult(run: NonNullable<ChatRunner['active']>, call: ChatCompletionMessageFunctionToolCall, key: string | null): Promise<string> {
     const { ids, controller: { signal } } = run;
     const { name, arguments: raw } = call.function;
-    if (name !== 'web_fetch' && name !== webSearchTool.function.name && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
+    if (name !== 'run_command' && name !== 'web_fetch' && name !== webSearchTool.function.name && !isProjectToolName(name)) return JSON.stringify({ error: 'Инструмент недоступен' });
     let input: unknown;
     try {
       input = JSON.parse(raw);
     } catch {
       return JSON.stringify({ error: 'Аргументы должны быть корректным JSON' });
+    }
+    if (name === 'run_command') {
+      const parsed = systemCommandSchema.safeParse(input);
+      if (!parsed.success) return JSON.stringify({ error: 'Доступны только winver, hostname и whoami без аргументов.' });
+      const { command } = parsed.data;
+      try {
+        const result = await this.invokeTool(ids, name, async (runSignal) => {
+          this.activity(ids, `Запрошено разрешение на запуск: ${command}`);
+          if (!await this.confirmCommand(command, runSignal)) return { status: 'rejected', error: 'Пользователь отклонил запуск.' };
+          runSignal.throwIfAborted();
+          this.activity(ids, `Запуск: ${command}`);
+          return this.executeCommand(command, runSignal);
+        });
+        return JSON.stringify(result);
+      } catch {
+        signal.throwIfAborted();
+        return JSON.stringify({ error: 'Не удалось выполнить команду или истекло время ожидания.' });
+      }
     }
     if (name === webSearchTool.function.name) {
       if (!run.searchAllowed || key === null) return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });

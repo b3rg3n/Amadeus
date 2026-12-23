@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS = {
   accent: '#E4002B',
   surfaceOpacity: MAX_SURFACE_OPACITY,
   windowBackground: 'solid',
+  interfaceStyle: 'classic',
 } as const;
 
 export const settingsSchema = z.object({
@@ -15,6 +16,13 @@ export const settingsSchema = z.object({
   surfaceOpacity: z.number().int().min(MIN_SURFACE_OPACITY).max(MAX_SURFACE_OPACITY)
     .default(DEFAULT_SETTINGS.surfaceOpacity),
   windowBackground: z.enum(['solid', 'system']).default(DEFAULT_SETTINGS.windowBackground),
+  interfaceStyle: z.enum(['classic', 'liquid-glass']).default(DEFAULT_SETTINGS.interfaceStyle),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
+
+export function getWindowMaterial(settings: Settings, systemBackgroundAvailable: boolean): 'none' | 'mica' | 'acrylic' {
+  if (!systemBackgroundAvailable) return 'none';
+  if (settings.interfaceStyle === 'liquid-glass') return 'acrylic';
+  return settings.windowBackground === 'system' ? 'mica' : 'none';
+}

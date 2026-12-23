@@ -7,6 +7,7 @@ const allowedTools: Record<ChatMode, readonly string[]> = {
   web: ['web_fetch', webSearchTool.function.name],
   plan: readTools,
   agent: [...readTools, 'propose_edit'],
+  commands: ['run_command'],
 };
 
 export function isToolAllowed(mode: ChatMode, name: unknown): boolean {

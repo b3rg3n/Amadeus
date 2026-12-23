@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings';
+import { DEFAULT_SETTINGS, getWindowMaterial, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
@@ -73,7 +73,7 @@ function App() {
     : webUnavailable || (!toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
   const lastTurn = session?.turns.at(-1);
   const mode = modeChoices[modelSlot] ?? (lastTurn?.mode === 'web' && lastTurn.providerId === providerId ? 'web' : 'chat');
-  const modeError = mode === 'web' ? webUnavailable : usesProjectTools(mode) ? projectModeUnavailable : '';
+  const modeError = mode === 'web' || mode === 'commands' ? webUnavailable : usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
   const canEnableSearch = mode === 'web' && providerId === PLUSVIBE_PROFILE.id;
   const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
@@ -154,6 +154,7 @@ function App() {
   }
 
   const appearance = settingsOpen ? preview : settings ?? DEFAULT_SETTINGS;
+  const windowMaterial = getWindowMaterial(settings ?? DEFAULT_SETTINGS, systemBackgroundAvailable);
   const appearanceStyle = {
     '--accent': appearance.accent,
     '--accent-foreground': getAccentForeground(appearance.accent),
@@ -163,7 +164,9 @@ function App() {
   return (
     <div
       className={systemBackgroundAvailable ? 'app-shell app-shell-with-titlebar' : 'app-shell'}
-      data-window-background={systemBackgroundAvailable && settings?.windowBackground === 'system' ? 'system' : 'solid'}
+      data-window-background={windowMaterial === 'none' ? 'solid' : 'system'}
+      data-window-material={windowMaterial}
+      data-interface-style={appearance.interfaceStyle}
       style={appearanceStyle}
     >
       {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
@@ -323,6 +326,7 @@ function App() {
                 }}>
                 <option value="chat">Чат</option>
                 <option value="web" disabled={Boolean(webUnavailable)} title={webUnavailable || undefined}>Веб</option>
+                <option value="commands" disabled={Boolean(webUnavailable)} title={webUnavailable || undefined}>Команды</option>
                 <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
                 <option value="agent" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>Агент</option>
               </select>
@@ -348,6 +352,7 @@ function App() {
             <p id="chat-mode-description" className="chat-mode-description" role={modeError ? 'status' : undefined}>
               {modeError || (mode === 'chat' ? 'Чат без инструментов. Для чтения ссылок выберите «Веб».'
                 : mode === 'web' ? `Веб: чтение публичных страниц по ссылкам.${canEnableSearch ? '' : ' Поиск доступен через PlusVibeAPI.'}`
+                : mode === 'commands' ? 'Команды Windows: winver, hostname, whoami. Каждый запуск требует подтверждения.'
                 : mode === 'plan' ? 'План: чтение файлов и поиск по проекту.'
                 : 'Агент: чтение проекта и предложения правок.')}
             </p>
