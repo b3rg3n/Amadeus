@@ -75,6 +75,7 @@ import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import type { PlusVibeModelsResult } from '../shared/plusvibe';
+import { loadPolzaBilling, listPolzaGenerations } from './polza-billing';
 import { PolzaStore } from './polza-store';
 import { POLZA_PROFILE, compatibleProfileIdSchema } from '../shared/compatible-provider';
 import { CompatibleProfileStore } from './compatible-profile-store';
@@ -193,6 +194,7 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     const connection = await plusVibe.saveKey(input);
     modelCatalogs.delete(PLUSVIBE_PROFILE.id);
+    if (!billingActive) return connection;
     resetBilling();
     publishBilling(undefined);
     if (billingActive) void billing.refresh();
@@ -202,6 +204,7 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     const connection = await plusVibe.removeKey();
     modelCatalogs.delete(PLUSVIBE_PROFILE.id);
+    if (!billingActive) return connection;
     resetBilling();
     publishBilling({ status: 'no-key', readings: {} });
     return connection;
@@ -218,6 +221,11 @@ app.whenReady().then(async () => {
       if (key === null) await polza.remove();
       else await polza.save(key);
       modelCatalogs.delete(POLZA_PROFILE.id);
+      if (polzaActive) {
+        resetBilling();
+        publishBilling(undefined);
+        void polzaBilling.refresh();
+      }
     }
     return polza.profile();
   });
@@ -242,21 +250,25 @@ app.whenReady().then(async () => {
 
   const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
   function publishBilling(snapshot: PlusVibeBilling | undefined) {
-    if (billingActive && canSendEvent()) webContents.send(PLUSVIBE_BILLING_CHANNEL, snapshot);
+    if ((billingActive || polzaActive) && canSendEvent()) webContents.send(PLUSVIBE_BILLING_CHANNEL, snapshot);
   }
   let billingActive = true;
+  let polzaActive = false;
+  const polzaBilling = new PlusVibeBillingService(() => polza.loadKey(), publishBilling, fetch, loadPolzaBilling);
   const billing = new PlusVibeBillingService(() => plusVibe.loadKey(), publishBilling);
   let billingRequests = new AbortController();
   function resetBilling() {
     billing.reset();
+    polzaBilling.reset();
     billingRequests.abort();
     billingRequests = new AbortController();
   }
   ipcMain.handle(SET_PLUSVIBE_BILLING_ACTIVE_CHANNEL, (event, active: unknown) => {
     assertTrustedSender(event);
-    if (typeof active !== 'boolean') throw new Error('Некорректное состояние биллинга');
-    billingActive = active;
-    if (!active) resetBilling();
+    if (active !== 'plusvibe' && active !== 'polza' && active !== 'compatible') throw new Error('Некорректное состояние биллинга');
+    if (billingActive !== (active === 'plusvibe') || polzaActive !== (active === 'polza')) resetBilling();
+    billingActive = active === 'plusvibe';
+    polzaActive = active === 'polza';
   });
   ipcMain.handle(LIST_PLUSVIBE_PRICING_CHANNEL, async (event) => {
     assertTrustedSender(event);
@@ -267,6 +279,10 @@ app.whenReady().then(async () => {
   ipcMain.handle(LIST_PLUSVIBE_GENERATIONS_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const query = generationsQuerySchema.parse(input);
+    if (polzaActive) {
+      const { signal } = billingRequests;
+      return listPolzaGenerations(await polza.loadKey(), query, signal);
+    }
     if (!billingActive) return { ok: false, reason: 'unavailable' };
     const { signal } = billingRequests;
     const key = await plusVibe.loadKey();
@@ -275,6 +291,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle(REFRESH_PLUSVIBE_BILLING_CHANNEL, (event) => {
     assertTrustedSender(event);
+    if (polzaActive) return polzaBilling.refresh();
     if (billingActive) return billing.refresh();
   });
   function notifyHistoryError() {
@@ -331,6 +348,7 @@ app.whenReady().then(async () => {
     return workspace.deleteSession(sessionIdSchema.parse(input));
   });
 
+  let polzaRun = false;
   let plusVibeRun = false;
   const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
     const saved = workspace.recordEvent(event);
@@ -338,6 +356,7 @@ app.whenReady().then(async () => {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {
+      if (polzaRun && polzaActive) polzaBilling.afterChat();
       if (plusVibeRun && billingActive) billing.afterChat();
       void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
@@ -485,6 +504,7 @@ app.whenReady().then(async () => {
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const storedRequest = await workspace.beginChat(request.data);
       if (!quitting && generation === rendererGeneration && canSendEvent()) {
+        polzaRun = providerId === POLZA_PROFILE.id;
         plusVibeRun = isPlusVibe;
         chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval);
       } else await workspace.interrupt();

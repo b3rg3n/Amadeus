@@ -18,7 +18,17 @@ function Reading({ reading, format = rubles }: { reading?: BillingReading; forma
   return <>{format.format(reading.value)}{reading.stale && <small title={timestamp.format(reading.updatedAt)}> (устарело)</small>}</>;
 }
 
-export function Billing({ connectionRevision }: { connectionRevision: number }) {
+const polzaRows: [BillingMetric, string][] = [
+  ['available', 'Доступно к трате'], ['balance', 'Баланс организации'],
+  ['reserved', 'В резерве'], ['spent', 'Расход организации за всё время'],
+  ['spendToday', 'По ключу сегодня'], ['spendWeek', 'По ключу за текущую неделю'],
+  ['spendMonth', 'По ключу за текущий месяц'], ['spendTotal', 'По ключу за всё время'],
+  ['limit', 'Лимит ключа'], ['remaining', 'Остаток лимита'],
+];
+const periods = { daily: 'на день', weekly: 'на неделю', monthly: 'на месяц', never: 'на всё время' };
+
+export function Billing({ connectionRevision, polza }: { connectionRevision: number; polza: boolean }) {
+  const name = polza ? 'Polza.ai' : 'PlusVibeAPI';
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<PlusVibeBilling>();
   const [refreshing, setRefreshing] = useState(false);
@@ -47,23 +57,24 @@ export function Billing({ connectionRevision }: { connectionRevision: number }) 
 
   const readings = snapshot?.readings ?? {};
   const updatedAt = Math.max(0, ...Object.values(readings).map((reading) => reading.updatedAt));
-  const balance = readings.balance;
+  const balance = polza ? readings.available : readings.balance;
   const statusMessage = failed || snapshot?.status === 'unavailable' ? 'Не удалось получить данные о расходах.'
     : snapshot?.status === 'partial' ? 'Сводка доступна частично.'
-    : snapshot?.status === 'no-key' ? 'Подключите PlusVibeAPI, чтобы получить данные.' : '';
+    : snapshot?.status === 'no-key' ? `Подключите ${name}, чтобы получить данные.` : '';
 
   return (
     <div className="billing">
-      <span>Баланс <strong><Reading reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
+      <span>{polza ? 'Доступно' : 'Баланс'} <strong><Reading reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
       <button type="button" aria-haspopup="dialog" aria-controls="billing-dialog" onClick={() => setOpen(true)}>Расходы</button>
       <Dialog id="billing-dialog" labelledBy="billing-title" open={open} onCancel={() => setOpen(false)}>
-        <h2 id="billing-title">Расходы PlusVibeAPI</h2>
-        <p>Статистика по подключённому ключу.</p>
+        <h2 id="billing-title">Расходы {name}</h2>
+        <p>{polza ? 'Доступная сумма учитывает резерв и лимиты. Начало расчётного дня — 01:00 МСК.' : 'Статистика по подключённому ключу.'}</p>
         <dl className="billing-summary">
-          {rows.map(([metric, label]) => {
+          {(polza ? polzaRows : rows).map(([metric, label]) => {
             const reading = readings[metric];
-            return <div key={metric}><dt>{label}</dt><dd>
-              <Reading reading={reading && { ...reading, stale: reading.stale || failed }} format={metric === 'requestsToday' ? count : rubles} />
+            if (polza && !reading && ['reserved', 'spent', 'remaining'].includes(metric)) return null;
+            return <div key={metric}><dt>{label}{metric === 'limit' && snapshot?.limitReset && ` ${periods[snapshot.limitReset]}`}</dt><dd>
+              {metric === 'limit' && !reading && readings.spendTotal && !readings.spendTotal.stale ? 'Не задан' : <Reading reading={reading && { ...reading, stale: reading.stale || failed }} format={metric === 'requestsToday' ? count : rubles} />}
             </dd></div>;
           })}
           <div><dt>Последнее обновление данных</dt><dd>{updatedAt ? <time dateTime={new Date(updatedAt).toISOString()}>{timestamp.format(updatedAt)}</time> : 'Нет данных'}</dd></div>

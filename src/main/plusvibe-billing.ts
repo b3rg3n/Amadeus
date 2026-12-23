@@ -17,7 +17,7 @@ const balanceSchema = z.object({ balance_rub: z.number(), currency: z.literal('R
 const metrics: BillingMetric[] = ['balance', 'spendToday', 'spendMonth', 'requestsToday'];
 
 export class PlusVibeBillingService {
-  private readings: PlusVibeBilling['readings'] = {};
+  private snapshot: PlusVibeBilling = { status: 'unavailable', readings: {} };
   private pending?: { controller: AbortController; promise: Promise<void> };
   private timer?: ReturnType<typeof setTimeout>;
   private lastStartedAt = -Infinity;
@@ -26,6 +26,8 @@ export class PlusVibeBillingService {
     private readonly loadKey: () => Promise<string | undefined>,
     private readonly publish: (billing: PlusVibeBilling) => void,
     private readonly fetchRequest = globalThis.fetch,
+    private readonly customLoader?: (key: string, signal: AbortSignal, request: typeof fetch,
+      previous: PlusVibeBilling) => Promise<PlusVibeBilling>,
   ) {}
 
   refresh(): Promise<void> {
@@ -55,7 +57,7 @@ export class PlusVibeBillingService {
     this.timer = undefined;
     this.pending?.controller.abort();
     this.pending = undefined;
-    this.readings = {};
+    this.snapshot = { status: 'unavailable', readings: {} };
     this.lastStartedAt = -Infinity;
   }
 
@@ -65,6 +67,13 @@ export class PlusVibeBillingService {
     try {
       const key = await this.loadKey();
       if (signal.aborted) return;
+      if (key && this.customLoader) {
+        const snapshot = await this.customLoader(key, signal, this.fetchRequest, this.snapshot);
+        if (signal.aborted) return;
+        this.snapshot = snapshot;
+        this.publish(snapshot);
+        return;
+      }
       if (key) {
         const summary = await requestPlusVibeBilling(this.fetchRequest, summaryUrl, key, signal, summarySchema);
         values = {
@@ -91,12 +100,12 @@ export class PlusVibeBillingService {
     if (status !== 'no-key') {
       for (const metric of metrics) {
         const value = values[metric];
-        const previous = this.readings[metric];
+        const previous = this.snapshot.readings[metric];
         if (value !== undefined) readings[metric] = { value, updatedAt, stale: false };
         else if (previous) readings[metric] = { ...previous, stale: true };
       }
     }
-    this.readings = readings;
-    this.publish({ status, readings });
+    this.snapshot = { status, readings };
+    this.publish(this.snapshot);
   }
 }

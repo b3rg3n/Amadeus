@@ -62,7 +62,7 @@ function HistoryPages({ days }: { days: number }) {
         setResult(undefined);
         setPage(page + 1);
       }}>Показать ещё</button>}
-      {result && !result.ok && (result.reason === 'no-key' ? <p role="status">Подключите PlusVibeAPI, чтобы увидеть списания.</p> : <>
+      {result && !result.ok && (result.reason === 'no-key' ? <p role="status">Добавьте API-ключ, чтобы увидеть списания.</p> : <>
         <p role="alert">Не удалось загрузить списания.</p>
         <button type="button" onClick={() => { setResult(undefined); setRetry(retry + 1); }}>Повторить загрузку</button>
       </>)}

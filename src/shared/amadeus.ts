@@ -71,7 +71,7 @@ export interface AmadeusApi {
   loadCompatibleProfile(): Promise<CompatibleProfile | undefined>;
   saveCompatibleProfile(profile: CompatibleProfileInput): Promise<CompatibleProfile>;
   listCompatibleModels(id: string): Promise<PlusVibeModelsResult>;
-  setPlusVibeBillingActive(active: boolean): Promise<void>;
+  setPlusVibeBillingActive(active: 'plusvibe' | 'polza' | 'compatible'): Promise<void>;
   refreshPlusVibeBilling(): Promise<void>;
   onPlusVibeBilling(listener: (billing: PlusVibeBilling | undefined) => void): () => void;
   listPlusVibeGenerations(query: GenerationsQuery): Promise<GenerationsResult>;
