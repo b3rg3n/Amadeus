@@ -27,6 +27,7 @@ export const whisperModels: Record<WhisperModelId, Model> = {
 const contextText = z.string().max(1000).refine((value) => !value.includes('\0'));
 export const dictationSettingsSchema = z.object({
   enabled: z.boolean().default(true),
+  preloadOnStartup: z.boolean().default(false),
   keepLoaded: z.boolean().default(false),
   model: modelIdSchema.default(BASE_MODEL),
   device: z.enum(['auto', 'cpu', 'vulkan']).default('auto'),

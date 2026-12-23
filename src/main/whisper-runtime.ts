@@ -123,6 +123,23 @@ export class WhisperRuntime {
 
   async transcribe(key: string, model: WhisperModelId, path: string, gpu: DictationGpu | undefined,
     options: string, audio: Buffer, signal: AbortSignal) {
+    return this.withReady(key, model, path, gpu, signal, async (entry, timeout, loadMs, reused) => {
+      this.update('recognizing');
+      const message = await entry.worker.request(command.recognize, Buffer.concat([Buffer.from(options), audio]), timeout, signal);
+      signal.throwIfAborted();
+      const newline = message.text.indexOf('\n');
+      const processingMs = Number(message.text.slice(0, newline));
+      if (message.type !== reply.transcript || newline < 1 || !Number.isFinite(processingMs)) throw new Error('Постоянный процесс Whisper не смог обработать запись.');
+      return { text: message.text.slice(newline + 1).trim(), loadMs, processingMs, reused, gpu: entry.gpu };
+    });
+  }
+
+  preload(key: string, model: WhisperModelId, path: string, gpu: DictationGpu | undefined, signal: AbortSignal) {
+    return this.withReady(key, model, path, gpu, signal, () => undefined);
+  }
+
+  private async withReady<T>(key: string, model: WhisperModelId, path: string, gpu: DictationGpu | undefined,
+    signal: AbortSignal, run: (entry: Entry, timeout: number, loadMs: number, reused: boolean) => T | Promise<T>) {
     if (this.active || this.disposing || this.unloading) throw new Error('Постоянный процесс Whisper занят.');
     this.active = true;
     let entry: Entry | undefined;
@@ -150,13 +167,7 @@ export class WhisperRuntime {
         entry.ready = true;
       }
       signal.throwIfAborted();
-      this.update('recognizing');
-      const message = await entry.worker.request(command.recognize, Buffer.concat([Buffer.from(options), audio]), timeout, signal);
-      signal.throwIfAborted();
-      const newline = message.text.indexOf('\n');
-      const processingMs = Number(message.text.slice(0, newline));
-      if (message.type !== reply.transcript || newline < 1 || !Number.isFinite(processingMs)) throw new Error('Постоянный процесс Whisper не смог обработать запись.');
-      return { text: message.text.slice(newline + 1).trim(), loadMs, processingMs, reused, gpu: entry.gpu };
+      return await run(entry, timeout, loadMs, reused);
     } catch (error) {
       if (entry && this.entry === entry && (!signal.aborted || !entry.ready)) {
         await this.unload();

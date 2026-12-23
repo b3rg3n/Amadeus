@@ -26,6 +26,20 @@ function fixture() {
 }
 
 describe('Постоянный Whisper', () => {
+  it('по умолчанию не включает автозагрузку даже при удержании модели', () => {
+    expect(dictationSettingsSchema.parse({ keepLoaded: true }).preloadOnStartup).toBe(false);
+  });
+
+  it('загружает веса без распознавания и использует их для первой записи', async () => {
+    const { runtime, workers, run } = fixture();
+    await runtime.preload('base:cpu', 'base-q5_1', 'ggml-base-q5_1.bin', undefined, new AbortController().signal);
+    expect(runtime.getStatus().phase).toBe('ready');
+    expect(workers[0].request.mock.calls.map(([command]) => command)).toEqual([1]);
+    await expect(run()).resolves.toMatchObject({ reused: true, loadMs: 0 });
+    expect(workers).toHaveLength(1);
+    expect(workers[0].request.mock.calls.map(([command]) => command)).toEqual([1, 2]);
+  });
+
   it('использует одно состояние и один набор весов для нескольких запросов независимо от чата', async () => {
     const { run, workers, runtime } = fixture();
     await expect(run()).resolves.toMatchObject({ reused: false, loadMs: 28, processingMs: 12 });

@@ -85,6 +85,25 @@ export function requiresWhisperUnload(previous: DictationSettings, current: Dict
 export class Dictation {
   private controller?: AbortController;
   private pending?: Promise<DictationResult>;
+  private startup?: { controller: AbortController; model: WhisperModelId; task: Promise<void> };
+
+  preloadOnStartup(settings: DictationSettings) {
+    const key = runtimeConfiguration(settings);
+    if (!settings.preloadOnStartup || !key || this.startup || this.pending || this.maintenance || this.lifetime.signal.aborted) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async () => {
+      if (!await this.available()) return;
+      const gpu = settings.device === 'cpu' ? undefined : selectGpu(settings, (await this.hardware()).gpus);
+      signal.throwIfAborted();
+      await this.models.withModel(settings.model, signal, path => withCpuFallback(gpu, settings.device, signal,
+        device => this.runtime.preload(key, settings.model, path, device, signal)));
+    };
+    const task = load().catch(error => {
+      if (!signal.aborted) console.warn('Не удалось заранее загрузить Whisper:', error);
+    }).finally(() => { this.startup = undefined; });
+    this.startup = { controller, model: settings.model, task };
+  }
   private hardwareProbe?: Promise<DictationHardware>;
   private readonly lifetime = new AbortController();
   private readonly runtime: WhisperRuntime;
@@ -138,9 +157,10 @@ export class Dictation {
 
   private maintain(remove?: WhisperModelId): Promise<void> {
     const work = async () => {
-      if (!remove || this.activeModel === remove || this.runtime.model === remove) {
+      if (!remove || this.activeModel === remove || this.runtime.model === remove || this.startup?.model === remove) {
+        this.startup?.controller.abort();
         this.controller?.abort();
-        await Promise.all([this.runtime.unload(), this.pending?.catch(() => {})]);
+        await Promise.all([this.startup?.task, this.runtime.unload(), this.pending?.catch(() => {})]);
       }
       if (remove) await this.models.remove(remove);
     };
@@ -151,8 +171,9 @@ export class Dictation {
 
   async dispose() {
     this.lifetime.abort();
+    this.startup?.controller.abort();
     this.controller?.abort();
-    await Promise.all([this.runtime.dispose(), this.pending?.catch(() => {}), this.maintenance?.catch(() => {}), this.hardwareProbe]);
+    await Promise.all([this.startup?.task, this.runtime.dispose(), this.pending?.catch(() => {}), this.maintenance?.catch(() => {}), this.hardwareProbe]);
   }
 
   async transcribe(input: unknown, settings: DictationSettings): Promise<DictationResult> {
@@ -186,6 +207,8 @@ export class Dictation {
 
   private async run(audio: Buffer, settings: DictationSettings, signal: AbortSignal): Promise<DictationResult> {
     const started = performance.now();
+    if (this.startup) await this.startup.task;
+    signal.throwIfAborted();
     if (!await this.available()) throw new Error('Движок Whisper не установлен.');
     const { gpus, threads } = settings.device === 'cpu'
       ? { gpus: [], threads: automaticThreads() }

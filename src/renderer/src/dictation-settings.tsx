@@ -108,8 +108,10 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
       <label className="dictation-check"><input type="checkbox" checked={value.enabled}
         onChange={(event) => onChange({ ...value, enabled: event.currentTarget.checked })} /> Включить диктовку</label>
       <label className="dictation-check"><input type="checkbox" checked={value.keepLoaded} disabled={!value.enabled}
-        aria-describedby="whisper-keep-description" onChange={(event) => onChange({ ...value, keepLoaded: event.currentTarget.checked })} /> Не выгружать Whisper до закрытия Amadeus</label>
-      <p id="whisper-keep-description">После первой диктовки модель останется загруженной в оперативную память или видеопамять. Это ускорит последующие распознавания, но увеличит потребление ресурсов до завершения работы приложения.</p>
+        aria-describedby="whisper-keep-description" onChange={({ currentTarget: { checked } }) => onChange({ ...value, keepLoaded: checked, preloadOnStartup: checked && value.preloadOnStartup })} /> Не выгружать Whisper до закрытия Amadeus</label>
+      <label className="dictation-check"><input type="checkbox" checked={value.preloadOnStartup} disabled={!value.enabled}
+        aria-describedby="whisper-keep-description" onChange={({ currentTarget: { checked } }) => onChange({ ...value, preloadOnStartup: checked, keepLoaded: checked || value.keepLoaded })} /> Загружать Whisper при запуске Amadeus</label>
+      <p id="whisper-keep-description">При автозагрузке выбранная модель загружается в фоне до первой диктовки. Автозагрузка включает удержание модели в оперативной памяти или видеопамяти.</p>
       <div className="dictation-actions">
         <p role="status">Whisper: {phase ? runtimeLabels[phase] : 'Проверяем состояние…'}{runtime?.model ? ` · ${whisperModels[runtime.model].name}` : ''}.</p>
         <button type="button" disabled={!runtime || ['unloaded', 'unloading', 'error'].includes(runtime.phase)}

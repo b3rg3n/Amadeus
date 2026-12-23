@@ -547,6 +547,7 @@ app.whenReady().then(async () => {
   });
 
   await window.loadURL(rendererUrl);
+  if (!quitting) dictation.preloadOnStartup(savedDictation);
 }).catch((error: unknown) => {
   console.error('Не удалось запустить Amadeus:', error);
   app.exit(1);
