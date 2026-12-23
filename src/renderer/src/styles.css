@@ -98,10 +98,29 @@ code {
   --background-fill: color-mix(in srgb, var(--background) var(--surface-opacity), transparent);
   --hover-fill: color-mix(in srgb, #22242b var(--surface-opacity), transparent);
   --active-fill: color-mix(in srgb, color-mix(in srgb, var(--accent) 10%, var(--panel)) var(--surface-opacity), transparent);
+  --dialog-scrim: rgb(0 0 0 / 55%);
+  height: 100dvh;
+  overflow: clip;
+  background: var(--background);
+}
+
+.app-content {
   position: relative;
   display: flex;
-  height: 100dvh;
-  background: var(--background);
+  height: 100%;
+}
+
+/* Blur the composited interface once; the native dialog lives in a sibling layer. */
+.app-shell:has(> .dialog-layer > .modal-dialog:modal) > .app-content,
+.app-shell[data-native-dialog-open] > .app-content {
+  filter: blur(12px);
+}
+
+.app-shell[data-native-dialog-open]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: var(--dialog-scrim);
 }
 
 .app-shell[data-window-background='system'] {
@@ -116,7 +135,7 @@ code {
   border-right-color: transparent;
 }
 
-.app-shell-with-titlebar {
+.app-content-with-titlebar {
   padding-top: 36px;
 }
 
@@ -928,14 +947,12 @@ code {
 
 .modal-dialog::backdrop {
   background: transparent;
-  backdrop-filter: blur(0);
-  transition: background-color var(--panel-motion) ease, backdrop-filter var(--panel-motion) ease,
+  transition: background-color var(--panel-motion) ease,
     display var(--panel-motion) allow-discrete, overlay var(--panel-motion) allow-discrete;
 }
 
 .modal-dialog[open]::backdrop {
-  background: rgb(0 0 0 / 55%);
-  backdrop-filter: blur(12px);
+  background: var(--dialog-scrim);
 }
 
 .modal-dialog:not([open]), .modal-dialog:not([open])::backdrop {
@@ -950,7 +967,6 @@ code {
 
   .modal-dialog[open]::backdrop {
     background: transparent;
-    backdrop-filter: blur(0);
   }
 }
 
@@ -1166,6 +1182,7 @@ code {
   --active-fill: color-mix(in srgb, var(--accent) 20%, var(--panel-fill));
   --glass-highlight: linear-gradient(145deg, #dce9ff14, transparent 46%, #aabaff08);
   --glass-shadow: inset 0 1px #edf4ff26, 0 8px 24px #06081335;
+  --dialog-scrim: rgb(7 11 24 / 44%);
   background-color: #10162a;
   background-image: radial-gradient(ellipse at 8% 0%, #4169a977, transparent 56%),
     radial-gradient(ellipse at 96% 92%, #6446818c, transparent 54%),
@@ -1203,7 +1220,7 @@ code {
   border-radius: 20px;
 }
 
-.app-shell[data-interface-style='liquid-glass'] :is(.workspace-header, .composer, .modal-dialog) {
+.app-shell[data-interface-style='liquid-glass'] :is(.workspace-header, .composer) {
   backdrop-filter: blur(16px) saturate(135%);
 }
 
@@ -1228,11 +1245,6 @@ code {
   border: 1px solid var(--border);
   background: var(--glass-highlight), var(--active-fill);
   box-shadow: inset 0 1px #edf4ff19;
-}
-
-.app-shell[data-interface-style='liquid-glass'] .modal-dialog[open]::backdrop {
-  background: rgb(7 11 24 / 44%);
-  backdrop-filter: blur(6px);
 }
 
 .send-button {

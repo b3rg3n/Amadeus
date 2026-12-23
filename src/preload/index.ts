@@ -39,6 +39,7 @@ import {
   RENAME_SESSION_CHANNEL,
   DELETE_SESSION_CHANNEL,
   HISTORY_ERROR_CHANNEL,
+  NATIVE_DIALOG_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
@@ -110,6 +111,11 @@ const amadeus: AmadeusApi = {
     const handler = () => listener();
     ipcRenderer.on(HISTORY_ERROR_CHANNEL, handler);
     return () => { ipcRenderer.removeListener(HISTORY_ERROR_CHANNEL, handler); };
+  },
+  onNativeDialog(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, open: boolean) => listener(open);
+    ipcRenderer.on(NATIVE_DIALOG_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(NATIVE_DIALOG_CHANNEL, handler);
   },
   onChatEvent(listener) {
     const handler = (_event: Electron.IpcRendererEvent, payload: ChatEvent) => listener(payload);

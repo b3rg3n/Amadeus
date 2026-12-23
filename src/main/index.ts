@@ -41,6 +41,7 @@ import {
   RENAME_SESSION_CHANNEL,
   DELETE_SESSION_CHANNEL,
   HISTORY_ERROR_CHANNEL,
+  NATIVE_DIALOG_CHANNEL,
   REMOVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
@@ -266,13 +267,22 @@ app.whenReady().then(async () => {
     if (canSendEvent()) webContents.send(HISTORY_ERROR_CHANNEL);
   }
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError);
+  let nativeDialogs = 0;
+  async function withNativeDialog<T>(show: () => Promise<T>) {
+    if (++nativeDialogs === 1 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, true);
+    try {
+      return await show();
+    } finally {
+      if (--nativeDialogs === 0 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, false);
+    }
+  }
   const projectConsent = new ProjectConsent(async (project, providerName, baseURL) => {
-    const result = await dialog.showMessageBox(window, {
+    const result = await withNativeDialog(() => dialog.showMessageBox(window, {
       type: 'question', title: 'Доступ к проекту',
       message: `Разрешить передачу содержимого проекта провайдеру ${providerName}?`,
       detail: `Папка: ${project.path}\nAPI: ${baseURL}\n\nМодель сможет запрашивать имена файлов и текст из проекта. Согласие действует до закрытия приложения.`,
       buttons: ['Не разрешать', 'Разрешить'], defaultId: 0, cancelId: 0, noLink: true,
-    });
+    }));
     return result.response === 1;
   });
 
@@ -282,7 +292,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle(OPEN_PROJECT_CHANNEL, async (event) => {
     assertTrustedSender(event);
-    const result = await dialog.showOpenDialog(window, { title: 'Открыть папку проекта', properties: ['openDirectory'] });
+    const result = await withNativeDialog(() => dialog.showOpenDialog(window, { title: 'Открыть папку проекта', properties: ['openDirectory'] }));
     if (!result.canceled && result.filePaths[0]) return workspace.openProject(result.filePaths[0]);
   });
   ipcMain.handle(SELECT_WORKSPACE_CHANNEL, (event, input: unknown) => {
@@ -316,13 +326,13 @@ app.whenReady().then(async () => {
       });
     }
   }, undefined, undefined, undefined, async (command, signal) => {
-    const result = await dialog.showMessageBox(window, {
+    const result = await withNativeDialog(() => dialog.showMessageBox(window, {
       type: 'question', title: 'Разрешение на запуск команды',
       message: `Модель запрашивает запуск ${command}.exe`,
       detail: command === 'winver' ? 'Откроется системное окно сведений о версии Windows. Закройте его после просмотра.'
         : 'Текстовый результат команды будет передан модели.',
       buttons: ['Отклонить', 'Запустить'], defaultId: 0, cancelId: 0, noLink: true, signal,
-    });
+    }));
     return !signal.aborted && result.response === 1;
   });
   let preparing = false;

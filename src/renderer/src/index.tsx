@@ -8,7 +8,7 @@ import { CompatibleSettings } from './compatible-settings';
 import { PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
 import { chatModeSchema, usesProjectTools, type ChatMode } from '../../shared/chat-mode';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
-import { Dialog } from './dialog';
+import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
 import { PlusVibeSettings } from './plusvibe-settings';
 import { SessionDialog } from './session-dialog';
@@ -27,6 +27,8 @@ const settingsTabs = [
 ] as const;
 
 function App() {
+  const [dialogLayer, setDialogLayer] = useState<HTMLDivElement | null>(null);
+  const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
@@ -138,6 +140,8 @@ function App() {
     void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
   }, []);
 
+  useEffect(() => window.amadeus.onNativeDialog(setNativeDialogOpen), []);
+
   function openSettings() {
     setPreview(settings ?? DEFAULT_SETTINGS);
     setSettingsTab(loadFailed ? 'api' : 'appearance');
@@ -185,12 +189,15 @@ function App() {
 
   return (
     <div
-      className={systemBackgroundAvailable ? 'app-shell app-shell-with-titlebar' : 'app-shell'}
+      className="app-shell"
       data-window-background={windowMaterial === 'none' ? 'solid' : 'system'}
       data-window-material={windowMaterial}
       data-interface-style={appearance.interfaceStyle}
+      data-native-dialog-open={nativeDialogOpen || undefined}
       style={appearanceStyle}
     >
+      <DialogLayer.Provider value={dialogLayer}>
+      <div className={systemBackgroundAvailable ? 'app-content app-content-with-titlebar' : 'app-content'}>
       {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
       <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!sidebarOpen}>
         <div className="brand">
@@ -248,7 +255,7 @@ function App() {
 
       <main className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
         onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return;
+          if (!event.dataTransfer.types.includes('Files') || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
           const canAttach = Boolean(session && !attachments.loading);
           event.dataTransfer.dropEffect = canAttach ? 'copy' : 'none';
@@ -258,7 +265,7 @@ function App() {
           if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDraggingFiles(false);
         }}
         onDrop={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return;
+          if (!event.dataTransfer.types.includes('Files') || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
           setDraggingFiles(false);
           if (!session || attachments.loading) return;
@@ -266,7 +273,7 @@ function App() {
           messageInput.current?.focus();
         }}
         onPaste={(event) => {
-          if (!session) return;
+          if (!session || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           const files = Array.from(event.clipboardData.files);
           if (files.length) {
             event.preventDefault();
@@ -414,6 +421,8 @@ function App() {
           </form>
         </footer>
       </main>
+      </div>
+      <div className="dialog-layer" ref={setDialogLayer} />
 
       <SessionDialog
         action={sessionAction}
@@ -503,6 +512,7 @@ function App() {
               <p role="alert">Не удалось загрузить настройки диктовки.</p>
             </section>}
       </Dialog>
+      </DialogLayer.Provider>
     </div>
   );
 }

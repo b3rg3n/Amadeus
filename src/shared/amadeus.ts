@@ -53,6 +53,7 @@ export const CREATE_SESSION_CHANNEL = 'amadeus:createSession';
 export const RENAME_SESSION_CHANNEL = 'amadeus:renameSession';
 export const DELETE_SESSION_CHANNEL = 'amadeus:deleteSession';
 export const HISTORY_ERROR_CHANNEL = 'amadeus:historyError';
+export const NATIVE_DIALOG_CHANNEL = 'amadeus:nativeDialog';
 
 export interface AmadeusApi {
   getVersion(): Promise<string>;
@@ -98,4 +99,5 @@ export interface AmadeusApi {
   renameSession(sessionId: string, title: string): Promise<void>;
   deleteSession(sessionId: string): Promise<Selection>;
   onHistoryError(listener: () => void): () => void;
+  onNativeDialog(listener: (open: boolean) => void): () => void;
 }

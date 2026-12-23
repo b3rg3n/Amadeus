@@ -1,4 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+export const DialogLayer = createContext<HTMLDivElement | null>(null);
 
 interface DialogProps {
   id: string;
@@ -11,6 +14,7 @@ interface DialogProps {
 
 export function Dialog({ id, className, labelledBy, open, onCancel, children }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const layer = useContext(DialogLayer);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -19,9 +23,9 @@ export function Dialog({ id, className, labelledBy, open, onCancel, children }: 
     // Native modal dialogs make the rest of the page inert and restore the opener's focus.
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
-  }, [open]);
+  }, [layer, open]);
 
-  return (
+  return layer && createPortal(
     <dialog
       ref={dialogRef}
       className={className ? `modal-dialog ${className}` : 'modal-dialog'}
@@ -33,6 +37,7 @@ export function Dialog({ id, className, labelledBy, open, onCancel, children }: 
       }}
     >
       {children}
-    </dialog>
+    </dialog>,
+    layer,
   );
 }
