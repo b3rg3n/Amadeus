@@ -1,7 +1,25 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAnswerStream } from './answer-stream';
 
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it('coalesces updates per animation frame and cancels pending work on finish', () => {
+  const schedule = vi.fn((_cb: FrameRequestCallback) => 42);
+  const cancel = vi.fn();
+  vi.stubGlobal('requestAnimationFrame', schedule);
+  vi.stubGlobal('cancelAnimationFrame', cancel);
+  const stream = createAnswerStream('s', 'r');
+  stream.append('a');
+  stream.append('b');
+  stream.append('c');
+  expect(schedule).toHaveBeenCalledTimes(1);
+  schedule.mock.calls[0][0](16);
+  expect(stream.getSnapshot()).toBe('abc');
+  cancel.mockClear();
+  stream.append('d');
+  expect(stream.finish()).toBe('abcd');
+  expect(cancel).toHaveBeenCalledWith(42);
+});
 
 it('publishes the first chunk immediately and batches a burst in order', () => {
   vi.useFakeTimers();

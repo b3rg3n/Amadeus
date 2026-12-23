@@ -2,12 +2,16 @@
 export function createAnswerStream(sessionId: string, runId: string) {
   let answer = '';
   let snapshot = '';
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelPending: (() => void) | undefined;
+
+  function cancelFlush() {
+    cancelPending?.();
+    cancelPending = undefined;
+  }
   const listeners = new Set<() => void>();
 
   function flush() {
-    clearTimeout(timer);
-    timer = undefined;
+    cancelFlush();
     if (snapshot === answer) return;
     snapshot = answer;
     for (const notify of listeners) notify();
@@ -23,14 +27,20 @@ export function createAnswerStream(sessionId: string, runId: string) {
     append(text: string) {
       answer += text;
       if (!snapshot) flush();
-      // Re-parsing a growing Markdown document costs more as it gets longer.
-      else if (timer === undefined) timer = setTimeout(flush, answer.length > 8000 ? 64 : 32);
+      else if (!cancelPending) {
+        if (typeof requestAnimationFrame === 'function') {
+          const frame = requestAnimationFrame(flush);
+          cancelPending = () => cancelAnimationFrame(frame);
+        } else {
+          const timer = setTimeout(flush, 16);
+          cancelPending = () => clearTimeout(timer);
+        }
+      }
     },
     flush,
     finish() {
       // The final workspace update replaces the live snapshot in one render.
-      clearTimeout(timer);
-      timer = undefined;
+      cancelFlush();
       return answer;
     },
   };

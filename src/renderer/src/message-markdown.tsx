@@ -55,7 +55,9 @@ function CopyCode({ text }: { text: string }) {
 
 const StreamingMessage = createContext(false);
 
-export function MessageCode({ code, label = 'Код' }: { code: string; label?: string }) {
+export const MessageCode = memo(function MessageCode({ code, label = 'Код', unfinished = false }: {
+  code: string; label?: string; unfinished?: boolean;
+}) {
   const streaming = useContext(StreamingMessage);
   const block = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
@@ -76,10 +78,10 @@ export function MessageCode({ code, label = 'Код' }: { code: string; label?: 
       <pre ref={block} tabIndex={0} aria-label={label} onScroll={(event) => {
         const element = event.currentTarget;
         follow.current = element.scrollHeight - element.clientHeight - element.scrollTop <= 12;
-      }}><code><HighlightedCode code={code} language={label === 'Код' ? undefined : label.toLowerCase()} streaming={streaming} /></code></pre>
+      }}><code>{unfinished ? code : <HighlightedCode code={code} language={label === 'Код' ? undefined : label.toLowerCase()} streaming={streaming} />}</code></pre>
     </div>
   );
-}
+});
 
 const components: Components = {
   a: ({ href, children }) => href ? <MessageLink href={href}>{children}</MessageLink> : <span>{children}</span>,
@@ -95,17 +97,51 @@ const components: Components = {
   table: ({ children }) => <div className="markdown-table" tabIndex={0} aria-label="Таблица"><table>{children}</table></div>,
 };
 
+const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
+  return <Markdown
+    skipHtml
+    remarkPlugins={[remarkGfm]}
+    urlTransform={(url, key) => key === 'href' ? parseMessageLink(url)?.href : undefined}
+    components={components}
+  >{text}</Markdown>;
+});
+
+// Preview only. On completion parse the whole document for references, nested lists, etc.
+export function previewBlocks(text: string) {
+  const blocks: { text: string; fence?: { label?: string; open: boolean } }[] = [];
+  let start = 0;
+  let fence: { marker: string; label?: string } | undefined;
+  function paragraph(end: number) {
+    const value = text.slice(start, end);
+    if (value.trim()) blocks.push({ text: value });
+  }
+  for (const line of text.matchAll(/^(?:(`{3,}|~{3,})([^\r\n]*)|[ \t]*)\r?(?:\n|$)/gm)) {
+    const marker = line[1];
+    const info = line[2]?.trim();
+    const next = line.index + line[0].length;
+    if (fence) {
+      if (!marker?.startsWith(fence.marker) || info) continue;
+      blocks.push({ text: text.slice(start, line.index), fence: { label: fence.label, open: false } });
+      fence = undefined;
+    } else {
+      if (marker && (next === text.length && !line[0].endsWith('\n') || marker[0] === '`' && info.includes('`'))) continue;
+      paragraph(line.index);
+      if (marker) fence = { marker, label: info.split(/\s+/)[0] || undefined };
+    }
+    start = next;
+  }
+  if (fence) blocks.push({ text: text.slice(start), fence: { label: fence.label, open: true } });
+  else paragraph(text.length);
+  return blocks;
+}
+
 export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming }: { text: string; streaming: boolean }) {
   return (
     <StreamingMessage.Provider value={streaming}><div className="message-markdown">
-      <Markdown
-        skipHtml
-        remarkPlugins={[remarkGfm]}
-        urlTransform={(url, key) => key === 'href' ? parseMessageLink(url)?.href : undefined}
-        components={components}
-      >
-        {text}
-      </Markdown>
+      {streaming ? previewBlocks(text).map((block, index) => block.fence
+        ? <MessageCode key={index} code={block.text} label={block.fence.label} unfinished={block.fence.open} />
+        : <MarkdownBlock key={index} text={block.text} />)
+        : <MarkdownBlock text={text} />}
     </div></StreamingMessage.Provider>
   );
 });
