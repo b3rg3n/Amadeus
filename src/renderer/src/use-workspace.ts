@@ -1,3 +1,4 @@
+import { createAnswerStream, type AnswerStream } from './answer-stream';
 import { useEffect, useRef, useState } from 'react';
 import type { ChatEvent, RunIdentity } from '../../shared/chat';
 import type { Attachment } from '../../shared/attachment';
@@ -10,11 +11,11 @@ export function useWorkspace() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [historyError, setHistoryError] = useState(false);
-  const [runningId, setRunningId] = useState<string>();
+  const [stream, setStream] = useState<AnswerStream>();
   const [stopping, setStopping] = useState(false);
   const [pendingEdit, setPendingEdit] = useState<(RunIdentity & { preview: EditPreview })>();
   const [editOutcome, setEditOutcome] = useState<Extract<ChatEvent, { type: 'editOutcome' }>>();
-  const active = useRef<{ ids: RunIdentity; started: Promise<boolean> } | undefined>(undefined);
+  const active = useRef<{ ids: RunIdentity; stream: AnswerStream; started: Promise<boolean> } | undefined>(undefined);
 
   useEffect(() => {
     if (editOutcome?.outcome !== 'applied') return;
@@ -41,17 +42,22 @@ export function useWorkspace() {
       setEditOutcome(event);
       return;
     }
-    if (event.type !== 'text' && event.type !== 'activity') {
+    if (event.type === 'text') {
+      run.stream.append(event.text);
+      return;
+    }
+    if (event.type === 'activity') run.stream.flush();
+    const answer = event.type === 'activity' ? run.stream.getSnapshot() : run.stream.finish();
+    if (event.type !== 'activity') {
       active.current = undefined;
-      setRunningId(undefined);
+      setStream(undefined);
       setStopping(false);
       setPendingEdit(undefined);
     }
     updateSession(event.sessionId, (session) => ({ ...session, turns: session.turns.map((turn) => {
       if (turn.runId !== event.runId) return turn;
-      if (event.type === 'text') return { ...turn, answer: turn.answer + event.text };
-      if (event.type === 'activity') return { ...turn, activity: [...(turn.activity ?? []), event.activity] };
-      return { ...turn, status: event.type, error: event.type === 'error' ? event.reason : undefined };
+      if (event.type === 'activity') return { ...turn, answer, activity: [...(turn.activity ?? []), event.activity] };
+      return { ...turn, answer, status: event.type, error: event.type === 'error' ? event.reason : undefined };
     }) }));
   }
 
@@ -148,8 +154,9 @@ export function useWorkspace() {
     if (!previous) return false;
     const ids = { sessionId, runId: crypto.randomUUID() };
     const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode, attachments, webSearch, autoApproval });
-    active.current = { ids, started };
-    setRunningId(sessionId);
+    const nextStream = createAnswerStream(sessionId, ids.runId);
+    active.current = { ids, started, stream: nextStream };
+    setStream(nextStream);
     setEditOutcome(undefined);
     setError('');
     updateSession(sessionId, (session) => ({
@@ -163,8 +170,9 @@ export function useWorkspace() {
       setError('Не удалось начать чат.');
     }
     if (active.current?.ids === ids) {
+      nextStream.finish();
       active.current = undefined;
-      setRunningId(undefined);
+      setStream(undefined);
       setStopping(false);
       updateSession(sessionId, (session) => ({ ...session, providerId: previous.providerId, modelId: previous.modelId,
         updatedAt: previous.updatedAt, turns: session.turns.filter((turn) => turn.runId !== ids.runId) }));
@@ -188,5 +196,5 @@ export function useWorkspace() {
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId, stopping, pendingEdit, editOutcome, decideEdit, load, select, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

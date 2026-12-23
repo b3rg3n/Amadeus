@@ -357,7 +357,7 @@ function App() {
           {!compatibleLoading && provider !== 'compatible' && <Billing key={provider} polza={provider === 'polza'} connectionRevision={provider === 'polza' ? compatibleRevision : connectionRevision} />}
         </header>
 
-        <SessionFeed key={session?.id} session={session} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
+        <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
