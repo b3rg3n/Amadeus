@@ -15,6 +15,7 @@ import { SessionDialog } from './session-dialog';
 import { SessionFeed } from './session-feed';
 import { useWorkspace } from './use-workspace';
 import { useAttachments } from './use-attachments';
+import { AttachmentList } from './attachment-list';
 import './styles.css';
 
 const settingsTabs = [
@@ -295,12 +296,7 @@ function App() {
                 if (!event.repeat) sendMessage();
               }}
             />
-            {!!attachments.files.length && <ul className="attachment-list" aria-label="Вложения черновика">
-              {attachments.files.map((file, index) => <li key={`${index}:${file.name}`}>
-                <span title={file.name}>{file.name}</span>
-                <button type="button" aria-label={`Убрать ${file.name}`} onClick={() => attachments.remove([file])}>×</button>
-              </li>)}
-            </ul>}
+            {!!attachments.files.length && <AttachmentList files={attachments.files} onRemove={(file) => attachments.remove([file])} />}
             {attachments.loading && <p role="status" className="attachment-status">Читаем вложения…</p>}
             {attachments.error && <p role="alert" className="attachment-status">{attachments.error}</p>}
             <div className="composer-toolbar">

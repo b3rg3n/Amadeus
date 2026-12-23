@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
@@ -85,10 +85,11 @@ app.whenReady().then(async () => {
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
 
   nativeTheme.themeSource = 'dark';
+  const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
   const window = new BrowserWindow({
     title: 'Amadeus',
-    width: 1024,
-    height: 700,
+    width: Math.min(1024, screenWidth),
+    height: Math.min(700, screenHeight),
     backgroundColor: activeMaterial === 'none' ? SOLID_BACKGROUND : '#00000000',
     // Electron extends the system material into the client area of a window without a standard title bar.
     ...(systemBackgroundAvailable && {

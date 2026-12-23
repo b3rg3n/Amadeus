@@ -27,7 +27,7 @@ export function toCompletionMessage(message: ChatMessage): ChatCompletionMessage
       const last = parts.at(-1);
       if (last?.type === 'text') last.text += `\n\n${text}`;
       else parts.push({ type: 'text', text });
-    } else if (type === 'application/pdf') {
+    } else if (type === 'application/pdf' || type === 'application/octet-stream') {
       parts.push({ type: 'file', file: { filename: name, file_data: `data:${type};base64,${data}` } });
     } else {
       parts.push({ type: 'image_url', image_url: { url: `data:${type};base64,${data}` } });

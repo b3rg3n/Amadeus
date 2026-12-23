@@ -1,22 +1,25 @@
+/// <reference lib="esnext.typedarrays" />
 import { useRef, useState } from 'react';
-import { decodeAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, type Attachment, type AttachmentBatch } from '../../shared/attachment';
+import { attachmentSize, ATTACHMENT_SIZE_ERROR, decodeAttachment, MAX_ATTACHMENT_BYTES, type Attachment, type AttachmentBatch } from '../../shared/attachment';
 
 const empty: Attachment[] = [];
 
 async function readFiles(files: File[]): Promise<AttachmentBatch> {
   const result: AttachmentBatch = { files: [], errors: [] };
   if (!files.length) result.errors.push('Перетащите файл, чтобы прикрепить его.');
-  if (files.length > MAX_ATTACHMENTS) result.errors.push(`Можно прикрепить до ${MAX_ATTACHMENTS} файлов.`);
-  for (const file of files.slice(0, MAX_ATTACHMENTS)) {
+  let remaining = MAX_ATTACHMENT_BYTES;
+  for (const file of files) {
+    if (remaining === 0) {
+      result.errors.push(ATTACHMENT_SIZE_ERROR);
+      break;
+    }
     try {
-      if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Максимальный размер файла — 5 МБ.');
-      result.files.push(decodeAttachment(file.name, new Uint8Array(await file.arrayBuffer()), (bytes) => {
-        let binary = '';
-        for (let offset = 0; offset < bytes.length; offset += 8192) {
-          binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-        }
-        return btoa(binary);
-      }));
+      if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(ATTACHMENT_SIZE_ERROR);
+      const attachment = decodeAttachment(file.name, new Uint8Array(await file.arrayBuffer()), (bytes) => bytes.toBase64());
+      const size = attachmentSize(attachment);
+      if (size > remaining) throw new Error(ATTACHMENT_SIZE_ERROR);
+      result.files.push(attachment);
+      remaining -= size;
     } catch (error) {
       result.errors.push(`${file.name}: ${error instanceof Error ? error.message : 'Не удалось прочитать файл.'}`);
     }
@@ -41,10 +44,19 @@ export function useAttachments(sessionId?: string) {
       setDrafts((current) => {
         const value = current[sessionId];
         if (!value) return current;
-        const combined = [...value.files, ...batch.files];
+        const combined = [...value.files];
         const errors = [...batch.errors];
-        if (combined.length > MAX_ATTACHMENTS) errors.push(`Можно прикрепить до ${MAX_ATTACHMENTS} файлов.`);
-        return { ...current, [sessionId]: { files: combined.slice(0, MAX_ATTACHMENTS), error: [...new Set(errors)].join(' ') } };
+        let remaining = MAX_ATTACHMENT_BYTES - combined.reduce((size, file) => size + attachmentSize(file), 0);
+        for (const file of batch.files) {
+          const size = attachmentSize(file);
+          if (size > remaining) {
+            errors.push(`${file.name}: ${ATTACHMENT_SIZE_ERROR}`);
+            continue;
+          }
+          combined.push(file);
+          remaining -= size;
+        }
+        return { ...current, [sessionId]: { files: combined, error: [...new Set(errors)].join(' ') } };
       });
     } catch {
       setDrafts((current) => current[sessionId] ? {

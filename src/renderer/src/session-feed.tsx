@@ -4,6 +4,7 @@ import { EditPreviewCard } from './edit-preview-card';
 import type { Session } from '../../shared/workspace';
 import { MessageMarkdown } from './message-markdown';
 import { useFeedScroll } from './use-feed-scroll';
+import { AttachmentList } from './attachment-list';
 
 const chatErrors: Record<ChatError, string> = {
   'no-key': 'Добавьте API-ключ в настройках подключения.',
@@ -59,9 +60,7 @@ export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDe
               <article className="message message-user">
                 <h2 className="visually-hidden">Вы</h2>
                 {turn.prompt.trim() && <p className="chat-text">{turn.prompt}</p>}
-                {!!turn.attachments?.length && <ul className="attachment-list" aria-label="Вложения сообщения">
-                  {turn.attachments.map((file, index) => <li key={`${index}:${file.name}`}><span title={file.name}>{file.name}</span></li>)}
-                </ul>}
+                {!!turn.attachments?.length && <AttachmentList files={turn.attachments} />}
               </article>
               <article className="message message-assistant">
                 <h2 className="message-author"><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>

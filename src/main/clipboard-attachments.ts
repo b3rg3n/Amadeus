@@ -3,7 +3,7 @@ import { open } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clipboard } from 'electron';
-import { decodeAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, type AttachmentBatch } from '../shared/attachment';
+import { attachmentSize, ATTACHMENT_SIZE_ERROR, decodeAttachment, MAX_ATTACHMENT_BYTES, type AttachmentBatch } from '../shared/attachment';
 
 export async function readClipboardAttachments(): Promise<AttachmentBatch> {
   const mime = 'text/uri-list';
@@ -13,8 +13,12 @@ export async function readClipboardAttachments(): Promise<AttachmentBatch> {
   if (!item) return result;
 
   const urls = (await (await item.getType(mime)).text()).split(/\r?\n/).filter((line) => line.startsWith('file://'));
-  if (urls.length > MAX_ATTACHMENTS) result.errors.push(`Можно прикрепить до ${MAX_ATTACHMENTS} файлов.`);
-  for (const url of urls.slice(0, MAX_ATTACHMENTS)) {
+  let remaining = MAX_ATTACHMENT_BYTES;
+  for (const url of urls) {
+    if (remaining === 0) {
+      result.errors.push(ATTACHMENT_SIZE_ERROR);
+      break;
+    }
     let name = 'Файл';
     try {
       const path = fileURLToPath(url);
@@ -23,7 +27,7 @@ export async function readClipboardAttachments(): Promise<AttachmentBatch> {
       try {
         const info = await file.stat();
         if (!info.isFile()) throw new Error('Можно прикрепить только файл.');
-        if (info.size > MAX_ATTACHMENT_BYTES) throw new Error('Максимальный размер файла — 5 МБ.');
+        if (info.size > MAX_ATTACHMENT_BYTES) throw new Error(ATTACHMENT_SIZE_ERROR);
         const buffer = Buffer.alloc(info.size + 1);
         let offset = 0;
         while (offset < buffer.length) {
@@ -32,7 +36,11 @@ export async function readClipboardAttachments(): Promise<AttachmentBatch> {
           offset += bytesRead;
         }
         if (offset !== info.size) throw new Error('Файл изменился во время чтения.');
-        result.files.push(decodeAttachment(name, buffer.subarray(0, offset), () => buffer.toString('base64', 0, offset)));
+        const attachment = decodeAttachment(name, buffer.subarray(0, offset), () => buffer.toString('base64', 0, offset));
+        const size = attachmentSize(attachment);
+        if (size > remaining) throw new Error(ATTACHMENT_SIZE_ERROR);
+        result.files.push(attachment);
+        remaining -= size;
       } finally {
         await file.close();
       }

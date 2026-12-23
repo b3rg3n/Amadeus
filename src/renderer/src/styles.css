@@ -269,6 +269,7 @@ code {
   border-radius: 16px;
   background: var(--background-fill);
   overflow: hidden;
+  container-type: inline-size;
 }
 
 .sidebar[inert] + .workspace {
@@ -296,6 +297,7 @@ code {
 }
 
 .session-heading span {
+  display: block;
   color: var(--muted);
   font-size: 12px;
 }
@@ -305,12 +307,24 @@ code {
   font-weight: 600;
 }
 
+.session-heading :is(span, h1) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .billing {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-left: auto;
   color: var(--muted);
+  min-width: 0;
+}
+
+.billing > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .billing strong {
@@ -538,6 +552,9 @@ code {
 
 .composer-dock {
   position: relative;
+  min-width: 0;
+  max-height: 65dvh;
+  overflow: auto;
   padding: 12px 24px 16px;
 }
 
@@ -682,6 +699,44 @@ code {
 
 .attachment-list button {
   padding: 0 5px;
+}
+
+.composer .attachment-list {
+  max-height: 132px;
+  overflow: auto;
+}
+
+.attachment-list .attachment-thumbnail {
+  display: block;
+  flex: none;
+  width: 58px;
+  min-height: 0;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.attachment-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attachment-preview {
+  width: min(960px, calc(100% - 32px));
+}
+
+.attachment-preview h2 {
+  overflow-wrap: anywhere;
+}
+
+.attachment-preview > img {
+  display: block;
+  max-width: 100%;
+  max-height: 72vh;
+  margin: 12px auto 0;
+  object-fit: contain;
 }
 
 .attachment-status {
@@ -1135,17 +1190,43 @@ code {
   white-space: nowrap;
 }
 
-@media (max-width: 720px) {
+@container (max-width: 580px) {
   .workspace-header, .message-feed, .composer-dock {
     padding-inline: 12px;
   }
 
-  .workspace-header, .billing {
-    flex-wrap: wrap;
+  .workspace-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
   }
 
   .billing {
+    grid-column: 1 / -1;
     margin-left: 0;
+    justify-content: space-between;
+  }
+
+  .composer-toolbar {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+
+  .composer-mode {
+    min-width: 0;
+    max-width: 94px;
+  }
+}
+
+@container (max-width: 330px) {
+  .composer-toolbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .composer-toolbar .model-picker {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 

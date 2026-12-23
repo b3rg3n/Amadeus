@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import type { ChatEvent, ChatRequest } from '../shared/chat';
+import { attachmentsSchema, decodeAttachment } from '../shared/attachment';
 import { ChatRunner } from './chat-runner';
 import { streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
 
@@ -10,6 +11,24 @@ function request(): ChatRequest {
     messages: [{ role: 'user', content: 'Привет' }],
   };
 }
+
+it('передаёт Markdown, JSON и PDF вместе и принимает больше четырёх вложений', () => {
+  const markdown = `# Документ\n${'a'.repeat(130 * 1024)}`;
+  const json = '{"status":"ready"}';
+  const pdf = Buffer.from('%PDF-1.7\n');
+  const binary = Buffer.from([0, 1, 2]);
+  const files = [
+    ['readme.md', Buffer.from(markdown)], ['data.json', Buffer.from(json)], ['report.pdf', pdf],
+    ['notes.txt', Buffer.from('notes')], ['fixture.bin', binary],
+  ] as const;
+  const attachments = attachmentsSchema.parse(files.map(([name, bytes]) => decodeAttachment(name, bytes, () => bytes.toString('base64'))));
+  expect(toCompletionMessage({ role: 'user', content: '', attachments })).toEqual({ role: 'user', content: [
+    { type: 'text', text: `Файл "readme.md":\n${markdown}\n\nФайл "data.json":\n${json}` },
+    { type: 'file', file: { filename: 'report.pdf', file_data: `data:application/pdf;base64,${pdf.toString('base64')}` } },
+    { type: 'text', text: 'Файл "notes.txt":\nnotes' },
+    { type: 'file', file: { filename: 'fixture.bin', file_data: 'data:application/octet-stream;base64,AAEC' } },
+  ] });
+});
 
 it('передаёт текстовые вложения строкой и бинарные вложения в частях сообщения', () => {
   const text = { name: 'notes.txt', type: 'text', content: 'Заметки' } as const;
