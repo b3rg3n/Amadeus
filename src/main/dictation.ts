@@ -1,0 +1,243 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DICTATION_SAMPLE_RATE, MAX_DICTATION_BYTES, WAV_HEADER_BYTES,
+  type DictationGpu, type DictationHardware, type DictationResult, type DictationSettings, type WhisperModelId, type WhisperRuntimeStatus } from '../shared/dictation';
+import type { WhisperModels } from './whisper-models';
+import { WhisperRuntime, whisperEnvironment } from './whisper-runtime';
+
+const automaticThreads = () => Math.max(1, Math.min(8, Math.ceil(availableParallelism() / 2)));
+
+export function selectGpu(settings: DictationSettings, gpus: DictationGpu[]) {
+  if (settings.device === 'cpu') return;
+  if (settings.device === 'vulkan' && settings.gpu !== null) return gpus.find(({ id }) => id === settings.gpu);
+  return [...gpus].sort((a, b) => b.memoryBytes - a.memoryBytes || a.id - b.id)[0];
+}
+
+function initialPrompt(settings: DictationSettings) {
+  return [settings.prompt, settings.terms].map((text) => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
+}
+
+export function whisperArguments(model: string, settings: DictationSettings, threads: number, gpu?: DictationGpu) {
+  const prompt = initialPrompt(settings);
+  return ['-m', model, '-f', '-', '-l', settings.language, '-t', String(settings.threads ?? threads),
+    '-bs', String(settings.beamSize), '-nt', '-otxt', '-of', '-',
+    ...(gpu ? ['-dev', String(gpu.id)] : ['-ng']), ...(prompt ? ['--prompt', prompt] : [])];
+}
+
+export async function withCpuFallback<T>(gpu: DictationGpu | undefined, requested: DictationSettings['device'], signal: AbortSignal,
+  run: (gpu?: DictationGpu) => Promise<T>) {
+  if (gpu) {
+    try {
+      return { result: await run(gpu), gpu, fallback: false };
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  return { result: await run(), gpu: undefined, fallback: Boolean(gpu) || requested === 'vulkan' };
+}
+
+export function dictationTimings(stderr: string, audioMs: number, totalMs: number, processMs: number) {
+  const load = stderr.match(/^whisper_print_timings:\s+load time =\s+([\d.]+) ms/m);
+  const loadMs = load ? Number(load[1]) : undefined;
+  const stages = [...stderr.matchAll(/^whisper_print_timings:\s+(?:mel|sample|encode|decode|batchd|prompt) time =\s+([\d.]+) ms/gm)];
+  const processingMs = stages.length ? stages.reduce((sum, stage) => sum + Number(stage[1]), 0) : Math.max(0, processMs - (loadMs ?? 0));
+  return { audioMs, loadMs, processingMs, totalMs, rtf: processingMs / audioMs };
+}
+
+function runProcess(exe: string, cwd: string, args: string[], timeout: number, signal: AbortSignal, audio?: Buffer) {
+  return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
+    const child = spawn(exe, args, { cwd, env: whisperEnvironment(), windowsHide: true, signal });
+    let failed = false;
+    const timer = setTimeout(() => { failed = true; child.kill(); }, timeout);
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (value: string) => {
+      stdout += value;
+      if (stdout.length > 256 * 1024) { failed = true; child.kill(); }
+    });
+    child.stderr.setEncoding('utf8').on('data', (value: string) => {
+      stderr = (stderr + value).slice(-256 * 1024);
+    });
+    child.stdin.on('error', () => {});
+    child.on('error', () => { failed = true; });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      // Never expose native stderr, arguments, or recognized text in errors/logs.
+      if (signal.aborted) reject(signal.reason);
+      else if (failed || code !== 0) reject(new Error('Whisper не смог обработать запись. Проверьте настройки или выберите модель меньшего размера.'));
+      else resolve({ stdout, stderr });
+    });
+    child.stdin.end(audio);
+  });
+}
+
+export function runtimeConfiguration(settings: DictationSettings) {
+  return settings.enabled && settings.keepLoaded ? `${settings.model}:${settings.device}:${settings.gpu ?? ''}` : undefined;
+}
+
+export function requiresWhisperUnload(previous: DictationSettings, current: DictationSettings) {
+  return previous.model !== current.model || previous.device !== current.device || previous.gpu !== current.gpu
+    || (previous.keepLoaded && !current.keepLoaded) || (previous.enabled && !current.enabled);
+}
+
+export class Dictation {
+  private controller?: AbortController;
+  private pending?: Promise<DictationResult>;
+  private hardwareProbe?: Promise<DictationHardware>;
+  private readonly lifetime = new AbortController();
+  private readonly runtime: WhisperRuntime;
+  private maintenance?: Promise<void>;
+  private activeModel?: WhisperModelId;
+
+  constructor(private readonly directory: string, private readonly models: WhisperModels, publish: (status: WhisperRuntimeStatus) => void) {
+    this.runtime = new WhisperRuntime(directory, publish);
+  }
+
+  getStatus() { return this.runtime.getStatus(); }
+
+  async available() {
+    if (process.platform !== 'win32' || process.arch !== 'x64') return false;
+    return (await stat(join(this.directory, 'cpu', 'whisper-cli.exe')).catch(() => undefined))?.isFile() ?? false;
+  }
+
+  hardware(): Promise<DictationHardware> {
+    return this.hardwareProbe ??= this.probe();
+  }
+
+  private async probe(): Promise<DictationHardware> {
+    const threads = automaticThreads();
+    const gpus: DictationGpu[] = [];
+    if (await this.available() && !this.lifetime.signal.aborted) {
+      const directory = join(this.directory, 'vulkan');
+      const result = await runProcess(join(directory, 'whisper-devices.exe'), directory, [], 8_000, this.lifetime.signal).catch(() => undefined);
+      for (const match of result?.stdout.matchAll(/^(\d+)\t(\d+)\t([^\r\n]+)\r?$/gm) ?? []) {
+        gpus.push({ id: Number(match[1]), memoryBytes: Number(match[2]), name: match[3].trim() });
+      }
+    }
+    return { gpus, threads };
+  }
+
+  async cancel() {
+    this.controller?.abort();
+    await this.pending?.catch(() => {});
+  }
+
+  configure(previous: DictationSettings, current: DictationSettings) {
+    if (requiresWhisperUnload(previous, current)) return this.unload();
+  }
+
+  unload() {
+    return this.maintain();
+  }
+
+  async removeModel(id: WhisperModelId) {
+    await this.maintain(id);
+  }
+
+  private maintain(remove?: WhisperModelId): Promise<void> {
+    const work = async () => {
+      if (!remove || this.activeModel === remove || this.runtime.model === remove) {
+        this.controller?.abort();
+        await Promise.all([this.runtime.unload(), this.pending?.catch(() => {})]);
+      }
+      if (remove) await this.models.remove(remove);
+    };
+    const task = this.maintenance ? this.maintenance.catch(() => {}).then(work) : work();
+    this.maintenance = task;
+    return task.finally(() => { if (this.maintenance === task) this.maintenance = undefined; });
+  }
+
+  async dispose() {
+    this.lifetime.abort();
+    this.controller?.abort();
+    await Promise.all([this.runtime.dispose(), this.pending?.catch(() => {}), this.maintenance?.catch(() => {}), this.hardwareProbe]);
+  }
+
+  async transcribe(input: unknown, settings: DictationSettings): Promise<DictationResult> {
+    if (this.lifetime.signal.aborted) throw new Error('Приложение закрывается.');
+    if (this.pending || this.maintenance) throw new Error('Диктовка уже обрабатывается или выгружает модель.');
+    if (!settings.enabled) throw new Error('Диктовка выключена в настройках.');
+    if (!(input instanceof ArrayBuffer) || input.byteLength <= WAV_HEADER_BYTES || input.byteLength > MAX_DICTATION_BYTES) {
+      throw new Error('Некорректная запись для диктовки.');
+    }
+    const audio = Buffer.from(input);
+    if (audio.toString('ascii', 0, 4) !== 'RIFF' || audio.readUInt32LE(4) !== audio.length - 8
+      || audio.toString('ascii', 8, 16) !== 'WAVEfmt ' || audio.readUInt32LE(16) !== 16
+      || audio.readUInt16LE(20) !== 1 || audio.readUInt16LE(22) !== 1 || audio.readUInt32LE(24) !== DICTATION_SAMPLE_RATE
+      || audio.readUInt32LE(28) !== DICTATION_SAMPLE_RATE * 2 || audio.readUInt16LE(32) !== 2 || audio.readUInt16LE(34) !== 16
+      || audio.toString('ascii', 36, 40) !== 'data' || audio.length % 2 || audio.readUInt32LE(40) !== audio.length - WAV_HEADER_BYTES) {
+      throw new Error('Некорректный формат записи.');
+    }
+
+    const controller = new AbortController();
+    this.controller = controller;
+    this.activeModel = settings.model;
+    this.pending = this.run(audio, settings, controller.signal);
+    try {
+      return await this.pending;
+    } finally {
+      this.pending = undefined;
+      this.controller = undefined;
+      this.activeModel = undefined;
+    }
+  }
+
+  private async run(audio: Buffer, settings: DictationSettings, signal: AbortSignal): Promise<DictationResult> {
+    const started = performance.now();
+    if (!await this.available()) throw new Error('Движок Whisper не установлен.');
+    const { gpus, threads } = settings.device === 'cpu'
+      ? { gpus: [], threads: automaticThreads() }
+      : await this.hardware();
+    const gpu = selectGpu(settings, gpus);
+    signal.throwIfAborted();
+    const key = runtimeConfiguration(settings);
+    if (!key) await this.runtime.unload();
+    let singleUseFallback = false;
+    const audioMs = (audio.length - WAV_HEADER_BYTES) * 1000 / (DICTATION_SAMPLE_RATE * 2);
+    return this.models.withModel(settings.model, signal, async (model) => {
+      const stats = { model: settings.model, requested: settings.device, requestedGpu: gpu?.name };
+      if (key) {
+        const options = `${settings.language} ${settings.threads ?? threads} ${settings.beamSize}\n${initialPrompt(settings)}\n`;
+        try {
+          const result = await this.runtime.transcribe(key, settings.model, model, gpu, options, audio, signal);
+          return { text: result.text, stats: { ...stats, backend: result.gpu ? 'vulkan' : 'cpu', deviceName: result.gpu?.name,
+            fallback: !result.gpu && (Boolean(gpu) || settings.device === 'vulkan'), reused: result.reused, audioMs,
+            loadMs: result.loadMs, processingMs: result.processingMs, totalMs: performance.now() - started, rtf: result.processingMs / audioMs } };
+        } catch {
+          signal.throwIfAborted();
+          if (gpu) {
+            try {
+              const result = await this.runtime.transcribe(key, settings.model, model, undefined, options, audio, signal);
+              return { text: result.text, stats: { ...stats, backend: 'cpu', fallback: true, reused: result.reused, audioMs,
+                loadMs: result.loadMs, processingMs: result.processingMs, totalMs: performance.now() - started, rtf: result.processingMs / audioMs } };
+            } catch { signal.throwIfAborted(); }
+          }
+          singleUseFallback = true;
+        }
+      }
+      const temp = await mkdtemp(join(tmpdir(), 'amadeus-dictation-'));
+      try {
+        const { result, gpu: used, fallback } = await withCpuFallback(gpu, settings.device, signal, async (device) => {
+          const directory = join(this.directory, device ? 'vulkan' : 'cpu');
+          const argumentsFile = join(temp, 'arguments.txt');
+          // The response file preserves UTF-8 context on Windows. Audio and text stay in pipes.
+          await writeFile(argumentsFile, whisperArguments(model, settings, threads, device).join('\n'), { signal });
+          const launch = performance.now();
+          const { stdout, stderr } = await runProcess(join(directory, 'whisper-cli.exe'), temp, ['@arguments.txt'], device ? 180_000 : 600_000, signal, audio);
+          if (device && !/^whisper_backend_init_gpu: using Vulkan\d+ backend\s*$/mi.test(stderr)) {
+            throw new Error('Vulkan не инициализирован.');
+          }
+          if (device && /failed to initialize|no GPU found/i.test(stderr)) throw new Error('Vulkan не инициализирован.');
+          return { text: stdout.trim(), stderr, elapsed: performance.now() - launch };
+        });
+        return { text: result.text, stats: { ...stats,
+          backend: used ? 'vulkan' : 'cpu', deviceName: used?.name, fallback, singleUseFallback,
+          ...dictationTimings(result.stderr, audioMs, performance.now() - started, result.elapsed) } };
+      } finally {
+        await rm(temp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      }
+    });
+  }
+}

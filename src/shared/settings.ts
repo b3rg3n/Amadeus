@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dictationSettingsSchema } from './dictation';
 
 export const HEX_ACCENT_PATTERN = /^#[0-9a-fA-F]{6}$/;
 export const MIN_SURFACE_OPACITY = 20;
@@ -9,6 +10,7 @@ export const DEFAULT_SETTINGS = {
   surfaceOpacity: MAX_SURFACE_OPACITY,
   windowBackground: 'solid',
   interfaceStyle: 'classic',
+  dictation: dictationSettingsSchema.parse({}),
 } as const;
 
 export const settingsSchema = z.object({
@@ -17,6 +19,7 @@ export const settingsSchema = z.object({
     .default(DEFAULT_SETTINGS.surfaceOpacity),
   windowBackground: z.enum(['solid', 'system']).default(DEFAULT_SETTINGS.windowBackground),
   interfaceStyle: z.enum(['classic', 'liquid-glass']).default(DEFAULT_SETTINGS.interfaceStyle),
+  dictation: dictationSettingsSchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;

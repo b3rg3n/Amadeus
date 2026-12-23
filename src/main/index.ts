@@ -1,11 +1,25 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
   PASTE_ATTACHMENTS_CHANNEL,
+  DICTATION_AVAILABLE_CHANNEL,
+  TRANSCRIBE_DICTATION_CHANNEL,
+  CANCEL_DICTATION_CHANNEL,
+  DICTATION_HARDWARE_CHANNEL,
+  WHISPER_STATUS_CHANNEL,
+  GET_WHISPER_STATUS_CHANNEL,
+  UNLOAD_WHISPER_CHANNEL,
+  DICTATION_SHUTDOWN_CHANNEL,
+  LIST_WHISPER_MODELS_CHANNEL,
+  DOWNLOAD_WHISPER_MODEL_CHANNEL,
+  CANCEL_WHISPER_DOWNLOAD_CHANNEL,
+  DELETE_WHISPER_MODEL_CHANNEL,
+  WHISPER_PROGRESS_CHANNEL,
+  COPY_TEXT_CHANNEL,
   STOP_CHAT_CHANNEL,
   DECIDE_EDIT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
@@ -40,6 +54,9 @@ import { DEFAULT_SETTINGS, getWindowMaterial } from '../shared/settings';
 import { renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { readClipboardAttachments } from './clipboard-attachments';
+import { Dictation } from './dictation';
+import { WhisperModels } from './whisper-models';
+import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { ProjectTools } from './project-tools';
 import { ProjectConsent } from './project-consent';
 import { SettingsStore } from './settings-store';
@@ -83,6 +100,7 @@ app.whenReady().then(async () => {
     return DEFAULT_SETTINGS;
   });
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
+  let savedDictation = initialSettings.dictation;
 
   nativeTheme.themeSource = 'dark';
   const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
@@ -106,6 +124,19 @@ app.whenReady().then(async () => {
   });
 
   const { webContents } = window;
+  const whisperDirectory = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'whisper');
+  const whisperModels = new WhisperModels(whisperDirectory, join(app.getPath('userData'), 'models', 'whisper'), (progress) => {
+    if (canSendEvent()) webContents.send(WHISPER_PROGRESS_CHANNEL, progress);
+  });
+  const dictation = new Dictation(whisperDirectory, whisperModels, (status) => {
+    if (canSendEvent()) webContents.send(WHISPER_STATUS_CHANNEL, status);
+  });
+  webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === 'media' && contents === webContents && contents.getURL() === rendererUrl && details.isMainFrame && details.mediaType === 'audio');
+  webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(permission === 'media' && contents === webContents && contents.getURL() === rendererUrl
+      && details.isMainFrame && 'mediaTypes' in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
+  });
   app.on('second-instance', () => {
     if (window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
@@ -137,6 +168,9 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_SETTINGS_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const saved = await settings.save(input);
+    const previousDictation = savedDictation;
+    savedDictation = saved.dictation;
+    await dictation.configure(previousDictation, savedDictation);
     const material = getWindowMaterial(saved, systemBackgroundAvailable);
     if (material !== activeMaterial && !window.isDestroyed()) {
       window.setBackgroundColor(material === 'none' ? SOLID_BACKGROUND : '#00000000');
@@ -294,23 +328,87 @@ app.whenReady().then(async () => {
   let preparing = false;
   let rendererGeneration = 0;
   let quitting = false;
+  let quitReady = false;
   function interruptChat() {
     rendererGeneration++;
     chat.dispose();
     return workspace.interrupt();
   }
-  webContents.on('render-process-gone', () => { void interruptChat().catch(notifyHistoryError); });
+  webContents.on('render-process-gone', () => {
+    void dictation.cancel();
+    void whisperModels.cancel();
+    void interruptChat().catch(notifyHistoryError);
+  });
   webContents.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) {
+      void dictation.cancel();
+      void whisperModels.cancel();
+    }
     if (event.isMainFrame && !event.isSameDocument && (chat.running || preparing)) {
       void interruptChat().catch(notifyHistoryError);
     }
   });
   app.on('before-quit', (event) => {
-    if (quitting) return;
+    if (quitReady) return;
     event.preventDefault();
+    if (quitting) return;
     quitting = true;
+    if (canSendEvent()) webContents.send(DICTATION_SHUTDOWN_CHANNEL);
     resetBilling();
-    void interruptChat().catch(notifyHistoryError).finally(() => app.quit());
+    void Promise.allSettled([dictation.dispose(), whisperModels.cancel(), interruptChat().catch(notifyHistoryError)]).then(() => {
+      quitReady = true;
+      app.quit();
+    });
+  });
+  ipcMain.handle(DICTATION_AVAILABLE_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return dictation.available();
+  });
+  ipcMain.handle(TRANSCRIBE_DICTATION_CHANNEL, (event, audio: unknown, testSettings?: unknown) => {
+    assertTrustedSender(event);
+    const config = testSettings === undefined ? savedDictation : dictationSettingsSchema.parse(testSettings);
+    if (quitting) throw new Error('Приложение закрывается.');
+    return dictation.transcribe(audio, { ...config, keepLoaded: config.keepLoaded && savedDictation.enabled && savedDictation.keepLoaded });
+  });
+  ipcMain.handle(CANCEL_DICTATION_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return dictation.cancel();
+  });
+  ipcMain.handle(DICTATION_HARDWARE_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return dictation.hardware();
+  });
+  ipcMain.handle(GET_WHISPER_STATUS_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return dictation.getStatus();
+  });
+  ipcMain.handle(UNLOAD_WHISPER_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    if (!quitting) return dictation.unload();
+  });
+  ipcMain.handle(LIST_WHISPER_MODELS_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return whisperModels.list();
+  });
+  ipcMain.handle(DOWNLOAD_WHISPER_MODEL_CHANNEL, (event, id: unknown) => {
+    assertTrustedSender(event);
+    if (quitting) throw new Error('Приложение закрывается.');
+    return whisperModels.start(modelIdSchema.parse(id));
+  });
+  ipcMain.handle(CANCEL_WHISPER_DOWNLOAD_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return whisperModels.cancel();
+  });
+  ipcMain.handle(DELETE_WHISPER_MODEL_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    const id = modelIdSchema.parse(input);
+    if (quitting) throw new Error('Приложение закрывается.');
+    return dictation.removeModel(id);
+  });
+  ipcMain.handle(COPY_TEXT_CHANNEL, (event, text: unknown) => {
+    assertTrustedSender(event);
+    if (typeof text !== 'string' || text.length > 8 * 1024 ** 2) throw new Error('Некорректный текст для копирования.');
+    clipboard.writeText(text);
   });
   ipcMain.handle(PASTE_ATTACHMENTS_CHANNEL, (event) => {
     assertTrustedSender(event);

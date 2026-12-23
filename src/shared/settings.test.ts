@@ -3,7 +3,8 @@ import { getWindowMaterial, settingsSchema } from './settings';
 
 describe('Схема настроек', () => {
   it('использует #E4002B и 100% по умолчанию', () => {
-    expect(settingsSchema.parse({})).toEqual({ accent: '#E4002B', surfaceOpacity: 100, windowBackground: 'solid', interfaceStyle: 'classic' });
+    expect(settingsSchema.parse({})).toMatchObject({ accent: '#E4002B', surfaceOpacity: 100, windowBackground: 'solid', interfaceStyle: 'classic',
+      dictation: { enabled: true, language: 'ru', device: 'auto', model: 'base-q5_1' } });
   });
 
   it('принимает шестизначный HEX-цвет', () => {

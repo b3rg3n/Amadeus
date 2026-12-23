@@ -9,7 +9,9 @@
     "predev": "install-electron",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "prepare:whisper": "pwsh -NoProfile -File scripts/prepare-whisper.ps1",
+    "prepare:whisper:vulkan": "pwsh -NoProfile -File scripts/build-whisper-vulkan.ps1",
+    "dist:win": "npm run prepare:whisper && npm run prepare:whisper:vulkan && npm run build && electron-builder --win nsis --x64 --publish never",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "check": "npm run typecheck && npm run test -- --run"
@@ -19,7 +21,8 @@
     "files": ["out/main/**", "out/preload/**", "out/renderer/**"],
     "win": {
       "target": "nsis",
-      "signExecutable": false
+      "signExecutable": false,
+      "extraResources": [{ "from": "whisper", "to": "whisper", "filter": ["ggml-base-q5_1.bin", "LICENSE-whisper.txt", "cpu/*.{exe,dll}", "vulkan/*.{exe,dll}"] }]
     },
     "nsis": {
       "oneClick": false,

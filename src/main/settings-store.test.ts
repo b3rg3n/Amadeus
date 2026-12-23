@@ -26,7 +26,8 @@ describe('Хранилище настроек', () => {
   });
 
   it('загружает сохранённые настройки после перезапуска', async () => {
-    const settings = { accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system', interfaceStyle: 'liquid-glass' };
+    const settings = { accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system', interfaceStyle: 'liquid-glass',
+      dictation: { ...DEFAULT_SETTINGS.dictation, model: 'large-v3-turbo', device: 'vulkan', gpu: 1, language: 'auto', threads: 7, terms: 'Amadeus', statistics: true, keepLoaded: true } };
     await expect(store.save(settings)).resolves.toEqual(settings);
     await expect(new SettingsStore(directory).load()).resolves.toEqual(settings);
     expect(await readdir(directory)).toEqual(['settings.json']);
@@ -35,6 +36,13 @@ describe('Хранилище настроек', () => {
   it('загружает файл предыдущей версии без режима фона окна', async () => {
     await writeFile(filePath, '{"accent":"#123456","surfaceOpacity":80}', 'utf8');
     await expect(store.load()).resolves.toEqual({ ...DEFAULT_SETTINGS, accent: '#123456', surfaceOpacity: 80 });
+    expect(await readdir(directory)).toEqual(['settings.json']);
+  });
+
+  it('добавляет параметры диктовки к существующему профилю без потери оформления', async () => {
+    await writeFile(filePath, JSON.stringify({ accent: '#123456', surfaceOpacity: 75, windowBackground: 'system', interfaceStyle: 'liquid-glass' }));
+    await expect(store.load()).resolves.toMatchObject({ accent: '#123456', surfaceOpacity: 75, windowBackground: 'system', interfaceStyle: 'liquid-glass',
+      dictation: { enabled: true, model: 'base-q5_1', device: 'auto', language: 'ru', keepLoaded: false } });
     expect(await readdir(directory)).toEqual(['settings.json']);
   });
 

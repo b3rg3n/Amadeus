@@ -671,6 +671,68 @@ code {
   margin-right: auto;
 }
 
+.composer-input-tools {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.dictation-button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--active-fill);
+}
+
+.dictation-settings {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.dictation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+  margin-block: 8px;
+}
+
+.dictation-settings label:not(.dictation-check) {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dictation-settings textarea {
+  resize: vertical;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.dictation-settings p,
+.dictation-statistics {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dictation-actions,
+.copy-text {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dictation-model,
+.dictation-test-result {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.dictation-model small {
+  display: block;
+}
+
 .attachment-list {
   display: flex;
   flex-wrap: wrap;

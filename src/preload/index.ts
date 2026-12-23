@@ -4,6 +4,20 @@ import {
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
   PASTE_ATTACHMENTS_CHANNEL,
+  DICTATION_AVAILABLE_CHANNEL,
+  TRANSCRIBE_DICTATION_CHANNEL,
+  CANCEL_DICTATION_CHANNEL,
+  DICTATION_HARDWARE_CHANNEL,
+  WHISPER_STATUS_CHANNEL,
+  GET_WHISPER_STATUS_CHANNEL,
+  UNLOAD_WHISPER_CHANNEL,
+  DICTATION_SHUTDOWN_CHANNEL,
+  LIST_WHISPER_MODELS_CHANNEL,
+  DOWNLOAD_WHISPER_MODEL_CHANNEL,
+  CANCEL_WHISPER_DOWNLOAD_CHANNEL,
+  DELETE_WHISPER_MODEL_CHANNEL,
+  WHISPER_PROGRESS_CHANNEL,
+  COPY_TEXT_CHANNEL,
   STOP_CHAT_CHANNEL,
   DECIDE_EDIT_CHANNEL,
   LIST_PLUSVIBE_MODELS_CHANNEL,
@@ -57,6 +71,32 @@ const amadeus: AmadeusApi = {
   },
   startChat: (request) => ipcRenderer.invoke(START_CHAT_CHANNEL, request),
   pasteAttachments: () => ipcRenderer.invoke(PASTE_ATTACHMENTS_CHANNEL),
+  dictationAvailable: () => ipcRenderer.invoke(DICTATION_AVAILABLE_CHANNEL),
+  transcribeDictation: (audio, testSettings) => ipcRenderer.invoke(TRANSCRIBE_DICTATION_CHANNEL, audio, testSettings),
+  cancelDictation: () => ipcRenderer.invoke(CANCEL_DICTATION_CHANNEL),
+  dictationHardware: () => ipcRenderer.invoke(DICTATION_HARDWARE_CHANNEL),
+  getWhisperStatus: () => ipcRenderer.invoke(GET_WHISPER_STATUS_CHANNEL),
+  onWhisperStatus: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, status: Parameters<typeof listener>[0]) => listener(status);
+    ipcRenderer.on(WHISPER_STATUS_CHANNEL, receive);
+    return () => ipcRenderer.removeListener(WHISPER_STATUS_CHANNEL, receive);
+  },
+  unloadWhisper: () => ipcRenderer.invoke(UNLOAD_WHISPER_CHANNEL),
+  onDictationShutdown: (listener) => {
+    const receive = () => listener();
+    ipcRenderer.on(DICTATION_SHUTDOWN_CHANNEL, receive);
+    return () => ipcRenderer.removeListener(DICTATION_SHUTDOWN_CHANNEL, receive);
+  },
+  listWhisperModels: () => ipcRenderer.invoke(LIST_WHISPER_MODELS_CHANNEL),
+  downloadWhisperModel: (id) => ipcRenderer.invoke(DOWNLOAD_WHISPER_MODEL_CHANNEL, id),
+  cancelWhisperDownload: () => ipcRenderer.invoke(CANCEL_WHISPER_DOWNLOAD_CHANNEL),
+  deleteWhisperModel: (id) => ipcRenderer.invoke(DELETE_WHISPER_MODEL_CHANNEL, id),
+  onWhisperProgress: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value);
+    ipcRenderer.on(WHISPER_PROGRESS_CHANNEL, receive);
+    return () => ipcRenderer.removeListener(WHISPER_PROGRESS_CHANNEL, receive);
+  },
+  copyText: (text) => ipcRenderer.invoke(COPY_TEXT_CHANNEL, text),
   stopChat: (ids) => ipcRenderer.invoke(STOP_CHAT_CHANNEL, ids),
   decideEdit: (input) => ipcRenderer.invoke(DECIDE_EDIT_CHANNEL, input),
   openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),

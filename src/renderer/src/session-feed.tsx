@@ -65,7 +65,7 @@ export function SessionFeed({ session, ready, pendingEdit, editOutcome, onEditDe
               <article className="message message-assistant">
                 <h2 className="message-author"><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
                 <ActivityLog entries={turn.activity ?? []} running={turn.status === 'running'} reviewing={pendingEdit?.runId === turn.runId} />
-                {turn.answer && <MessageMarkdown text={turn.answer} />}
+                {turn.answer && <MessageMarkdown text={turn.answer} streaming={turn.status === 'running'} />}
                 {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
                   ? <EditPreviewCard key={pendingEdit.preview.proposalId} preview={pendingEdit.preview} onDecision={(decision) => onEditDecision(pendingEdit, decision)} />

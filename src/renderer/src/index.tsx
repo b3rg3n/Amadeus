@@ -16,11 +16,14 @@ import { SessionFeed } from './session-feed';
 import { useWorkspace } from './use-workspace';
 import { useAttachments } from './use-attachments';
 import { AttachmentList } from './attachment-list';
+import { useDictation } from './use-dictation';
+import { DictationPanel, DictationStatistics } from './dictation-settings';
 import './styles.css';
 
 const settingsTabs = [
   { id: 'appearance', label: 'Внешний вид' },
   { id: 'api', label: 'API и модели' },
+  { id: 'dictation', label: 'Диктовка' },
 ] as const;
 
 function App() {
@@ -56,6 +59,7 @@ function App() {
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
   const attachments = useAttachments(session?.id);
+  const dictation = useDictation();
   const fileInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
@@ -78,7 +82,7 @@ function App() {
   const draft = session ? drafts[session.id] ?? '' : '';
   const canEnableSearch = mode === 'web' && providerId === PLUSVIBE_PROFILE.id;
   const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
-  const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading
+  const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
     && !history.runningId && !history.busy && !providerSwitching && !modeError
     && (!activeProfile?.useKey || activeProfile.hasKey));
   const settingsBusy = saving || connectionBusy || compatibleBusy || providerSwitching;
@@ -141,14 +145,31 @@ function App() {
   }
 
   function cancelSettings() {
-    if (!settingsBusy) setSettingsOpen(false);
+    if (settingsBusy) return;
+    if (dictation.owner === 'test' && dictation.phase !== 'idle') void dictation.cancel();
+    setSettingsOpen(false);
+  }
+
+  function changeSettingsTab(tab: typeof settingsTab) {
+    if (tab !== 'dictation' && dictation.owner === 'test' && dictation.phase !== 'idle') void dictation.cancel();
+    setSettingsTab(tab);
   }
 
   async function saveSettings(next: Settings) {
     setSaving(true);
     try {
-      setSettings(await window.amadeus.saveSettings(next));
+      setSettings(await window.amadeus.saveSettings({ ...next, dictation: settings?.dictation ?? DEFAULT_SETTINGS.dictation }));
       setSettingsOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveDictationSettings() {
+    if (!settings) return;
+    setSaving(true);
+    try {
+      setSettings(await window.amadeus.saveSettings({ ...settings, dictation: preview.dictation }));
     } finally {
       setSaving(false);
     }
@@ -285,6 +306,7 @@ function App() {
             <textarea
               ref={messageInput}
               id="message"
+              data-session-id={session?.id}
               rows={3}
               placeholder="Напишите сообщение…"
               value={draft}
@@ -299,6 +321,17 @@ function App() {
             {!!attachments.files.length && <AttachmentList files={attachments.files} onRemove={(file) => attachments.remove([file])} />}
             {attachments.loading && <p role="status" className="attachment-status">Читаем вложения…</p>}
             {attachments.error && <p role="alert" className="attachment-status">{attachments.error}</p>}
+            {dictation.owner === 'composer' && dictation.error && <p role="alert" className="attachment-status">{dictation.error}</p>}
+            {dictation.owner === 'composer' && dictation.stats?.fallback && <p role="status" className="attachment-status">Vulkan недоступен для этой записи — распознано на CPU.</p>}
+            {dictation.owner === 'composer' && dictation.stats?.singleUseFallback && <p role="status" className="attachment-status">Постоянный процесс Whisper недоступен — запись распознана в одноразовом режиме.</p>}
+            {dictation.owner === 'composer' && dictation.stats && settings?.dictation.statistics && <DictationStatistics stats={dictation.stats} />}
+            {dictation.owner === 'composer' && dictation.phase !== 'idle' && <div className="dictation-actions">
+              <p role="status" className="attachment-status">
+              {dictation.phase === 'starting' ? 'Подключаем микрофон…' : dictation.phase === 'recording'
+                ? 'Запись… Нажмите микрофон ещё раз, чтобы закончить.' : 'Whisper распознаёт запись…'}
+              </p>
+              <button type="button" onClick={() => void dictation.cancel()}>Отменить диктовку</button>
+            </div>}
             <div className="composer-toolbar">
               <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
@@ -306,12 +339,32 @@ function App() {
                 if (files.length) void attachments.add(files);
                 messageInput.current?.focus();
               }} />
+              <div className="composer-input-tools">
               <button type="button" className="attach-button" aria-label="Прикрепить файлы" title="Прикрепить файлы"
                 disabled={!session || attachments.loading} onClick={() => fileInput.current?.click()}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                   <path d="m20.8 11.6-8.7 8.7a5 5 0 0 1-7.1-7.1l9.4-9.4a3.4 3.4 0 0 1 4.8 4.8l-9.4 9.4a1.7 1.7 0 0 1-2.4-2.4l8.7-8.7" />
                 </svg>
               </button>
+              {dictation.available && (settings?.dictation.enabled || (dictation.owner === 'composer' && dictation.phase !== 'idle')) && <button type="button" className="attach-button dictation-button"
+                aria-label={dictation.phase === 'recording' ? 'Остановить диктовку' : 'Диктовать сообщение'}
+                title={dictation.phase === 'recording' ? 'Остановить диктовку' : 'Диктовать сообщение'}
+                aria-pressed={dictation.phase === 'recording'}
+                disabled={dictation.phase === 'starting' || dictation.phase === 'transcribing' || (dictation.owner === 'test' && dictation.phase !== 'idle') || (!session && dictation.phase !== 'recording')}
+                onClick={() => void dictation.toggle('composer', ({ text }) => {
+                  if (!session || !text) return;
+                  setDrafts((current) => {
+                    const existing = current[session.id] ?? '';
+                    return { ...current, [session.id]: existing && !/\s$/.test(existing) ? `${existing} ${text}` : existing + text };
+                  });
+                  if (messageInput.current?.dataset.sessionId === session.id) messageInput.current.focus();
+                })}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="12" rx="3" />
+                  <path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6" />
+                </svg>
+              </button>}
+              </div>
               <select className="composer-mode" aria-label="Режим" aria-describedby="chat-mode-description" value={mode}
                 disabled={!session || Boolean(history.runningId) || providerSwitching}
                 onChange={(event) => {
@@ -391,12 +444,12 @@ function App() {
             if (next < 0 || settingsBusy) return;
             event.preventDefault();
             const id = settingsTabs[next].id;
-            setSettingsTab(id);
+            changeSettingsTab(id);
             event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${id}`)?.focus();
           }}>
             {settingsTabs.map(({ id, label }) => <button type="button" key={id} role="tab" id={`settings-tab-${id}`}
               aria-controls={`settings-panel-${id}`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1}
-              disabled={settingsBusy} onClick={() => setSettingsTab(id)}>{label}</button>)}
+              disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>{label}</button>)}
           </div>
           <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
             {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
@@ -443,6 +496,12 @@ function App() {
             </div>}
           </section>
         </>}
+          {settings ? <DictationPanel visible={settingsOpen && settingsTab === 'dictation'} value={preview.dictation} saved={settings.dictation}
+            saving={saving} onChange={(dictation) => setPreview((current) => ({ ...current, dictation }))}
+            onSave={saveDictationSettings} dictation={dictation} />
+            : <section id="settings-panel-dictation" role="tabpanel" aria-labelledby="settings-tab-dictation" hidden={settingsTab !== 'dictation'}>
+              <p role="alert">Не удалось загрузить настройки диктовки.</p>
+            </section>}
       </Dialog>
     </div>
   );

@@ -1,28 +1,50 @@
-import { memo, useState } from 'react';
+import { createContext, memo, useContext, useLayoutEffect, useRef, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { parseMessageLink } from '../../shared/message-link';
 
-export function MessageCode({ code, label = 'Код' }: { code: string; label?: string }) {
+function CopyCode({ text }: { text: string }) {
   const [copyResult, setCopyResult] = useState('');
 
-  async function copyCode() {
+  async function copy() {
     try {
-      await navigator.clipboard.writeText(code);
+      await window.amadeus.copyText(text);
       setCopyResult('Скопировано');
     } catch {
       setCopyResult('Не удалось скопировать');
     }
   }
 
+  return <span className="copy-text">
+    <button type="button" onClick={() => void copy()}>Копировать код</button>
+    {copyResult && <span className="code-copy-status" role="status">{copyResult}</span>}
+  </span>;
+}
+
+const StreamingMessage = createContext(false);
+
+export function MessageCode({ code, label = 'Код' }: { code: string; label?: string }) {
+  const streaming = useContext(StreamingMessage);
+  const block = useRef<HTMLPreElement>(null);
+  const follow = useRef(true);
+  const wasStreaming = useRef(false);
+
+  useLayoutEffect(() => {
+    const element = block.current;
+    if (element && (streaming || wasStreaming.current) && follow.current) element.scrollTop = element.scrollHeight;
+    wasStreaming.current = streaming;
+  }, [code, streaming]);
+
   return (
     <div className="code-block">
       <div className="code-label">
         <span>{label}</span>
-        <button type="button" onClick={() => void copyCode()}>Копировать код</button>
+        <CopyCode text={code} />
       </div>
-      <pre tabIndex={0} aria-label={label}><code>{code}</code></pre>
-      {copyResult && <p className="code-copy-status" role="status">{copyResult}</p>}
+      <pre ref={block} tabIndex={0} aria-label={label} onScroll={(event) => {
+        const element = event.currentTarget;
+        follow.current = element.scrollHeight - element.clientHeight - element.scrollTop <= 12;
+      }}><code>{code}</code></pre>
     </div>
   );
 }
@@ -41,9 +63,9 @@ const components: Components = {
   table: ({ children }) => <div className="markdown-table" tabIndex={0} aria-label="Таблица"><table>{children}</table></div>,
 };
 
-export const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: string }) {
+export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming }: { text: string; streaming: boolean }) {
   return (
-    <div className="message-markdown">
+    <StreamingMessage.Provider value={streaming}><div className="message-markdown">
       <Markdown
         skipHtml
         remarkPlugins={[remarkGfm]}
@@ -52,7 +74,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: s
       >
         {text}
       </Markdown>
-    </div>
+    </div></StreamingMessage.Provider>
   );
 });
 

@@ -1,0 +1,215 @@
+import { useEffect, useRef, useState } from 'react';
+import { BASE_MODEL, modelIdSchema, whisperModels, type DictationHardware, type DictationResult,
+  type DictationSettings, type ModelDownload, type WhisperModelId, type WhisperModelStatus, type WhisperRuntimeStatus } from '../../shared/dictation';
+import type { useDictation } from './use-dictation';
+
+const languages: Record<DictationSettings['language'], string> = {
+  auto: 'Автоматически', ru: 'Русский', en: 'Английский', uk: 'Украинский', de: 'Немецкий', fr: 'Французский',
+  es: 'Испанский', it: 'Итальянский', pt: 'Португальский', pl: 'Польский', tr: 'Турецкий', ja: 'Японский', ko: 'Корейский', zh: 'Китайский',
+};
+const devices: Record<DictationSettings['device'], string> = { auto: 'Автоматически', cpu: 'CPU', vulkan: 'Vulkan' };
+const statuses: Record<WhisperModelStatus, string> = { installed: 'Установлена', missing: 'Не установлена', damaged: 'Повреждена' };
+const runtimeLabels: Record<WhisperRuntimeStatus['phase'], string> = {
+  unloaded: 'Не загружена', loading: 'Загрузка модели', ready: 'Загружена и готова',
+  recognizing: 'Выполняется распознавание', unloading: 'Выгрузка', error: 'Ошибка постоянного процесса',
+};
+const seconds = (ms: number) => `${(ms / 1000).toLocaleString('ru', { maximumFractionDigits: 2 })} с`;
+const size = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} ГиБ` : `${(bytes / 1024 ** 2).toFixed(1)} МиБ`;
+
+export function DictationStatistics({ stats }: { stats: DictationResult['stats'] }) {
+  return <p className="dictation-statistics">
+    {whisperModels[stats.model].name} · Запрошено: {devices[stats.requested]}{stats.requestedGpu ? ` (${stats.requestedGpu})` : ''} · {' '}
+    Фактически: {stats.backend === 'cpu' ? 'CPU' : `Vulkan (${stats.deviceName})`}{stats.fallback ? ' (переход на CPU)' : ''}.{' '}
+    {stats.reused && 'Модель уже загружена. '}
+    {stats.singleUseFallback && 'Постоянный процесс недоступен — использован одноразовый запуск. '}
+    Аудио: {seconds(stats.audioMs)} · Загрузка модели: {stats.loadMs === undefined ? 'нет данных' : seconds(stats.loadMs)} · {' '}
+    Обработка: {seconds(stats.processingMs)} · Всего: {seconds(stats.totalMs)} · RTF: {stats.rtf.toFixed(3)}
+  </p>;
+}
+
+export function DictationPanel({ visible, value, saved, saving, onChange, onSave, dictation }: {
+  visible: boolean; value: DictationSettings; saved: DictationSettings; saving: boolean;
+  onChange: (value: DictationSettings) => void; onSave: () => Promise<void>; dictation: ReturnType<typeof useDictation>;
+}) {
+  const [hardware, setHardware] = useState<DictationHardware>();
+  const [installed, setInstalled] = useState<Record<WhisperModelId, WhisperModelStatus>>();
+  const [operation, setOperation] = useState<{ id: WhisperModelId; download: boolean }>();
+  const [progress, setProgress] = useState<ModelDownload>();
+  const [error, setError] = useState('');
+  const [testAudio, setTestAudio] = useState<ArrayBuffer>();
+  const [runtime, setRuntime] = useState<WhisperRuntimeStatus>();
+  const [runs, setRuns] = useState<DictationResult[]>([]);
+  const testGeneration = useRef(0);
+  const testBusy = dictation.owner === 'test' && dictation.phase !== 'idle';
+
+  useEffect(() => window.amadeus.onWhisperProgress(setProgress), []);
+  useEffect(() => {
+    let current = true;
+    let receivedUpdate = false;
+    const unsubscribe = window.amadeus.onWhisperStatus((status) => {
+      receivedUpdate = true;
+      setRuntime(status);
+    });
+    void window.amadeus.getWhisperStatus().then((status) => { if (current && !receivedUpdate) setRuntime(status); }, () => {});
+    return () => { current = false; unsubscribe(); };
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
+    void window.amadeus.dictationHardware().then(setHardware, () => setHardware({ gpus: [], threads: 0 }));
+    void window.amadeus.listWhisperModels().then(setInstalled, () => setError('Не удалось прочитать список моделей.'));
+    return () => {
+      testGeneration.current++;
+      setTestAudio(undefined);
+      setRuns([]);
+    };
+  }, [visible]);
+
+  useEffect(() => {
+    if (visible && dictation.error) void window.amadeus.listWhisperModels().then(setInstalled, () => {});
+  }, [visible, dictation.error]);
+
+  function showError(error: unknown) {
+    const message = error instanceof Error ? error.message.split('Error: ').at(-1) : undefined;
+    setError(message && /^[А-ЯЁ]/.test(message) ? message : 'Не удалось выполнить операцию. Проверьте сеть и попробуйте ещё раз.');
+  }
+
+  async function manage(id: WhisperModelId, download: boolean) {
+    setOperation({ id, download });
+    setProgress(undefined);
+    setError('');
+    try {
+      if (download) await window.amadeus.downloadWhisperModel(id);
+      else await window.amadeus.deleteWhisperModel(id);
+    } catch (error) {
+      showError(error);
+    } finally {
+      try {
+        setInstalled(await window.amadeus.listWhisperModels());
+      } catch (error) {
+        showError(error);
+      }
+      setOperation(undefined);
+      setProgress(undefined);
+    }
+  }
+
+  function acceptResult(generation: number) {
+    return (result: DictationResult) => {
+      if (testGeneration.current === generation) setRuns((previous) => [...previous.slice(-9), result]);
+    };
+  }
+
+  const modelReady = installed?.[value.model] === 'installed';
+  const canTest = dictation.available && value.enabled && modelReady;
+  const dirty = JSON.stringify(value) !== JSON.stringify(saved);
+  const phase = runtime?.phase === 'unloaded' && dictation.phase === 'transcribing' ? 'recognizing' : runtime?.phase;
+  return <section id="settings-panel-dictation" role="tabpanel" aria-labelledby="settings-tab-dictation" hidden={!visible}>
+    <div className="settings-api-card dictation-settings">
+      <label className="dictation-check"><input type="checkbox" checked={value.enabled}
+        onChange={(event) => onChange({ ...value, enabled: event.currentTarget.checked })} /> Включить диктовку</label>
+      <label className="dictation-check"><input type="checkbox" checked={value.keepLoaded} disabled={!value.enabled}
+        aria-describedby="whisper-keep-description" onChange={(event) => onChange({ ...value, keepLoaded: event.currentTarget.checked })} /> Не выгружать Whisper до закрытия Amadeus</label>
+      <p id="whisper-keep-description">После первой диктовки модель останется загруженной в оперативную память или видеопамять. Это ускорит последующие распознавания, но увеличит потребление ресурсов до завершения работы приложения.</p>
+      <div className="dictation-actions">
+        <p role="status">Whisper: {phase ? runtimeLabels[phase] : 'Проверяем состояние…'}{runtime?.model ? ` · ${whisperModels[runtime.model].name}` : ''}.</p>
+        <button type="button" disabled={!runtime || ['unloaded', 'unloading', 'error'].includes(runtime.phase)}
+          onClick={() => void window.amadeus.unloadWhisper().catch(showError)}>Выгрузить из памяти</button>
+      </div>
+      {!dictation.available && <p>Движок диктовки не подготовлен для этой сборки.</p>}
+      <div className="dictation-fields">
+        <label>Устройство<select value={value.device} onChange={(event) => onChange({ ...value, device: event.currentTarget.value as DictationSettings['device'] })}>
+          <option value="auto">Автоматически (рекомендуется)</option><option value="cpu">Процессор (CPU)</option><option value="vulkan">Видеокарта (Vulkan)</option>
+        </select></label>
+        {value.device === 'vulkan' && <label>Видеокарта<select value={value.gpu ?? ''} onChange={(event) => {
+          const id = event.currentTarget.value;
+          onChange({ ...value, gpu: id ? Number(id) : null });
+        }}>
+          <option value="">Автоматический выбор GPU</option>
+          {value.gpu !== null && !hardware?.gpus.some(({ id }) => id === value.gpu) && <option value={value.gpu}>GPU #{value.gpu} недоступен</option>}
+          {hardware?.gpus.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select></label>}
+        <label>Модель<select value={value.model} onChange={(event) => onChange({ ...value, model: modelIdSchema.parse(event.currentTarget.value) })}>
+          {modelIdSchema.options.map((id) => <option key={id} value={id} disabled={installed?.[id] !== 'installed'}>{whisperModels[id].name}</option>)}
+        </select></label>
+        <label>Язык распознавания<select value={value.language} onChange={(event) => onChange({ ...value, language: event.currentTarget.value as DictationSettings['language'] })}>
+          {Object.entries(languages).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>
+      </div>
+      <p>{!hardware ? 'Проверяем устройства…' : hardware.gpus.length
+        ? `Vulkan: ${hardware.gpus.map(({ name, memoryBytes }) => `${name} (${size(memoryBytes)})`).join(', ')}.`
+        : 'Совместимые устройства Vulkan не найдены. Распознавание доступно на CPU.'}</p>
+      <details>
+        <summary>Дополнительные параметры</summary>
+        <div className="dictation-fields">
+          <label>Потоки CPU<select value={value.threads ?? ''} onChange={(event) => onChange({ ...value, threads: Number(event.currentTarget.value) || null })}>
+            <option value="">Автоматически{hardware?.threads ? ` (${hardware.threads})` : ''}</option>
+            {Array.from({ length: 64 }, (_, index) => index + 1).map((count) => <option key={count}>{count}</option>)}
+          </select></label>
+          <label>Ширина поиска (beam size)<select value={value.beamSize} onChange={(event) => onChange({ ...value, beamSize: Number(event.currentTarget.value) })}>
+            {Array.from({ length: 8 }, (_, index) => index + 1).map((count) => <option key={count}>{count}</option>)}
+          </select></label>
+        </div>
+        <label>Контекстная подсказка<textarea rows={2} maxLength={1000} value={value.prompt}
+          onChange={(event) => onChange({ ...value, prompt: event.currentTarget.value })} /></label>
+        <label>Словарь терминов<textarea rows={3} maxLength={1000} value={value.terms}
+          onChange={(event) => onChange({ ...value, terms: event.currentTarget.value })} /></label>
+        <p>Подсказка помогает модели распознать термины. Whisper учитывает ограниченное число токенов; прописанные слова не подставляются автоматически.</p>
+        <label className="dictation-check"><input type="checkbox" checked={value.statistics}
+          onChange={(event) => onChange({ ...value, statistics: event.currentTarget.checked })} /> Показывать статистику в чате</label>
+      </details>
+      <div className="dictation-actions">
+        <button type="button" className="accent-button" disabled={saving || testBusy || !dirty || (value.model !== saved.model && !modelReady)} onClick={() => {
+          setError('');
+          void onSave().catch(showError);
+        }}>Сохранить настройки диктовки</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </div>
+    <div className="settings-api-card dictation-settings">
+      <h3>Проверка распознавания</h3>
+      <p>Тест использует текущие параметры вкладки. Запись хранится в памяти до закрытия вкладки: меняйте модель и сравнивайте результаты без повторной записи.</p>
+      <div className="dictation-actions">
+        <button type="button" disabled={testBusy ? dictation.phase !== 'recording' : !canTest || dictation.phase !== 'idle'} onClick={() => {
+          const generation = testGeneration.current;
+          void dictation.toggle('test', acceptResult(generation), value, (audio) => {
+            if (testGeneration.current !== generation) return;
+            setTestAudio(audio);
+            setRuns([]);
+          });
+        }}>{testBusy && dictation.phase === 'recording' ? 'Остановить и распознать' : 'Записать тест'}</button>
+        <button type="button" disabled={!canTest || !testAudio || dictation.phase !== 'idle'} onClick={() => {
+          if (testAudio) void dictation.replay(testAudio, value, acceptResult(testGeneration.current));
+        }}>Повторить на той же записи</button>
+        {testBusy && <button type="button" onClick={() => void dictation.cancel()}>Отменить тест</button>}
+      </div>
+      {testBusy && <p role="status">{dictation.phase === 'recording' ? 'Идёт запись…' : dictation.phase === 'starting' ? 'Подключаем микрофон…' : 'Whisper распознаёт запись…'}</p>}
+      {dictation.owner === 'test' && dictation.error && <p role="alert">{dictation.error}</p>}
+      {runs.map(({ text, stats }, index) => <div className="dictation-test-result" key={index}>
+        <DictationStatistics stats={stats} /><p className="chat-text">{text || 'Речь не распознана.'}</p>
+      </div>)}
+    </div>
+    <div className="settings-api-card dictation-settings">
+      <h3>Модели Whisper</h3>
+      <p>Все модели многоязычные. Требования к памяти приблизительны (RAM на CPU, VRAM на Vulkan).</p>
+      {installed && modelIdSchema.options.map((id) => {
+        const model = whisperModels[id];
+        const state = installed[id];
+        const downloading = operation?.id === id && operation.download;
+        const currentProgress = progress?.id === id ? progress : undefined;
+        const percent = currentProgress ? Math.floor(100 * currentProgress.received / currentProgress.total) : 0;
+        return <div className="dictation-model" key={id}>
+          <div><strong>{model.name}</strong> · {size(model.bytes)} · {statuses[state]}{id === saved.model ? ' · Активная' : ''}{id === BASE_MODEL ? ' · Встроенная' : ''}
+            <small>Качество: {model.quality.toLowerCase()} · Память: ≈ {model.memoryGiB} ГиБ</small></div>
+          <div className="dictation-actions">
+            {state === 'installed' && <button type="button" disabled={id === value.model} onClick={() => onChange({ ...value, model: id })}>{id === value.model ? 'Выбрана' : 'Выбрать'}</button>}
+            {id !== BASE_MODEL && state !== 'installed' && !downloading && <button type="button" disabled={Boolean(operation)} onClick={() => void manage(id, true)}>Скачать</button>}
+            {id !== BASE_MODEL && state !== 'missing' && <button type="button" disabled={Boolean(operation)} onClick={() => void manage(id, false)}>Удалить</button>}
+            {downloading && <button type="button" onClick={() => void window.amadeus.cancelWhisperDownload().catch(showError)}>Отменить загрузку</button>}
+          </div>
+          {downloading && <div role="status"><progress aria-label={`Загрузка ${model.name}`} max={100} value={percent} />{' '}
+            {percent}% · {size(currentProgress?.received ?? 0)} из {size(model.bytes)} · {size(currentProgress?.bytesPerSecond ?? 0)}/с</div>}
+        </div>;
+      })}
+    </div>
+  </section>;
+}
