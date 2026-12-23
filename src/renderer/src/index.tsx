@@ -428,19 +428,16 @@ function App() {
                 <option value="chat">Чат</option>
                 <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
               </select>}
-              {mode === 'agent' && <label className="auto-approval-option">
-                <span>Автоапрув</span>
-                <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!session || Boolean(history.runningId) || providerSwitching}
-                  onChange={(event) => {
-                    const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
-                    if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
-                  }}>
-                  <option value="ask">Всегда спрашивать</option>
-                  <option value="edits">Только правки</option>
-                  <option value="commands">Только команды</option>
-                  <option value="all">Команды и правки</option>
-                </select>
-              </label>}
+              {mode === 'agent' && <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!session || Boolean(history.runningId) || providerSwitching}
+                onChange={(event) => {
+                  const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
+                  if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
+                }}>
+                <option value="ask">Всегда спрашивать</option>
+                <option value="edits">Только правки</option>
+                <option value="commands">Только команды</option>
+                <option value="all">Команды и правки</option>
+              </select>}
               <ModelPicker
                 key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}:${modelRefresh}`}
                 profile={activeProfile}
