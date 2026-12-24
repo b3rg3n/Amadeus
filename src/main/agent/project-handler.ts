@@ -18,7 +18,7 @@ export async function handleProject(ctx: AgentContext, name: ProjectToolName, in
         if (name === 'create_directory') return { tools, edit: await tools.previewDirectory(parsed.data, toolSignal) };
         return { tools, edit: name === 'create_file' ? await tools.previewCreation(parsed.data, toolSignal) : await tools.previewEdit(parsed.data, toolSignal) };
       });
-      return JSON.stringify(await ctx.edits.review(ids, edit, tools, signal, run.autoApproval === 'edits' || run.autoApproval === 'all'));
+      return JSON.stringify(await ctx.edits.review(ids, edit, tools, signal, run.autoApproval));
     }
     const result = await ctx.invokeTool(ids, name, (toolSignal) => {
       if (!run.projectTools) throw new Error('Нет разрешения на чтение проекта');

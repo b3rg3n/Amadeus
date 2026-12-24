@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { RunIdentity } from '../../shared/chat';
+import type { AutoApproval } from '../../shared/chat-mode';
 import type { EditDecision, EditOutcome } from '../../shared/edit-preview';
 import { EditConflictError, type ProjectTools, type PreparedEdit } from '../project-tools';
 import type { AgentContext } from './types';
@@ -24,13 +25,13 @@ export class EditReview {
     });
   }
 
-  async review(ids: RunIdentity, edit: PreparedEdit, tools: ProjectTools, signal: AbortSignal, autoApprove: boolean) {
+  async review(ids: RunIdentity, edit: PreparedEdit, tools: ProjectTools, signal: AbortSignal, approval: AutoApproval) {
     signal.throwIfAborted();
-    if ('deletion' in edit) autoApprove = false;
+    const autoApprove = approval === 'all' || approval === ('deletion' in edit ? 'deletions' : 'edits');
     const proposalId = randomUUID();
     let abort: () => void = () => {};
     try {
-      if (autoApprove) this.activity(ids, `Правка одобрена автоматически: ${edit.preview.path.slice(0, 800)}`);
+      if (autoApprove) this.activity(ids, `${'deletion' in edit ? 'Удаление одобрено' : 'Правка одобрена'} автоматически: ${edit.preview.path.slice(0, 800)}`);
       const decision = autoApprove ? 'approve' : await new Promise<EditDecision['decision']>((resolve, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });

@@ -467,7 +467,8 @@ function App() {
                 <option value="ask">Всегда спрашивать</option>
                 <option value="edits">Только правки</option>
                 <option value="commands">Только команды</option>
-                <option value="all">Команды и правки</option>
+                <option value="deletions">Только удаление</option>
+                <option value="all">Апрув всего</option>
               </select>}
               <ModelPicker
                 key={`${providerId}:${activeProfile ? compatibleRevision : connectionRevision}:${modelRefresh}`}

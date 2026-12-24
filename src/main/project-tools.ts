@@ -53,7 +53,7 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
-  delete_file: 'Send one project-relative UTF-8 file (max 64 KiB) to the recycle bin. Always requires manual confirmation. Check deleted before reporting success. Never retry via terminal.',
+  delete_file: 'Send one project-relative UTF-8 file (max 64 KiB) to the recycle bin. Subject to deletion approval. Check deleted before reporting success. Never retry via terminal.',
   move_file: 'Rename or move a UTF-8 text file (max 64 KiB). Use project-relative path and destination including filename in an existing directory. Never overwrites. Subject to edit approval. Check moved before reporting success.',
   create_directory: 'Create a project-relative directory including missing parents, subject to edit approval. Check created or alreadyExists before using the directory.',
   create_file: 'Create a new UTF-8 text file in an existing project directory. Use a project-relative path and full content. Never overwrites. Subject to edit approval. Check created before reporting success.',

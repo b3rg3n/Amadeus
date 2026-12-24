@@ -260,7 +260,7 @@ it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const
   }
 });
 
-it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'all'] as const)('применение правки: %s', async (outcome) => {
+it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'deletions', 'all'] as const)('применение правки: %s', async (outcome) => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-apply-'));
   try {
     const path = join(root, 'note.txt');
@@ -274,7 +274,7 @@ it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'all'] as cons
       }] } }))
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    const autoApproval = outcome === 'edits' || outcome === 'commands' || outcome === 'all' ? outcome : 'ask';
+    const autoApproval = outcome === 'edits' || outcome === 'commands' || outcome === 'deletions' || outcome === 'all' ? outcome : 'ask';
     runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, autoApproval);
     if (autoApproval === 'edits' || autoApproval === 'all') {
       await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
@@ -300,9 +300,9 @@ it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'all'] as cons
     runner.decideEdit(decision);
     expect(() => runner.decideEdit(decision)).toThrow('не активно');
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
-    expect(events).toContainEqual(expect.objectContaining({ type: 'editOutcome', outcome: outcome === 'commands' ? 'applied' : outcome }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'editOutcome', outcome: outcome === 'conflict' ? 'conflict' : 'applied' }));
     const tool = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages.at(-1);
-    expect(JSON.parse(tool.content)).toMatchObject({ status: outcome === 'commands' ? 'applied' : outcome, applied: outcome !== 'conflict' });
+    expect(JSON.parse(tool.content)).toMatchObject({ status: outcome === 'conflict' ? 'conflict' : 'applied', applied: outcome !== 'conflict' });
     if (outcome === 'conflict') expect(JSON.parse(tool.content).message).toContain('new diff');
     expect(await readFile(path, 'utf8')).toBe(outcome === 'conflict' ? external : original.replace('old', 'new'));
   } finally {
@@ -493,7 +493,11 @@ it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const
   }
 });
 
-it.each(['applied', 'rejected', 'conflict', 'failed', 'protected', 'folder'] as const)('delete_file: %s', async scenario => {
+it.each([
+  ['applied', 'ask'], ['rejected', 'edits'], ['conflict', 'commands'],
+  ['applied', 'deletions'], ['applied', 'all'], ['failed', 'deletions'],
+  ['protected', 'all'], ['folder', 'all'],
+] as const)('delete_file: %s (%s)', async (scenario, approval) => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-trash-'));
   try {
     const path = scenario === 'protected' ? '.env' : 'example.txt';
@@ -512,9 +516,10 @@ it.each(['applied', 'rejected', 'conflict', 'failed', 'protected', 'folder'] as 
       }] } }))
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    runner.start(input, undefined, 'agent', new ProjectTools(cwd, trash), false, 'all');
+    runner.start(input, undefined, 'agent', new ProjectTools(cwd, trash), false, approval);
     const blocked = scenario === 'folder' || scenario === 'protected';
-    if (!blocked) {
+    const automatic = approval === 'all' || approval === 'deletions';
+    if (!blocked && !automatic) {
       await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
       const event = events.at(-1);
       if (event?.type !== 'editPreview') throw new Error('Missing preview');
@@ -529,7 +534,7 @@ it.each(['applied', 'rejected', 'conflict', 'failed', 'protected', 'folder'] as 
     const result = JSON.parse(tool.content);
     expect(result.deleted).toBe(scenario === 'applied');
     if (!blocked) expect(result.status).toBe(scenario);
-    else expect(events.some(event => event.type === 'editPreview')).toBe(false);
+    if (blocked || automatic) expect(events.some(event => event.type === 'editPreview')).toBe(false);
     expect(trash).toHaveBeenCalledTimes(scenario === 'applied' || scenario === 'failed' ? 1 : 0);
     if (scenario === 'applied') await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
     else if (scenario !== 'folder') expect(await readFile(file, 'utf8')).toBe(scenario === 'conflict' ? 'changed' : 'content');

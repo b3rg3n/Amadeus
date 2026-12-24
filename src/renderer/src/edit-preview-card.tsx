@@ -21,7 +21,7 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
       <h3>Переместить файл в корзину?</h3>
       <p><code>{preview.path}</code></p>
       <pre tabIndex={0}><code>{preview.oldText || 'Пустой файл'}</code></pre>
-      <p>Подтверждение требуется даже при автоматическом одобрении правок.</p>
+      <p>Файл будет перемещён в корзину, а не удалён безвозвратно.</p>
     </> : preview.destination ? <>
       <h3>Перемещение или переименование файла</h3>
       <pre tabIndex={0}><code><del>− {preview.path}</del>{'\n'}<ins>+ {preview.destination}</ins></code></pre>
