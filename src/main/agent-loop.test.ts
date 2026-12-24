@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, stat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -408,4 +408,40 @@ it('отменяет активный инструмент и не запуск�
   expect(execute).toHaveBeenCalledOnce();
   expect(fetchRequest).toHaveBeenCalledOnce();
   expect(events.filter((event) => event.type !== 'activity')).toEqual([{ sessionId: input.sessionId, runId: input.runId, type: 'cancelled' }]);
+});
+
+it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const)('create_directory: %s', async (scenario) => {
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-create-'));
+  try {
+    const file = join(root, 'nested/docs');
+    const path = scenario === 'outside' ? `../${randomUUID()}.md` : 'nested/docs';
+    const parent = join(root, 'nested');
+    if (scenario === 'exists') await mkdir(file, { recursive: true });
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+        index: 0, type: 'function', id: 'create', function: { name: 'create_directory', arguments: JSON.stringify({ path }) },
+      }] } }))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
+    const { input, events, runner } = fixture(fetchRequest);
+    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
+    if (scenario === 'approve' || scenario === 'reject' || scenario === 'conflict') {
+      await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
+      const event = events.at(-1);
+      if (event?.type !== 'editPreview') throw new Error('Missing preview');
+      expect(event.preview).toMatchObject({ create: true, path, directories: ['nested', path] });
+      await expect(stat(parent)).rejects.toMatchObject({ code: 'ENOENT' });
+      if (scenario === 'conflict') await writeFile(parent, 'original');
+      runner.decideEdit({ sessionId: input.sessionId, runId: input.runId, proposalId: event.preview.proposalId, decision: scenario === 'reject' ? 'reject' : 'approve' });
+    }
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    const created = scenario === 'approve' || scenario === 'edits';
+    const tool = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages.at(-1);
+    expect(JSON.parse(tool.content).created).toBe(created);
+    if (scenario === 'exists') expect(JSON.parse(tool.content).alreadyExists).toBe(true);
+    if (scenario === 'conflict') expect(await readFile(parent, 'utf8')).toBe('original');
+    else if (scenario === 'reject' || scenario === 'outside') await expect(stat(parent)).rejects.toMatchObject({ code: 'ENOENT' });
+    else expect((await stat(file)).isDirectory()).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

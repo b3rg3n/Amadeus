@@ -17,6 +17,10 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
   }
 
   return <section className="edit-preview" aria-label="Предпросмотр правки">
+    {preview.directories ? <>
+      <h3>{preview.directories.length === 1 ? 'Создание папки' : 'Создание папок'}</h3>
+      <pre tabIndex={0} aria-label="Новые папки"><code><ins>{preview.directories.map(path => `+ ${path}/`).join('\n')}</ins></code></pre>
+    </> : <>
     <h3>{preview.create ? 'Создание файла' : 'Предлагаемая правка'}</h3>
     <p><code>{preview.path}</code>{!preview.create && ` · строка ${preview.line}`}</p>
     <pre tabIndex={0} aria-label={preview.create ? 'Содержимое файла' : 'Удаляемый и добавляемый текст'}><code>
@@ -25,6 +29,7 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
       {preview.newText && <ins>{preview.newText.split(/\r\n|\n|\r/).map((line) => `+ ${line}`).join('\n')}</ins>}
     </code></pre>
     <p>{preview.create ? '«Применить» создаст файл, только если путь свободен.' : '«Применить» запишет правку, если файл не изменился после предпросмотра.'}</p>
+    </>}
     {failed && <p role="alert">Не удалось отправить решение.</p>}
     <div className="appearance-actions">
       <button type="button" disabled={busy} onClick={() => void decide('reject')}>Отклонить</button>

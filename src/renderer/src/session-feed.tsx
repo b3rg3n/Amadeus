@@ -21,7 +21,7 @@ const chatErrors: Record<ChatError, string> = {
 type PendingEdit = RunIdentity & { preview: EditPreview };
 const editMessages: Record<EditOutcome, string> = {
   applied: 'Правка применена', rejected: 'Правка отклонена',
-  conflict: 'Файл изменился. Модель получила запрос на новый diff', failed: 'Не удалось записать правку',
+  conflict: 'Путь занят или изменился после предпросмотра', failed: 'Не удалось записать правку',
 };
 
 const activityTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });

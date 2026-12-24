@@ -3,7 +3,7 @@ import { AgentLimitError, streamPlusVibeChat, toCompletionMessage } from './plus
 import { plusVibeErrorReason } from './plusvibe-client';
 import { usesProjectTools, type AutoApproval, type ChatMode } from '../shared/chat-mode';
 import { assertToolAllowed } from './tool-permissions';
-import { EditConflictError, EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName, type PreparedEdit } from './project-tools';
+import { DirectoryExistsError, EditConflictError, EditPreviewError, isProjectToolName, projectToolDefinitions, projectToolSchemas, type ProjectTools, type ProjectToolName, type PreparedEdit } from './project-tools';
 import { randomUUID } from 'node:crypto';
 import type { EditDecision, EditOutcome } from '../shared/edit-preview';
 import type { ChatCompletionFunctionTool, ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
@@ -15,7 +15,7 @@ type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: { logOffset: number; ids: RunIdentity; controller: AbortController; mode: ChatMode; plainChat: boolean; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean; autoApproval: AutoApproval };
-  private pendingEdit?: { name: 'create_file' | 'propose_edit'; ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
+  private pendingEdit?: { name: 'create_directory' | 'create_file' | 'propose_edit'; ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
     private readonly loadKey: () => Promise<string | undefined>,
@@ -79,7 +79,7 @@ export class ChatRunner {
       const decision = autoApprove ? 'approve' : await new Promise<EditDecision['decision']>((resolve, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
-        this.pendingEdit = { name: 'parent' in edit ? 'create_file' : 'propose_edit', ids, proposalId, resolve };
+        this.pendingEdit = { name: 'original' in edit ? 'propose_edit' : edit.preview.directories ? 'create_directory' : 'create_file', ids, proposalId, resolve };
         this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...edit.preview } });
       });
       signal.throwIfAborted();
@@ -281,12 +281,13 @@ export class ChatRunner {
     const parsed = projectToolSchemas[name].safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
     try {
-      const labels = { list_files: 'Просмотр файлов', search_text: 'Поиск по проекту', read_file: 'Чтение файла', create_file: 'Подготовка нового файла', propose_edit: 'Подготовка правки' };
+      const labels = { create_directory: 'Подготовка создания папки', list_files: 'Просмотр файлов', search_text: 'Поиск по проекту', read_file: 'Чтение файла', create_file: 'Подготовка нового файла', propose_edit: 'Подготовка правки' };
       this.activity(ids, `${labels[name]}${parsed.data.path ? `: ${parsed.data.path.slice(0, 800)}` : ''}`);
-      if (name === 'propose_edit' || name === 'create_file') {
+      if (name === 'create_directory' || name === 'propose_edit' || name === 'create_file') {
         const { edit, tools } = await this.invokeTool(ids, name, async (toolSignal) => {
           const tools = this.active?.projectTools;
           if (!tools) throw new Error('Нет разрешения на чтение проекта');
+          if (name === 'create_directory') return { tools, edit: await tools.previewDirectory(parsed.data, toolSignal) };
           return { tools, edit: name === 'create_file' ? await tools.previewCreation(parsed.data, toolSignal) : await tools.previewEdit(parsed.data, toolSignal) };
         });
         return JSON.stringify(await this.reviewEdit(ids, edit, tools, signal, run.autoApproval === 'edits' || run.autoApproval === 'all'));
@@ -296,7 +297,8 @@ export class ChatRunner {
       return JSON.stringify(result);
     } catch (error) {
       signal.throwIfAborted();
-      if (name === 'create_file') return JSON.stringify({ created: false, error: error instanceof EditPreviewError ? error.message : 'Недопустимый или недоступный путь' });
+      if (error instanceof DirectoryExistsError) return JSON.stringify({ created: false, alreadyExists: true, path: parsed.data.path });
+      if (name === 'create_directory' || name === 'create_file') return JSON.stringify({ created: false, error: error instanceof EditPreviewError ? error.message : 'Недопустимый или недоступный путь' });
       if (error instanceof EditPreviewError) return JSON.stringify({ error: error.message });
       return JSON.stringify({ error: 'Не удалось выполнить инструмент для указанного пути' });
     }

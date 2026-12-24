@@ -1,6 +1,6 @@
 import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { lstat, open, opendir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, realpath } from 'node:fs/promises';
 import { dirname, join, isAbsolute, win32, relative, sep } from 'node:path';
 import { z } from 'zod';
 import type { ChatMode } from '../shared/chat-mode';
@@ -9,8 +9,10 @@ import { isToolAllowed } from './tool-permissions';
 export class EditPreviewError extends Error {}
 export class EditConflictError extends Error {}
 
+export class DirectoryExistsError extends EditPreviewError {}
+
 interface PreparedCreation {
-  preview: { create: true; path: string; line: number; oldText: string; newText: string };
+  preview: { create: true; directories?: string[]; path: string; line: number; oldText: string; newText: string };
   parent: { target: string; info: Stats };
 }
 export type PreparedEdit = PreparedCreation | PreparedReplacement;
@@ -30,6 +32,7 @@ export const projectToolSchemas = {
   list_files: z.strictObject({ path: pathSchema.optional() }),
   search_text: z.strictObject({ query: z.string().min(1).max(256), path: pathSchema.optional() }),
   read_file: z.strictObject({ path: pathSchema.min(1) }),
+  create_directory: z.strictObject({ path: pathSchema.min(1) }),
   create_file: z.strictObject({ path: pathSchema.min(1), content: z.string().max(8000) }),
   propose_edit: z.strictObject({ path: pathSchema.min(1), old_text: z.string().min(1).max(8000), new_text: z.string().max(8000) }),
 };
@@ -39,6 +42,7 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
+  create_directory: 'Create a project-relative directory including missing parents, subject to edit approval. Check created or alreadyExists before using the directory.',
   create_file: 'Create a new UTF-8 text file in an existing project directory. Use a project-relative path and full content. Never overwrites. Subject to edit approval. Check created before reporting success.',
   propose_edit: 'Propose one replacement in an existing text file. old_text must occur exactly once. The change is applied according to the user approval settings and only if the file is unchanged.',
 };
@@ -85,6 +89,7 @@ export class ProjectTools {
         const text = await this.read(path, signal);
         return { path, text: text.slice(0, MAX_RESULT_CHARS), truncated: text.length > MAX_RESULT_CHARS };
       }
+      case 'create_directory': return (await this.previewDirectory(input, signal)).preview;
       case 'create_file': return (await this.previewCreation(input, signal)).preview;
       case 'propose_edit': return (await this.previewEdit(input, signal)).preview;
       case 'list_files': {
@@ -158,7 +163,52 @@ export class ProjectTools {
     return { parent, preview: { create: true, path, line: 1, oldText: '', newText: content } };
   }
 
+  async previewDirectory(input: unknown, signal: AbortSignal): Promise<PreparedCreation> {
+    signal.throwIfAborted();
+    const { path } = projectToolSchemas.create_directory.parse(input);
+    const segments = parts(path);
+    if (!segments.length || segments.length > MAX_DEPTH || segments.some((name) =>
+      name.length > 255 || Buffer.from(name).toString() !== name || /^(?:conin\$|conout\$|con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)/i.test(name))) {
+      throw new EditPreviewError('Недопустимое имя или глубина папки');
+    }
+    let parent = await this.resolve('');
+    for (const [index, name] of segments.entries()) {
+      signal.throwIfAborted();
+      const entry = await lstat(join(parent.target, name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (!entry) {
+        const directories = segments.slice(index).map((_, offset) => segments.slice(0, index + offset + 1).join('/'));
+        return { parent, preview: { create: true, directories, path, line: 1, oldText: '', newText: '' } };
+      }
+      if (!entry.isDirectory() || entry.isSymbolicLink()) throw new EditPreviewError('Путь занят файлом или ссылкой');
+      parent = await this.resolve(segments.slice(0, index + 1).join('/'));
+    }
+    throw new DirectoryExistsError('Папка уже существует');
+  }
+
+  private async applyDirectory(edit: PreparedCreation, directories: string[], signal: AbortSignal): Promise<void> {
+    let expected = edit.parent;
+    // Never follow a newly introduced directory or junction via recursive mkdir.
+    for (const path of directories) {
+      const segments = parts(path);
+      const name = segments.pop()!;
+      const current = await this.resolve(segments.join('/')).catch(() => { throw new EditConflictError(); });
+      if (current.target !== expected.target || !current.info.isDirectory() || current.info.dev !== expected.info.dev || current.info.ino !== expected.info.ino) {
+        throw new EditConflictError();
+      }
+      signal.throwIfAborted();
+      await mkdir(join(current.target, name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'EEXIST') throw new EditConflictError();
+        throw error;
+      });
+      expected = await this.resolve(path);
+      if (!expected.info.isDirectory()) throw new EditConflictError();
+    }
+  }
+
   private async applyCreation(edit: PreparedCreation, signal: AbortSignal): Promise<void> {
+    if (edit.preview.directories) return this.applyDirectory(edit, edit.preview.directories, signal);
     const segments = parts(edit.preview.path);
     const name = segments.pop()!;
     const { target, info } = edit.parent;
