@@ -98,17 +98,8 @@ export interface AmadeusApi {
   decideEdit(input: EditDecision): Promise<void>;
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   openMessageLink(url: string): Promise<void>;
-  loadWorkspace(): Promise<Workspace>;
-  listDirectory(input: import('./editor').DirectoryRequest): Promise<import('./editor').DirectoryPage>;
-  openDocument(input: import('./editor').DocumentRequest): Promise<import('./editor').EditorDocument>;
-  terminal(command: import('./terminal').TerminalCommand): Promise<void>;
-  onTerminal(listener: (event: import('./terminal').TerminalEvent) => void): () => void;
   commitProject(projectId: string, title: string, push?: boolean): Promise<void>;
-  saveDocument(input: import('./editor').SaveRequest): Promise<Pick<import('./editor').EditorDocument, 'version' | 'eol'>>;
-  trackDocuments(input: (import('./editor').DocumentRequest & { dirty: boolean })[]): Promise<void>;
-  saveCopy(text: string): Promise<void>;
-  onDocumentsChanged(listener: (projectId: string, paths: string[], agent: boolean) => void): () => void;
-  editorPrompt(path: string, normalize: boolean): Promise<number>;
+  loadWorkspace(): Promise<Workspace>;
   openProject(): Promise<{ project: Project; selection: Selection } | undefined>;
   selectWorkspace(selection: Selection): Promise<Selection>;
   createSession(projectId: string): Promise<Session>;

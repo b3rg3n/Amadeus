@@ -1,17 +1,9 @@
 import { useState } from 'react';
-import { VersionDiff } from './editor/version-diff';
 import type { EditDecision, EditPreview } from '../../shared/edit-preview';
 
 export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview; onDecision: (decision: EditDecision['decision']) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-
-  const versions = preview.versions ?? (preview.create && preview.newText ? { before: '', after: preview.newText } : undefined);
-  const text = <pre tabIndex={0} aria-label={preview.create ? 'Содержимое файла' : 'Удаляемый и добавляемый текст'}><code>
-    {!preview.create && !preview.trash && <del>{preview.oldText.split(/\r\n|\n|\r/).map(line => `− ${line}`).join('\n')}</del>}
-    {preview.create && !preview.newText && 'Пустой файл'}
-    {preview.newText && <ins>{preview.newText.split(/\r\n|\n|\r/).map(line => `+ ${line}`).join('\n')}</ins>}
-  </code></pre>;
 
   async function decide(decision: EditDecision['decision']) {
     setBusy(true);
@@ -40,7 +32,11 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
     </> : <>
     <h3>{preview.create ? 'Создание файла' : 'Предлагаемая правка'}</h3>
     <p><code>{preview.path}</code>{!preview.create && ` · строка ${preview.line}`}</p>
-    {versions ? <VersionDiff path={preview.path} {...versions}>{text}</VersionDiff> : text}
+    <pre tabIndex={0} aria-label={preview.create ? 'Содержимое файла' : 'Удаляемый и добавляемый текст'}><code>
+      {!preview.create && <del>{preview.oldText.split(/\r\n|\n|\r/).map((line) => `− ${line}`).join('\n')}</del>}
+      {preview.create && !preview.newText && 'Пустой файл'}
+      {preview.newText && <ins>{preview.newText.split(/\r\n|\n|\r/).map((line) => `+ ${line}`).join('\n')}</ins>}
+    </code></pre>
     <p>{preview.create ? '«Применить» создаст файл, только если путь свободен.' : '«Применить» запишет правку, если файл не изменился после предпросмотра.'}</p>
     </>}
     {failed && <p role="alert">Не удалось отправить решение.</p>}

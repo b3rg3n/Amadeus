@@ -107,24 +107,7 @@ const amadeus: AmadeusApi = {
   stopChat: (ids) => ipcRenderer.invoke(STOP_CHAT_CHANNEL, ids),
   decideEdit: (input) => ipcRenderer.invoke(DECIDE_EDIT_CHANNEL, input),
   openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),
-  terminal: input => ipcRenderer.invoke('editor:terminal', input),
-  onTerminal: listener => {
-    const handle = (_event: Electron.IpcRendererEvent, data: import('../shared/terminal').TerminalEvent) => listener(data);
-    ipcRenderer.on('editor:terminal-output', handle);
-    return () => { ipcRenderer.removeListener('editor:terminal-output', handle); };
-  },
-  listDirectory: input => ipcRenderer.invoke('editor:listDirectory', input),
-  openDocument: input => ipcRenderer.invoke('editor:openDocument', input),
-  commitProject: (id, title, push) => ipcRenderer.invoke('editor:commit', id, title, push),
-  saveDocument: input => ipcRenderer.invoke('editor:save', input),
-  trackDocuments: input => ipcRenderer.invoke('editor:track', input),
-  saveCopy: text => ipcRenderer.invoke('editor:copy', text),
-  onDocumentsChanged: listener => {
-    const handle = (_event: Electron.IpcRendererEvent, id: string, paths: string[], agent: boolean) => listener(id, paths, agent);
-    ipcRenderer.on('editor:changed', handle);
-    return () => { ipcRenderer.removeListener('editor:changed', handle); };
-  },
-  editorPrompt: (path, normalize) => ipcRenderer.invoke('editor:prompt', path, normalize),
+  commitProject: (id, title, push) => ipcRenderer.invoke('git:commit', id, title, push),
   loadWorkspace: () => ipcRenderer.invoke(LOAD_WORKSPACE_CHANNEL),
   openProject: () => ipcRenderer.invoke(OPEN_PROJECT_CHANNEL),
   selectWorkspace: (selection) => ipcRenderer.invoke(SELECT_WORKSPACE_CHANNEL, selection),

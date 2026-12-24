@@ -260,7 +260,7 @@ it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const
   }
 });
 
-it.each(['applied', 'conflict', 'cancelled', 'rejected', 'edits', 'commands', 'all'] as const)('применение правки: %s', async (outcome) => {
+it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'all'] as const)('применение правки: %s', async (outcome) => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-apply-'));
   try {
     const path = join(root, 'note.txt');
@@ -287,20 +287,12 @@ it.each(['applied', 'conflict', 'cancelled', 'rejected', 'edits', 'commands', 'a
     const event = events.at(-1);
     if (event?.type !== 'editPreview') throw new Error('Missing preview');
     const decision = { sessionId: input.sessionId, runId: input.runId, proposalId: event.preview.proposalId, decision: 'approve' as const };
-    expect(event.preview.versions).toEqual({ before: original, after: original.replace('old', 'new') });
     expect(await readFile(path, 'utf8')).toBe(original);
     if (outcome === 'cancelled') {
       runner.stop(input);
       expect(() => runner.decideEdit(decision)).toThrow();
       expect(await readFile(path, 'utf8')).toBe(original);
       expect(fetchRequest).toHaveBeenCalledOnce();
-      return;
-    }
-    if (outcome === 'rejected') {
-      runner.decideEdit({ ...decision, decision: 'reject' });
-      await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
-      expect(events).toContainEqual(expect.objectContaining({ type: 'editOutcome', outcome: 'rejected' }));
-      expect(await readFile(path, 'utf8')).toBe(original);
       return;
     }
     const external = original.replace('first', 'other');

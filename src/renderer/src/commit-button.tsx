@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Dialog } from '../dialog';
+import { Dialog } from './dialog';
 
 export function CommitButton({ projectId }: { projectId: string }) {
   const [open, setOpen] = useState(false);
@@ -23,7 +23,7 @@ export function CommitButton({ projectId }: { projectId: string }) {
       setOpen(false);
       setDone(true);
     } catch (e) {
-      setError(String(e).replace(/^Error: Error invoking remote method 'editor:commit': Error: /, ''));
+      setError(String(e).replace(/^Error: Error invoking remote method 'git:commit': Error: /, ''));
     } finally { setBusy(false); }
   }
   return <>

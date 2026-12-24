@@ -5,9 +5,6 @@ export default defineConfig({
   main: {},
   preload: {},
   renderer: {
-    base: './',
-    worker: { format: 'es' },
-    assetsInclude: ['**/*.ttf'],
     plugins: [
       react(),
       {
@@ -19,7 +16,7 @@ export default defineConfig({
               tag: 'meta',
               attrs: {
                 'http-equiv': 'Content-Security-Policy',
-                content: "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; font-src 'self' data:; img-src data:; base-uri 'none'; form-action 'none'",
+                content: "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'",
               },
               injectTo: 'head-prepend',
             },

@@ -89,7 +89,7 @@ function parts(path: string): string[] {
 
 export class ProjectTools {
   constructor(private readonly root: string, private readonly trashItem?: (target: string) => Promise<void>,
-    private readonly coordinate?: (paths: string[], commit: (check: () => void) => Promise<void>) => Promise<void>) {}
+    private readonly enqueueWrite: (task: () => Promise<void>) => Promise<void> = task => task()) {}
 
   async workingDirectory(): Promise<string> {
     return (await this.resolve('')).target;
@@ -223,7 +223,7 @@ export class ProjectTools {
     }
   }
 
-  private async applyCreation(edit: PreparedCreation, signal: AbortSignal, check: () => void): Promise<void> {
+  private async applyCreation(edit: PreparedCreation, signal: AbortSignal): Promise<void> {
     if (edit.preview.directories) return this.applyDirectory(edit, edit.preview.directories, signal);
     const segments = parts(edit.preview.path);
     const name = segments.pop()!;
@@ -233,7 +233,6 @@ export class ProjectTools {
       throw new EditConflictError();
     }
     signal.throwIfAborted();
-    check();
     const temporary = join(target, `.amadeus-create-${randomUUID()}.tmp`);
     const staged = openSync(temporary, 'wx', 0o600);
     try {
@@ -267,7 +266,7 @@ export class ProjectTools {
     return { source, destinationParent, preview: { path, destination, line: 1, oldText: '', newText: '' } };
   }
 
-  private async applyMove(edit: PreparedMove, signal: AbortSignal, check: () => void): Promise<void> {
+  private async applyMove(edit: PreparedMove, signal: AbortSignal): Promise<void> {
     const { source, destinationParent: parent, preview } = edit;
     const segments = parts(preview.destination);
     const destination = join(parent.target, segments.pop()!);
@@ -278,7 +277,6 @@ export class ProjectTools {
       if (!matchesSnapshot(source) || realpathSync(parent.target) !== parent.target) throw new EditConflictError();
     } catch { throw new EditConflictError(); }
     signal.throwIfAborted();
-    check();
     // renameSync can overwrite a racing destination. Publish a second name exclusively instead.
     try {
       linkSync(source.target, destination);
@@ -300,22 +298,18 @@ export class ProjectTools {
     }
   }
 
-  async applyEdit(edit: PreparedEdit, signal: AbortSignal): Promise<void> {
-    const paths = [edit.preview.path];
-    if ('source' in edit) paths.push(edit.preview.destination);
-    if (this.coordinate) return this.coordinate(paths, check => this.commit(edit, signal, check));
-    return this.commit(edit, signal, () => {});
+  applyEdit(edit: PreparedEdit, signal: AbortSignal): Promise<void> {
+    return this.enqueueWrite(() => this.writeEdit(edit, signal));
   }
 
-  private async commit(edit: PreparedEdit, signal: AbortSignal, check: () => void) {
+  private async writeEdit(edit: PreparedEdit, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
-    if ('source' in edit) return this.applyMove(edit, signal, check);
-    if ('parent' in edit) return this.applyCreation(edit, signal, check);
+    if ('source' in edit) return this.applyMove(edit, signal);
+    if ('parent' in edit) return this.applyCreation(edit, signal);
     const current = await this.readSnapshot(edit.preview.path, signal).catch(() => { throw new EditConflictError(); });
     const original = 'deletion' in edit ? edit.deletion : edit.original;
     const { target, info } = current;
     if (target !== original.target || current.text !== original.text || !sameFile(info, original.info)) throw new EditConflictError();
-    check();
     if ('deletion' in edit) {
       if (!this.trashItem) throw new Error('Recycle bin unavailable');
       try {
@@ -324,22 +318,7 @@ export class ProjectTools {
       signal.throwIfAborted();
       return this.trashItem(target);
     }
-    this.replaceSnapshot(original, edit.replacement, signal);
-  }
-
-  async saveEditorText(path: string, transform: (raw: string) => string) {
-    const signal = new AbortController().signal;
-    const limit = 2 * 1024 * 1024;
-    const original = await this.readSnapshot(path, signal, limit);
-    const replacement = transform(original.text);
-    if (Buffer.byteLength(replacement) > limit) throw new Error('Файл больше 2 МиБ');
-    if (invalidText(replacement) || Buffer.from(replacement).toString() !== replacement) throw new Error('Недопустимое содержимое файла');
-    this.replaceSnapshot(original, replacement, signal);
-    return replacement;
-  }
-
-  private replaceSnapshot(original: PreparedReplacement['original'], replacement: string, signal: AbortSignal) {
-    const { target, info } = original;
+    const { replacement } = edit;
     const temporary = join(dirname(target), `.amadeus-edit-${randomUUID()}.tmp`);
     signal.throwIfAborted();
     const staged = openSync(temporary, 'wx', info.mode & 0o777);
@@ -359,18 +338,7 @@ export class ProjectTools {
     }
   }
 
-  static allowedEntry(name: string) {
-    try { return parts(name).length === 1; } catch { return false; }
-  }
-
-  async editorText(path: string) {
-    const limit = 2 * 1024 * 1024;
-    const { info } = await this.resolve(path);
-    if (info.size > limit) throw new Error('Файл больше 2 МиБ');
-    return (await this.readSnapshot(path, new AbortController().signal, limit)).text;
-  }
-
-  async resolve(path: string) {
+  private async resolve(path: string) {
     const segments = parts(path);
     if (this.root.split(/[\\/]/).some(excluded)) throw new Error('Папка проекта исключена');
     if (await realpath(this.root) !== this.root || !(await lstat(this.root)).isDirectory()) throw new Error('Папка проекта изменилась');
@@ -392,15 +360,15 @@ export class ProjectTools {
     return (await this.readSnapshot(path, signal)).text.replace(/^\ufeff/, '');
   }
 
-  private async readSnapshot(path: string, signal: AbortSignal, limit = MAX_FILE_BYTES) {
+  private async readSnapshot(path: string, signal: AbortSignal) {
     const { target, info } = await this.resolve(path);
-    if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw new Error('Файл недоступен или слишком большой');
+    if (!info.isFile() || info.nlink !== 1 || info.size > MAX_FILE_BYTES) throw new Error('Файл недоступен или слишком большой');
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const opened = await handle.stat();
       const checked = await this.resolve(path);
       if (!opened.isFile() || opened.nlink !== 1 || opened.ino !== checked.info.ino || opened.dev !== checked.info.dev
-        || opened.ino !== info.ino || opened.dev !== info.dev || opened.size > limit) throw new Error('Файл изменился');
+        || opened.ino !== info.ino || opened.dev !== info.dev || opened.size > MAX_FILE_BYTES) throw new Error('Файл изменился');
       signal.throwIfAborted();
       const buffer = Buffer.alloc(opened.size + 1);
       let length = 0;
@@ -410,7 +378,7 @@ export class ProjectTools {
         if (!bytesRead) break;
         length += bytesRead;
       }
-      if (length > opened.size) throw new Error('Файл слишком большой');
+      if (length > MAX_FILE_BYTES) throw new Error('Файл слишком большой');
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, length));
       if (invalidText(text)) throw new Error('Бинарный файл или ключ');
       const final = await this.resolve(path);

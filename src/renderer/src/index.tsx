@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { DEFAULT_SETTINGS, getWindowMaterial, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
+import { CommitButton } from './commit-button';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
 import { allowsProjectTools, PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
@@ -29,20 +30,19 @@ const settingsTabs = [
   { id: 'dictation', label: 'Диктовка' },
 ] as const;
 
-import { Divider, usePanels } from './editor/panels';
-import { FileExplorer } from './editor/file-explorer';
-import type { EditorDocument } from '../../shared/editor';
-import { EditorPanel } from './editor/editor-panel';
-import { CommitButton } from './editor/commit-button';
-
 function App() {
-  const [editorState, setEditorState] = useState<'initial' | 'hidden' | 'open'>('initial');
-  const editorOpen = editorState === 'open';
   const [dialogLayer, setDialogLayer] = useState<HTMLDivElement | null>(null);
   const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
-  const panels = usePanels();
-  const { layout: { sidebar: sidebarOpen, ai }, sidebar: setSidebarOpen, showMobileChat } = panels;
-  useEffect(() => { if (!editorOpen) showMobileChat(false); }, [editorOpen]);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('amadeus.panels.v1') ?? '{}').sidebar !== false; }
+    catch { return true; }
+  });
+  useEffect(() => {
+    try {
+      const key = 'amadeus.panels.v1';
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? '{}'), sidebar: sidebarOpen }));
+    } catch { /* Session only */ }
+  }, [sidebarOpen]);
   const [compactSidebar, setCompactSidebar] = useState(false);
   const [compactLayout, setCompactLayout] = useState(() => window.matchMedia('(max-width: 759px)').matches);
   const visibleSidebar = compactLayout ? compactSidebar : sidebarOpen;
@@ -99,60 +99,9 @@ function App() {
   const data = history.workspace;
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
-  const [documentPreview, setDocumentPreview] = useState<EditorDocument>();
-  const [activeDocument, setActiveDocument] = useState<Pick<EditorDocument, 'path'>>();
-  const documents = useRef<import('./editor/documents').Documents | null>(null);
-  const switchingProject = useRef(false);
-  async function changeProject(change: () => unknown) {
-    if (switchingProject.current) return;
-    switchingProject.current = true;
-    const docs = documents.current;
-    try {
-      if (docs && !await docs.confirmClose()) {
-        if (docs.error) { showMobileChat(false); setEditorState('open'); }
-        return;
-      }
-      docs?.lockProject(true);
-      await change();
-    } finally {
-      docs?.lockProject(false);
-      switchingProject.current = false;
-    }
-  }
-  useEffect(() => {
-    let approved = false;
-    function beforeClose(event: BeforeUnloadEvent) {
-      const docs = documents.current;
-      if (approved || !docs || (!docs.busy && !docs.tabs.some(t => t.dirty))) return;
-      event.preventDefault();
-      event.returnValue = false;
-      if (!docs.busy) void docs.confirmClose().then(ok => {
-        if (ok) { approved = true; window.close(); }
-        else if (docs.error) { showMobileChat(false); setEditorState('open'); }
-      });
-    }
-    window.addEventListener('beforeunload', beforeClose);
-    return () => window.removeEventListener('beforeunload', beforeClose);
-  }, []);
-  useEffect(() => setDocumentPreview(undefined), [project?.id]);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
-  const attachments = useAttachments(session && project ? `${project.id}:${session.id}` : undefined);
-  const currentAttach = useRef(attachFromCurrentSession);
-  useLayoutEffect(() => { currentAttach.current = attachFromCurrentSession; });
-  const attachSelection = useCallback((...args: Parameters<typeof attachFromCurrentSession>) => currentAttach.current(...args), []);
-  function attachFromCurrentSession(file: import('../../shared/attachment').Attachment, sourceProject?: string) {
-    if (switchingProject.current || !editorOpen || !session || !project || (sourceProject && sourceProject !== project.id)) {
-      throw new Error('Откройте сессию текущего проекта.');
-    }
-    attachments.attachCode(file);
-    if (!ai) panels.toggleAI();
-    showMobileChat(true);
-    setCompactSidebar(false);
-    requestAnimationFrame(() => {
-      if (messageInput.current?.dataset.sessionId === session.id) messageInput.current.focus();
-    });
-  }
+  const attachments = useAttachments(session?.id);
   const dictation = useDictation();
   const fileInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
@@ -320,9 +269,8 @@ function App() {
       style={appearanceStyle}
     >
       <DialogLayer.Provider value={dialogLayer}>
-      <div ref={panels.root} style={panels.style} className={systemBackgroundAvailable ? 'app-content app-content-with-titlebar' : 'app-content'}>
+      <div className={systemBackgroundAvailable ? 'app-content app-content-with-titlebar' : 'app-content'}>
       {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
-      {visibleSidebar && !compactLayout && <Divider axis="side" panels={panels} />}
       <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!visibleSidebar}>
         <div className="brand">
           <div>
@@ -333,21 +281,19 @@ function App() {
         </div>
         <div className="sidebar-actions">
           <div className="workspace-mode" role="group" aria-label="Режим работы">
-            <button type="button" aria-pressed={!editorOpen && mode !== 'agent'} disabled={modeDisabled}
-              onClick={() => { if (editorOpen) setEditorState('hidden'); if (mode === 'agent') switchMode('chat'); }}>Чат</button>
-            <button type="button" aria-pressed={!editorOpen && mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
-              title={projectModeUnavailable || undefined} onClick={() => { if (editorOpen) setEditorState('hidden'); switchMode('agent'); }}>Агент</button>
-            <button type="button" className="editor-toggle" aria-pressed={editorOpen}
-            onClick={() => setEditorState(editorOpen ? 'hidden' : 'open')}>Редактор</button>
+            <button type="button" aria-pressed={mode !== 'agent'} disabled={modeDisabled}
+              onClick={() => { if (mode === 'agent') switchMode('chat'); }}>Чат</button>
+            <button type="button" aria-pressed={mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
+              title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>
           </div>
           <select aria-label="Проект" value={project?.id ?? ''} disabled={!data || history.busy} onChange={(event) => {
             const projectId = event.currentTarget.value;
             if (projectId === 'open-folder') {
-              void changeProject(history.openProject);
+              void history.openProject();
               return;
             }
             const mostRecent = data?.sessions.filter((item) => item.projectId === projectId).sort(byDate)[0];
-            void changeProject(() => history.select({ projectId, sessionId: mostRecent?.id ?? null }));
+            void history.select({ projectId, sessionId: mostRecent?.id ?? null });
           }}>
             {!data && <option value="">Проекты</option>}
             {data?.projects.map((item) => <option key={item.id} value={item.id} title={item.path ?? undefined}>{item.name}</option>)}
@@ -355,11 +301,6 @@ function App() {
           </select>
           <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
         </div>
-        <div className={editorOpen && project?.path ? 'side-stack split' : 'side-stack'}>
-        {editorOpen && (project?.path ? <FileExplorer key={project.id} projectId={project.id} selected={activeDocument?.path}
-          onOpen={doc => { showMobileChat(false); setDocumentPreview(doc); setCompactSidebar(false); }} /> :
-          <button onClick={() => void changeProject(history.openProject)}>Открыть папку для просмотра…</button>)}
-        {editorOpen && project?.path && <Divider axis="tree" panels={panels} />}
         <div className="session-list">
           <h2>Сессии</h2>
           {projectSessions.map((item) => (
@@ -383,7 +324,6 @@ function App() {
           {!!data?.skippedSessions && <p role="status">Не удалось открыть некоторые файлы сессий.</p>}
           {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
-        </div>
         <footer className="sidebar-footer">
           <button
             type="button"
@@ -398,42 +338,6 @@ function App() {
       </aside>
 
       <main ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
-      >
-        <header className="workspace-header">
-          <button
-            className="sidebar-toggle"
-            type="button"
-            aria-controls="session-sidebar"
-            aria-expanded={visibleSidebar}
-            aria-label={visibleSidebar ? 'Свернуть боковую панель' : 'Развернуть боковую панель'}
-            onClick={toggleSidebar}
-          >
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
-              <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
-              <path d="M8 4v12" />
-            </svg>
-          </button>
-          <div className="session-heading">
-            <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
-            <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
-          </div>
-
-          {editorOpen && <>
-            {project?.path && <CommitButton key={project.id} projectId={project.id} />}
-            <button className="ai-toggle" aria-expanded={ai} aria-controls="workspace-ai" onClick={panels.toggleAI}>
-              {ai ? 'Скрыть ИИ' : history.pendingEdit ? 'ИИ · Подтвердить правку' : 'Показать ИИ'}
-            </button>
-            <button className="mobile-toggle" onClick={() => panels.showMobileChat(!panels.mobileChat)}>
-              {panels.mobileChat ? 'К коду' : history.pendingEdit ? 'ИИ · Правка' : 'К чату'}
-            </button>
-          </>}
-          {!compatibleLoading && provider !== 'compatible' && <Billing key={provider} polza={provider === 'polza'} connectionRevision={provider === 'polza' ? compatibleRevision : connectionRevision} />}
-        </header>
-
-        <div data-hide-ai={!ai || undefined} data-mobile-chat={panels.mobileChat || undefined} className={editorOpen ? 'workspace-body with-editor' : 'workspace-body'}>
-          {editorState !== 'initial' && <EditorPanel onAttach={attachSelection} visible={editorOpen} projectId={project?.path ? project.id : undefined} controller={documents} doc={documentPreview} onDocument={setActiveDocument} />}
-          {editorOpen && ai && <Divider axis="chat" panels={panels} />}
-          <div id="workspace-ai" className="workspace-chat"
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files') || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
@@ -463,14 +367,29 @@ function App() {
             void attachments.add();
           }
         }}
+      >
+        <header className="workspace-header">
+          <button
+            className="sidebar-toggle"
+            type="button"
+            aria-controls="session-sidebar"
+            aria-expanded={visibleSidebar}
+            aria-label={visibleSidebar ? 'Свернуть боковую панель' : 'Развернуть боковую панель'}
+            onClick={toggleSidebar}
           >
-            {editorOpen && <div className="workspace-mode editor-ai-mode" role="group" aria-label="Режим ИИ">
-              {(['chat', 'plan', 'agent'] as const).map(next => <button key={next} type="button"
-                aria-pressed={next === mode} disabled={modeDisabled || (next !== 'chat' && Boolean(projectModeUnavailable))}
-                title={next !== 'chat' ? projectModeUnavailable || undefined : undefined} onClick={() => switchMode(next)}>
-                {{ chat: 'Чат', plan: 'План', agent: 'Агент' }[next]}
-              </button>)}
-            </div>}
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+              <path d="M8 4v12" />
+            </svg>
+          </button>
+          <div className="session-heading">
+            <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
+            <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
+          </div>
+          {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
+          {!compatibleLoading && provider !== 'compatible' && <Billing key={provider} polza={provider === 'polza'} connectionRevision={provider === 'polza' ? compatibleRevision : connectionRevision} />}
+        </header>
+
         <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
@@ -535,7 +454,7 @@ function App() {
                   ? modelCatalog.contextLimits[modelId] : undefined}
                 draft={draft} files={attachments.files} />}
               </div>
-              {!editorOpen && mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
+              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
                 value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>
                 <option value="chat">Чат</option>
                 <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
@@ -580,8 +499,6 @@ function App() {
             </div>
           </form>
         </footer>
-          </div>
-        </div>
       </main>
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />

@@ -37,7 +37,7 @@ export async function commitProject(active: Active, id: unknown, input: unknown,
   return cwd;
 }
 
-// Keep network I/O outside the editor write queue.
+
 export async function pushCommit(active: Active, id: unknown, cwd: string, run = git) {
   try {
     const current = active();

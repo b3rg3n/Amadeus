@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { commitProject, pushCommit } from './editor/commit';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
 import {
@@ -63,10 +62,7 @@ import { readClipboardAttachments } from './clipboard-attachments';
 import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
-import { editorService } from './editor/documents';
-import { EditorSync } from './editor/sync';
-import { projectTerminal } from './editor/terminal';
-import { writeFile } from 'node:fs/promises';
+import { commitProject, pushCommit } from './commit';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
@@ -325,76 +321,29 @@ app.whenReady().then(async () => {
       if (--nativeDialogs === 0 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, false);
     }
   }
-  const terminal = projectTerminal(() => workspace.selectedProject, output => {
-    if (canSendEvent()) webContents.send('editor:terminal-output', output);
-  });
-  ipcMain.handle('editor:terminal', (event, input) => {
-    assertTrustedSender(event);
-    terminal.handle(input);
-  });
-  webContents.once('destroyed', terminal.close);
-  webContents.on('render-process-gone', terminal.close);
-  webContents.on('did-start-navigation', event => {
-    if (event.isMainFrame && !event.isSameDocument) terminal.close();
-  });
-  const editor = editorService(() => workspace.selectedProject);
-  const sync = new EditorSync(() => workspace.selectedProject, (id, paths, agent) => {
-    if (canSendEvent()) webContents.send('editor:changed', id, paths, agent);
-  });
-  webContents.once('destroyed', () => sync.clear());
-  webContents.on('render-process-gone', () => sync.clear());
-  ipcMain.handle('editor:track', (event, input) => {
-    assertTrustedSender(event);
-    sync.track(input);
-  });
-  ipcMain.handle('editor:commit', async (event, id, title, push) => {
-    assertTrustedSender(event);
-    const active = () => workspace.selectedProject;
-    const cwd = await sync.enqueue(() => commitProject(active, id, title));
-    if (push === true) await pushCommit(active, id, cwd);
-  });
-  ipcMain.handle('editor:save', (event, input) => {
-    assertTrustedSender(event);
-    return sync.enqueue(() => editor.saveDocument(input));
-  });
-  ipcMain.handle('editor:copy', async (event, text) => {
-    assertTrustedSender(event);
-    if (typeof text !== 'string' || Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('Лимит копии — 2 МиБ');
-    const result = await withNativeDialog(() => dialog.showSaveDialog(window, {
-      title: 'Сохранить копию под новым именем', defaultPath: 'Копия.txt',
-    }));
-    const path = result.filePath;
-    if (result.canceled || !path) return;
-    assertTrustedSender(event);
-    await sync.enqueue(() => writeFile(path, text, { flag: 'wx' })).catch(() => {
-      throw new Error('Не удалось создать копию. Выберите новое имя и доступную папку.');
-    });
-  });
-  ipcMain.handle('editor:prompt', async (event, path, normalize) => {
-    assertTrustedSender(event);
-    if (typeof path !== 'string' || path.length > 4096) throw new Error('Некорректный путь');
-    const buttons = normalize ? ['Сохранить с LF', 'Отмена'] : ['Сохранить', 'Не сохранять', 'Отмена'];
-    const result = await dialog.showMessageBox(window, {
-      type: 'warning', buttons, cancelId: buttons.length - 1, defaultId: 0, noLink: true,
-      message: normalize ? 'Заменить смешанные переносы строк на LF?' : 'Сохранить изменения перед закрытием?', detail: path,
-    });
-    return result.response;
-  });
-  ipcMain.handle('editor:listDirectory', (event, input) => {
-    assertTrustedSender(event);
-    return editor.listDirectory(input);
-  });
-  ipcMain.handle('editor:openDocument', (event, input) => {
-    assertTrustedSender(event);
-    return editor.openDocument(input);
-  });
-
   async function syncProject<T>(operation: Promise<T>) {
     const result = await operation;
-    terminal.checkProject();
     discord.setProject(workspace.selectedProjectPath);
     return result;
   }
+  // File tools and Git share the local write queue. Push does not hold it.
+  let writes = Promise.resolve();
+  function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+    const result = writes.then(task);
+    writes = result.then(() => undefined, () => undefined);
+    return result;
+  }
+  let committing = false;
+  ipcMain.handle('git:commit', async (event, id, title, push) => {
+    assertTrustedSender(event);
+    if (committing) throw new Error('Git is already busy');
+    committing = true;
+    try {
+      const active = () => workspace.selectedProject;
+      const cwd = await enqueueWrite(() => commitProject(active, id, title));
+      if (push === true) await pushCommit(active, id, cwd);
+    } finally { committing = false; }
+  });
   ipcMain.handle(LOAD_WORKSPACE_CHANNEL, (event) => {
     assertTrustedSender(event);
     return syncProject(workspace.load());
@@ -469,7 +418,6 @@ app.whenReady().then(async () => {
   });
   webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
-      sync.clear();
       void dictation.cancel();
       void whisperModels.cancel();
     }
@@ -580,7 +528,7 @@ app.whenReady().then(async () => {
         if (!provider || provider.id !== providerId || !project.path) {
           return false;
         }
-        projectTools = new ProjectTools(project.path, target => shell.trashItem(target), sync.agent(project.id));
+        projectTools = new ProjectTools(project.path, target => shell.trashItem(target), enqueueWrite);
       }
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const storedRequest = await workspace.beginChat(request.data);
