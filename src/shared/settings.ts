@@ -7,6 +7,7 @@ export const MIN_SURFACE_OPACITY = 20;
 export const MAX_SURFACE_OPACITY = 100;
 
 export const DEFAULT_SETTINGS = {
+  sharedHistory: false,
   limits: DEFAULT_LIMITS,
   discordRpcEnabled: false,
   accent: '#E4002B',
@@ -17,6 +18,7 @@ export const DEFAULT_SETTINGS = {
 } as const;
 
 export const settingsSchema = z.object({
+  sharedHistory: z.boolean().default(false),
   limits: runLimitsSchema.default(DEFAULT_LIMITS),
   discordRpcEnabled: z.boolean().default(DEFAULT_SETTINGS.discordRpcEnabled),
   accent: z.string().regex(HEX_ACCENT_PATTERN).default(DEFAULT_SETTINGS.accent),

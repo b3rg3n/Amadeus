@@ -187,7 +187,7 @@ function App() {
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
-      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' && searchSetting === 'auto', autoApproval).then((sent) => {
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' && searchSetting === 'auto', autoApproval, settings?.sharedHistory).then((sent) => {
         if (!sent) return;
         setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
         attachments.remove(files);
@@ -458,7 +458,7 @@ function App() {
                   <path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6" />
                 </svg>
               </button>}
-              {session && <ContextMeter turns={session.turns} modelId={modelId} providerId={providerId}
+              {session && <ContextMeter sharedHistory={settings?.sharedHistory} turns={session.turns} modelId={modelId} providerId={providerId}
                 limit={selectedModel?.contextWindow}
                 draft={draft} files={attachments.files} />}
               </div>
@@ -550,8 +550,8 @@ function App() {
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
-            {settings ? <AdvancedSettings value={settings.limits} busy={settingsBusy}
-              save={limits => saveSettings({ ...settings, limits })} /> : 'Настройки недоступны'}
+            {settings ? <AdvancedSettings shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
+              save={(limits, sharedHistory) => saveSettings({ ...settings, limits, sharedHistory })} /> : 'Настройки недоступны'}
           </section>
           <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
             <div className="settings-api-card">

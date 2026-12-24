@@ -155,12 +155,12 @@ export function useWorkspace() {
     }, 'Не удалось удалить сессию.');
   }
 
-  async function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode, attachments?: Attachment[], webSearch?: boolean, autoApproval?: AutoApproval): Promise<boolean> {
+  async function send(sessionId: string, providerId: string, modelId: string, prompt: string, mode: ChatMode, attachments?: Attachment[], webSearch?: boolean, autoApproval?: AutoApproval, sharedHistory = false): Promise<boolean> {
     if (active.current || !modelId || !(prompt.trim() || attachments?.length)) return false;
     const previous = workspace?.sessions.find((session) => session.id === sessionId);
     if (!previous) return false;
     const ids = { sessionId, runId: crypto.randomUUID() };
-    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode, attachments, webSearch, autoApproval });
+    const started = window.amadeus.startChat({ ...ids, providerId, modelId, prompt, mode, attachments, webSearch, autoApproval, sharedHistory });
     const nextStream = createAnswerStream(sessionId, ids.runId);
     active.current = { ids, started, stream: nextStream };
     setStream(nextStream);
@@ -168,7 +168,7 @@ export function useWorkspace() {
     setError('');
     updateSession(sessionId, (session) => ({
       ...session, providerId, modelId, updatedAt: new Date().toISOString(),
-      turns: [...session.turns, { runId: ids.runId, providerId, modelId, mode, prompt, attachments, answer: '', status: 'running' }],
+      turns: [...session.turns, { runId: ids.runId, sharedHistory, providerId, modelId, mode, prompt, attachments, answer: '', status: 'running' }],
     }));
     try {
       if (await started) return true;

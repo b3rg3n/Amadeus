@@ -10,6 +10,25 @@ let root: string;
 let store: WorkspaceStore;
 const checkpointError = vi.fn();
 
+it.each([false, true])('история и вложения между подключениями: shared=%s', async shared => {
+  const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId, runId: randomUUID() };
+  const attachments = [{ type: 'text' as const, name: 'local.txt', content: 'local data' }];
+  await store.beginChat({ ...ids, providerId: randomUUID(), modelId: 'local', prompt: 'local', attachments });
+  await store.recordEvent({ ...ids, type: 'text', text: 'answer' });
+  await store.recordEvent({ ...ids, type: 'done' });
+  const next = { sessionId, runId: randomUUID(), modelId: 'cloud', prompt: 'go', sharedHistory: true };
+  const request = shared ? await store.beginChat(next, true) : await store.beginChat(next);
+  expect(request.messages).toEqual([
+    ...(shared ? [{ role: 'user', content: 'local', attachments }, { role: 'assistant', content: 'answer' }] : []),
+    { role: 'user', content: 'go' },
+  ]);
+  await store.recordEvent({ ...next, type: 'text', text: 'ok' });
+  await store.recordEvent({ ...next, type: 'done' });
+  const isolated = await store.beginChat({ ...next, runId: randomUUID(), prompt: 'again' });
+  expect(isolated.messages.map(m => m.content)).toEqual(['go', 'ok', 'again']);
+});
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'amadeus-history-'));
   store = new WorkspaceStore(root, checkpointError);

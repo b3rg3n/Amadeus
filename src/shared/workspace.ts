@@ -23,6 +23,7 @@ export const updatePreferencesSchema = z.strictObject({
 });
 export type UpdatePreferences = z.infer<typeof updatePreferencesSchema>;
 export const startSessionChatSchema = z.object({
+  sharedHistory: z.boolean().optional(),
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
   mode: chatModeSchema.optional(), webSearch: z.boolean().optional(), autoApproval: autoApprovalSchema.optional(),
   modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
@@ -40,6 +41,7 @@ export const sessionSchema = z.object({
   titleSource: z.enum(['manual', 'preview', 'generated']).optional(),
   updatedAt: z.iso.datetime(),
   turns: z.array(z.object({
+    sharedHistory: z.boolean().optional(),
     runId: z.uuid(),
     providerId: providerIdSchema.optional(),
     mode: chatModeSchema.optional(),

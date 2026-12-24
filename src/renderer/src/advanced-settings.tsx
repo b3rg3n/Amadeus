@@ -8,9 +8,10 @@ const labels = {
   toolCalls: 'Вызовы инструментов',
 };
 
-export function AdvancedSettings({ value, busy, save }: {
-  value: RunLimits; busy: boolean; save: (limits: RunLimits) => Promise<void>;
+export function AdvancedSettings({ shared, value, busy, save }: {
+  shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean) => Promise<void>;
 }) {
+  const [sharing, setSharing] = useState(shared);
   const [draft, setDraft] = useState<Record<keyof RunLimits, string | number>>(value);
   const [error, setError] = useState('');
   function field(key: keyof RunLimits) {
@@ -25,16 +26,25 @@ export function AdvancedSettings({ value, busy, save }: {
     const parsed = runLimitsSchema.safeParse(Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, Number(v)])));
     if (!parsed.success) return setError('Введите целые числа в указанных пределах.');
     setError('');
-    try { await save(parsed.data); } catch { setError('Не удалось сохранить настройки.'); }
+    try { await save(parsed.data, sharing); } catch { setError('Не удалось сохранить настройки.'); }
   }}>
     <strong>Тайм-ауты запросов</strong>
     {field('responseSeconds')}{field('backgroundSeconds')}
     <strong>Лимиты на одно сообщение</strong>
     {field('modelRequests')}{field('toolCalls')}
     <small>Для продолжения после вызова инструментов нужен ещё один запрос к модели. При лимите 1 инструменты агента не выполняются.</small>
+    <label className="limit-field">
+      История между провайдерами
+      <select disabled={busy} value={sharing ? 'shared' : 'isolated'} onChange={e => setSharing(e.target.value === 'shared')}>
+        <option value="isolated">Изолированная</option>
+        <option value="shared">Общая для всех подключений</option>
+      </select>
+    </label>
+    <small>Настройка для всех сессий. При отправке сообщения в общем режиме выбранный провайдер получит историю текущей сессии с вложениями, в том числе из LM Studio. Отключение не отзывает уже переданные данные.</small>
+    {sharing && !shared && <label><input type="checkbox" required disabled={busy} /> Разрешаю передавать историю и вложения между провайдерами, включая облачные.</label>}
     {error && <div role="alert">{error}</div>}
     <div className="limit-actions">
-      <button type="button" disabled={busy} onClick={() => { setDraft(DEFAULT_LIMITS); setError(''); }}>По умолчанию</button>
+      <button type="button" disabled={busy} onClick={() => { setDraft(DEFAULT_LIMITS); setSharing(false); setError(''); }}>По умолчанию</button>
       <button type="submit" className="primary" disabled={busy}>Сохранить</button>
     </div>
   </form>;

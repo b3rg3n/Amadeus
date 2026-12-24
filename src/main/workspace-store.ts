@@ -1,3 +1,4 @@
+import { historyTurns } from '../shared/history';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -157,7 +158,7 @@ export class WorkspaceStore {
     });
   }
 
-  beginChat(input: StartSessionChat): Promise<ChatRequest> {
+  beginChat(input: StartSessionChat, sharedHistory = false): Promise<ChatRequest> {
     return this.enqueue(async () => {
       const session = this.getSession(input.sessionId);
       if (usesProjectTools(input.mode) && !this.getProject(session.projectId).path) {
@@ -168,8 +169,8 @@ export class WorkspaceStore {
       }
       const messages: ChatMessage[] = [];
       const providerId = input.providerId ?? PLUSVIBE_PROFILE.id;
-      for (const turn of session.turns) {
-        if (turn.answer && (turn.providerId ?? PLUSVIBE_PROFILE.id) === providerId) {
+      for (const turn of historyTurns(session.turns, providerId, sharedHistory)) {
+        if (turn.answer) {
           messages.push({ role: 'user', content: turn.prompt, attachments: turn.attachments }, { role: 'assistant', content: turn.answer });
         }
       }
@@ -178,7 +179,7 @@ export class WorkspaceStore {
       await this.saveSession({
         ...session, ...initial,
         providerId, modelId: input.modelId, updatedAt: new Date().toISOString(),
-        turns: [...session.turns, { runId: input.runId, providerId, modelId: input.modelId, mode: input.mode, prompt: input.prompt,
+        turns: [...session.turns, { runId: input.runId, sharedHistory, providerId, modelId: input.modelId, mode: input.mode, prompt: input.prompt,
           attachments: input.attachments, answer: '', status: 'running' }],
       });
       if (initial.title) this.onPreview?.(session.id, initial.title);

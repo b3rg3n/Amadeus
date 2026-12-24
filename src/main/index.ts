@@ -100,6 +100,7 @@ app.whenReady().then(async () => {
   const discord = new DiscordRpc();
   discord.setEnabled(initialSettings.discordRpcEnabled);
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
+  let sharedHistory = initialSettings.sharedHistory;
   let savedLimits = initialSettings.limits;
   let savedDictation = initialSettings.dictation;
 
@@ -175,6 +176,7 @@ app.whenReady().then(async () => {
     const saved = await settings.save(input);
     if (!quitting) discord.setEnabled(saved.discordRpcEnabled);
     const previousDictation = savedDictation;
+    sharedHistory = saved.sharedHistory;
     savedLimits = saved.limits;
     savedDictation = saved.dictation;
     await dictation.configure(previousDictation, savedDictation);
@@ -460,14 +462,16 @@ app.whenReady().then(async () => {
       }
       assertCurrent();
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
-      const storedRequest = await workspace.beginChat(request.data);
+      const share = request.data.sharedHistory === true;
+      if (share !== sharedHistory) return false;
+      const storedRequest = await workspace.beginChat(request.data, share);
       try {
         assertCurrent();
       } catch (error) {
         await workspace.interrupt();
         throw error;
       }
-      if (!quitting && generation === rendererGeneration && canSendEvent()) {
+      if (share === sharedHistory && !quitting && generation === rendererGeneration && canSendEvent()) {
         runBilling = billing?.providerId === provider.id ? billing : undefined;
         const { sessionId, runId, modelId } = storedRequest;
         const limits = savedLimits;
@@ -489,7 +493,10 @@ app.whenReady().then(async () => {
           discord.track(runId, 'error');
           throw error;
         }
-      } else await workspace.interrupt();
+      } else {
+        await workspace.interrupt();
+        return false;
+      }
       return true;
     } finally {
       preparing = false;

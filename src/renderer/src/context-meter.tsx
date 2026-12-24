@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import type { Session } from '../../shared/workspace';
 import type { Attachment } from '../../shared/attachment';
-import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
+import { historyTurns, turnProvider } from '../../shared/history';
 import { Dialog } from './dialog';
 
 interface MeterProps {
+  sharedHistory?: boolean;
   turns: Session['turns'];
   modelId: string;
   providerId: string;
@@ -17,11 +18,12 @@ const format = (value: number) => value.toLocaleString('ru-RU');
 const textSize = (files?: Attachment[]) => files?.reduce((sum, file) =>
   sum + (file.type === 'text' ? file.content.length : 0), 0) ?? 0;
 
-export function contextSnapshot(turns: Session['turns'], providerId: string, modelId: string) {
-  const history = turns.filter(turn => (turn.providerId ?? PLUSVIBE_PROFILE.id) === providerId);
+export function contextSnapshot(turns: Session['turns'], providerId: string, modelId: string, sharedHistory = false) {
+  const history = historyTurns(turns, providerId, sharedHistory);
   const last = history.at(-1);
   // Each round already includes earlier messages and tool results.
-  const usage = last?.modelId === modelId ? last?.usage : undefined;
+  const usage = last && turnProvider(last) === providerId && last.modelId === modelId &&
+    Boolean(last.sharedHistory) === sharedHistory ? last.usage : undefined;
   if (usage) return { used: usage.inputTokens + usage.outputTokens, usage };
   let characters = 0;
   for (const turn of history) {
@@ -32,9 +34,9 @@ export function contextSnapshot(turns: Session['turns'], providerId: string, mod
   return { used: Math.ceil(characters / 3), usage: undefined };
 }
 
-export function ContextMeter({ turns, modelId, providerId, limit, draft, files }: MeterProps) {
+export function ContextMeter({ sharedHistory, turns, modelId, providerId, limit, draft, files }: MeterProps) {
   const [open, setOpen] = useState(false);
-  const snapshot = useMemo(() => contextSnapshot(turns, providerId, modelId), [turns, providerId, modelId]);
+  const snapshot = useMemo(() => contextSnapshot(turns, providerId, modelId, sharedHistory), [turns, providerId, modelId, sharedHistory]);
   const extra = Math.ceil((draft.length + textSize(files)) / 3);
   const used = snapshot.used + extra;
   const estimate = extra || files.length || (!snapshot.usage && used) ? '≈' : '';
