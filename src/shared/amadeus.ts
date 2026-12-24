@@ -11,6 +11,7 @@ import type { AttachmentBatch } from './attachment';
 import type { DictationHardware, DictationResult, DictationSettings, ModelDownload, WhisperModelId, WhisperModelStatus, WhisperRuntimeStatus } from './dictation';
 
 export const GET_VERSION_CHANNEL = 'amadeus:getVersion';
+export const DISCORD_STATUS_CHANNEL = 'amadeus:discordStatus';
 export const LOAD_SETTINGS_CHANNEL = 'amadeus:loadSettings';
 export const SAVE_SETTINGS_CHANNEL = 'amadeus:saveSettings';
 export const SUPPORTS_SYSTEM_BACKGROUND_CHANNEL = 'amadeus:supportsSystemBackground';
@@ -60,6 +61,7 @@ export const NATIVE_DIALOG_CHANNEL = 'amadeus:nativeDialog';
 
 export interface AmadeusApi {
   getVersion(): Promise<string>;
+  discordStatus(): Promise<string>;
   loadSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<Settings>;
   supportsSystemBackground(): Promise<boolean>;

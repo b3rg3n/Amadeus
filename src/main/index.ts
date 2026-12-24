@@ -33,6 +33,7 @@ import {
   PLUSVIBE_BILLING_CHANNEL,
   LIST_PLUSVIBE_GENERATIONS_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
+  DISCORD_STATUS_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
   LOAD_WORKSPACE_CHANNEL,
@@ -167,6 +168,10 @@ app.whenReady().then(async () => {
   ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
     assertTrustedSender(event);
     return app.getVersion();
+  });
+  ipcMain.handle(DISCORD_STATUS_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return discord.status;
   });
   ipcMain.handle(LOAD_SETTINGS_CHANNEL, (event) => {
     assertTrustedSender(event);

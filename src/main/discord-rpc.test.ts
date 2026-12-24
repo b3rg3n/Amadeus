@@ -48,6 +48,27 @@ it('publishes only changes between idle and busy, then clears activity', () => {
   expect(JSON.stringify(frames)).not.toContain('private');
 });
 
+it('reports only acknowledgements for the latest activity and handles rejection', () => {
+  const { rpc, frames, ready, sockets } = fixture();
+  rpc.setEnabled(true);
+  ready();
+  function reply(index: number, evt: string | null) {
+    const data = Buffer.from(JSON.stringify({ cmd: 'SET_ACTIVITY', nonce: frames[index].nonce, evt, data: { code: 4000 } }));
+    const header = Buffer.alloc(8);
+    header.writeUInt32LE(1);
+    header.writeUInt32LE(data.length, 4);
+    sockets[0].emit('data', Buffer.concat([header, data]));
+  }
+  reply(1, null);
+  expect(rpc.status).toContain('принял');
+  rpc.track('run', 'start');
+  reply(1, null);
+  expect(rpc.status).toContain('Ждём');
+  reply(2, 'ERROR');
+  expect(rpc.status).toContain('4000');
+  rpc.setEnabled(false);
+});
+
 it('reconnects and stops even during handshake', () => {
   vi.useFakeTimers();
   try {

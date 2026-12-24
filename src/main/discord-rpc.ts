@@ -24,6 +24,14 @@ export class DiscordRpc {
   private delay = 1000;
   private started?: number;
   private ready = false;
+  private nonce?: string;
+  private ackTimer?: NodeJS.Timeout;
+  private result?: string;
+
+  get status() {
+    if (this.started === undefined) return 'Для включения Discord сохраните настройки.';
+    return this.result ?? (this.ready ? 'Ждём подтверждения Discord…' : 'Подключение к Discord…');
+  }
   private runs = new Set<string>();
 
   constructor(private readonly createSocket = () => new Socket()) {}
@@ -36,6 +44,8 @@ export class DiscordRpc {
       return;
     }
     clearTimeout(this.retry);
+    clearTimeout(this.ackTimer);
+    this.result = undefined;
     this.delay = 1000;
     this.started = undefined;
     const socket = this.socket;
@@ -68,7 +78,16 @@ export class DiscordRpc {
       assets: { large_image: 'kurisu1', large_text: 'Amadeus' },
       timestamps: { start: this.started },
     };
-    this.socket.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: randomUUID() }));
+    clearTimeout(this.ackTimer);
+    this.result = undefined;
+    this.nonce = randomUUID();
+    if (activity) {
+      const socket = this.socket;
+      this.ackTimer = setTimeout(() => {
+        if (this.socket === socket) socket.destroy();
+      }, 15000);
+    }
+    this.socket.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: this.nonce }));
   }
 
   private connect(index: number) {
@@ -81,6 +100,8 @@ export class DiscordRpc {
       clearTimeout(timeout);
       if (socket !== this.socket) return;
       this.socket = undefined;
+      clearTimeout(this.ackTimer);
+      if (this.ready || index === 9) this.result = 'Нет соединения. Проверьте настольный Discord. Повторяем подключение…';
       const connected = this.ready;
       this.ready = false;
       if (!connected && index < 9) return this.connect(index + 1);
@@ -102,9 +123,19 @@ export class DiscordRpc {
           pong.writeUInt32LE(4);
           pong.writeUInt32LE(length, 4);
           socket.write(Buffer.concat([pong, payload]));
-        } else if (op === 1 && !this.ready) {
+        } else if (op === 1) {
           try {
-            if (JSON.parse(payload.toString())?.evt !== 'READY') return socket.destroy();
+            const reply = JSON.parse(payload.toString());
+            if (this.ready) {
+              if (reply?.nonce !== this.nonce || reply.cmd !== 'SET_ACTIVITY') continue;
+              clearTimeout(this.ackTimer);
+              this.nonce = undefined;
+              this.result = reply.evt === 'ERROR'
+                ? `Discord отклонил активность (код ${Number.isInteger(reply.data?.code) ? reply.data.code : 'неизвестен'}).`
+                : 'Discord принял активность. Видимость зависит от настроек конфиденциальности Discord.';
+              continue;
+            }
+            if (reply?.evt !== 'READY') return socket.destroy();
           } catch { return socket.destroy(); }
           clearTimeout(timeout);
           this.ready = true;

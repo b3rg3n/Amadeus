@@ -1,4 +1,19 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+
+function DiscordStatus() {
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    let disposed = false;
+    async function refresh() {
+      const text = await window.amadeus.discordStatus().catch(() => 'Статус Discord недоступен.');
+      if (!disposed) setStatus(text);
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, []);
+  return <p role="status">{status}</p>;
+}
 import {
   DEFAULT_SETTINGS,
   HEX_ACCENT_PATTERN,
@@ -150,6 +165,7 @@ export function AppearanceSettings({
           </label>
           <p>Amadeus · В чате / Ожидает ответа ИИ · Время с момента включения. Без сообщений и названий проектов.</p>
 
+          {preview.discordRpcEnabled && <DiscordStatus />}
           <div className="appearance-actions">
             <button type="button" onClick={() => {
               setHex(DEFAULT_SETTINGS.accent);
