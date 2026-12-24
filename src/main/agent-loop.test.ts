@@ -1,3 +1,4 @@
+import { polzaGeneration } from './providers/generation';
 import { randomUUID } from 'node:crypto';
 import { mkdir, stat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { ChatEvent, ChatRequest } from '../shared/chat';
 import { ChatRunner } from './chat-runner';
-import { streamPlusVibeChat } from './plusvibe-chat';
+import { streamOpenAIChat } from './openai-chat';
 import { ProjectTools } from './project-tools';
 import { webFetch } from './web-fetch';
 import { webSearch } from './web-search';
@@ -15,7 +16,7 @@ function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch, search
   const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
   const events: ChatEvent[] = [];
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round), fetchPage, searchWeb);
+    (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round), fetchPage, searchWeb);
   return { input, events, runner };
 }
 
@@ -64,7 +65,7 @@ it.each([true, false])('winver запускается только после п
   const result = { command: 'winver', exitCode: 0, stdout: '', stderr: '' } as const;
   const execute = vi.fn<typeof runSystemCommand>().mockResolvedValue(result);
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-    (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round),
+    (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round),
     undefined, undefined, confirmCommand, execute);
   runner.start(input, undefined, 'commands');
   await vi.waitFor(() => expect(confirmCommand).toHaveBeenCalledExactlyOnceWith('winver', expect.any(AbortSignal)));
@@ -98,7 +99,7 @@ it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled
     const result = { exitCode: 0, stdout: cwd, stderr: '' };
     const execute = vi.fn<typeof runProjectCommand>().mockResolvedValue(result);
     const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-      (key, request, signal, _, baseURL, round) => streamPlusVibeChat(key, request, signal, fetchRequest, baseURL, round),
+      (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round),
       undefined, undefined, confirmCommand, undefined, execute);
     const autoApproval = decision === 'edits' || decision === 'commands' || decision === 'all' ? decision : 'ask';
     runner.start(input, undefined, decision === 'plan' ? 'plan' : 'agent', new ProjectTools(cwd), false, decision === 'plan' ? 'all' : autoApproval);
@@ -188,7 +189,7 @@ it.each(['polza', 'plusvibe'] as const)('поиск в чате: изоляци�
     }] } }))
     .mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
   const { runner, input, events } = fixture(fetchRequest, undefined, searchWeb);
-  runner.start(input, { baseURL: polza ? 'https://polza.ai/api/v1' : 'http://localhost:1234/v1', key: polza ? 'polza-key' : null }, 'chat', undefined, search);
+  runner.start(input, { generation: polza ? polzaGeneration : undefined, baseURL: polza ? 'https://polza.ai/api/v1' : 'http://localhost:1234/v1', key: polza ? 'polza-key' : null }, 'chat', undefined, search);
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const [first, second] = fetchRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
   if (polza) {

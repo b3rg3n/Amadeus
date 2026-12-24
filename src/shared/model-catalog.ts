@@ -16,7 +16,7 @@ export interface ModelInfo {
 
 export type ModelCatalogResult =
   | { ok: true; models: ModelInfo[] }
-  | { ok: false; reason: 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' };
+  | { ok: false; reason: import('./provider-errors').ProviderError };
 
 export function allowsProjectTools(model: ModelInfo | undefined, local: boolean): boolean {
   return !!model && (local ? model.capabilities.tools !== false : model.capabilities.tools === true);

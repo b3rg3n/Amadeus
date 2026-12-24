@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { ChatEvent, ChatRequest } from '../shared/chat';
 import { attachmentsSchema, decodeAttachment } from '../shared/attachment';
 import { ChatRunner } from './chat-runner';
-import { streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
+import { streamOpenAIChat, toCompletionMessage } from './openai-chat';
 
 function request(): ChatRequest {
   return {
@@ -56,7 +56,7 @@ it('передаёт три SSE-фрагмента, usage и ровно одно
     headers: { 'content-type': 'text/event-stream' },
   }));
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-    (key, input, signal) => streamPlusVibeChat(key, input, signal, fetchRequest));
+    (key, input, signal, _, url) => streamOpenAIChat(key, input, signal, fetchRequest, url));
   const input = request();
   runner.start(input);
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
@@ -110,7 +110,7 @@ it('не повторяет платный запрос после ошибки 
   const events: ChatEvent[] = [];
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { message: 'fixture' } }, { status: 500 }));
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-    (key, input, signal) => streamPlusVibeChat(key, input, signal, fetchRequest));
+    (key, input, signal, _, url) => streamOpenAIChat(key, input, signal, fetchRequest, url));
   runner.start(request());
   await vi.waitFor(() => expect(events.filter((event) => event.type !== 'activity')).toEqual([expect.objectContaining({ type: 'error', reason: 'unavailable' })]));
   expect(fetchRequest).toHaveBeenCalledOnce();

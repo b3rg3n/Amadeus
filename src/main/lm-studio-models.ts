@@ -1,3 +1,4 @@
+import { classifyProviderError, classifyResponse } from './openai-client';
 import { z } from 'zod';
 import { type ModelCatalogResult, type ModelInfo } from '../shared/model-catalog';
 
@@ -24,12 +25,12 @@ export async function listLMStudioModels(baseURL: string, key: string | null | u
       headers: key === null ? {} : { Authorization: `Bearer ${key}` },
       redirect: 'error', signal: AbortSignal.timeout(5000),
     });
-  } catch {
-    return { ok: false, reason: 'network' };
+  } catch (e) {
+    return { ok: false, reason: classifyProviderError(e) === 'timeout' ? 'timeout' : 'network' };
   }
   if (!response.ok) {
     await response.body?.cancel();
-    return { ok: false, reason: response.status === 401 ? 'unauthorized' : response.status === 403 ? 'forbidden' : 'unavailable' };
+    return { ok: false, reason: classifyResponse(response.status) };
   }
   const parsed = catalogSchema.safeParse(await response.json().catch(() => undefined));
   if (!parsed.success) return { ok: false, reason: 'unavailable' };

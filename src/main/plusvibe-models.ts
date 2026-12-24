@@ -2,7 +2,7 @@ import { commonCapabilities, capability, label, limit, mergeModel } from './prov
 import { z } from 'zod';
 import { type ModelCatalogResult, type ModelInfo } from '../shared/model-catalog';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
-import { createOpenAIClient, plusVibeErrorReason } from './plusvibe-client';
+import { createOpenAIClient, classifyProviderError } from './openai-client';
 
 const catalogSchema = z.object({
   data: z.array(z.object({
@@ -107,6 +107,6 @@ export async function listOpenAIModels(baseURL: string, key: string | null | und
     }
     return { ok: true, models: sorted };
   } catch (error) {
-    return { ok: false, reason: plusVibeErrorReason(error) };
+    return { ok: false, reason: classifyProviderError(error) };
   }
 }

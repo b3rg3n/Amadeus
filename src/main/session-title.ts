@@ -1,5 +1,5 @@
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
-import { createOpenAIClient } from './plusvibe-client';
+import { createOpenAIClient } from './openai-client';
 
 export async function generateTitle(prompt: string, model: string, key: string | null,
   baseURL: string = PLUSVIBE_PROFILE.baseURL, fetchRequest = globalThis.fetch) {

@@ -1,9 +1,11 @@
+import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import { plusVibeGeneration, type GenerationAdapter } from './providers/generation';
 import type { ChatActivity, ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
 import type { AutoApproval, ChatMode } from '../shared/chat-mode';
 import type { EditDecision } from '../shared/edit-preview';
 import type { ProjectTools } from './project-tools';
-import { AgentLimitError, streamPlusVibeChat } from './plusvibe-chat';
-import { plusVibeErrorReason } from './plusvibe-client';
+import { AgentLimitError, streamOpenAIChat } from './openai-chat';
+import { classifyProviderError } from './openai-client';
 import { assertToolAllowed } from './tool-permissions';
 import { webFetch } from './web-fetch';
 import { webSearch } from './web-search';
@@ -12,7 +14,7 @@ import { complete } from './agent/completion-loop';
 import { EditReview } from './agent/edit-review';
 import type { ActiveRun } from './agent/types';
 
-type ChatConnection = { baseURL: string; key: string | null | undefined };
+type ChatConnection = { generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: ActiveRun;
@@ -21,7 +23,7 @@ export class ChatRunner {
   constructor(
     private readonly loadKey: () => Promise<string | undefined>,
     private readonly emit: (event: ChatEvent) => void,
-    private readonly stream = streamPlusVibeChat,
+    private readonly stream = streamOpenAIChat,
     private readonly fetchPage = webFetch,
     private readonly searchWeb = webSearch,
     private readonly confirmCommand: (command: string, signal: AbortSignal, cwd?: string) => Promise<boolean> = async () => false,
@@ -90,13 +92,13 @@ export class ChatRunner {
           },
           confirmCommand: this.confirmCommand, executeCommand: this.executeCommand,
           executeProjectCommand: this.executeProjectCommand,
-        }, this.stream, key, request, connection?.baseURL);
+        }, this.stream, key, request, connection?.baseURL ?? PLUSVIBE_PROFILE.baseURL, connection ? connection.generation : plusVibeGeneration);
         terminal = { ...run.ids, type: 'done' };
       } else {
         terminal = { ...run.ids, type: 'error', reason: 'no-key' };
       }
     } catch (error) {
-      terminal = { ...run.ids, type: 'error', reason: error instanceof AgentLimitError ? 'agent-limit' : plusVibeErrorReason(error) };
+      terminal = { ...run.ids, type: 'error', reason: error instanceof AgentLimitError ? 'agent-limit' : classifyProviderError(error) };
     }
     if (this.active !== run) return;
     this.active = undefined;

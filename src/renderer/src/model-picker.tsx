@@ -1,15 +1,7 @@
+import { providerMessages } from '../../shared/provider-errors';
 import { useEffect, useState } from 'react';
 import { type ModelCatalogResult } from '../../shared/model-catalog';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
-
-const errorMessages: Record<Extract<ModelCatalogResult, { ok: false }>['reason'], string> = {
-  'no-key': 'Добавьте API-ключ в разделе «Подключение PlusVibeAPI».',
-  unauthorized: 'PlusVibeAPI не принял ключ. Проверьте или замените его.',
-  forbidden: 'У этого ключа нет доступа к списку моделей.',
-  'rate-limited': 'Слишком много запросов. Подождите и обновите список.',
-  network: 'Не удалось связаться с PlusVibeAPI. Проверьте подключение к сети.',
-  unavailable: 'PlusVibeAPI не вернул список моделей. Попробуйте обновить его.',
-};
 
 interface ModelPickerProps {
   selectedId: string;
@@ -39,7 +31,7 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
   const manual = profile && !local && !models.length;
   let status = '';
   if (!result) status = 'Загружаем модели…';
-  else if (!result.ok) status = local ? 'LM Studio недоступна. Проверьте сервер и авторизацию, затем обновите список.' : profile ? (result.reason === 'no-key' ? 'Введите ключ в настройках профиля.' : 'Список моделей недоступен. Введите ID вручную.') : errorMessages[result.reason];
+  else if (!result.ok) status = providerMessages[result.reason] + (manual && result.reason === 'unavailable' ? ' Введите ID модели вручную.' : '');
   else if (!models.length) status = local ? 'Нет загруженных чат-моделей. Загрузите модель в LM Studio и обновите список.' : profile ? 'Список пуст. Введите ID модели вручную.' : 'Нет доступных чат-моделей.';
 
   return (

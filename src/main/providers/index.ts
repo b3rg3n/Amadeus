@@ -1,3 +1,4 @@
+import { polzaGeneration, plusVibeGeneration } from './generation';
 import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
 import { POLZA_PROFILE } from '../../shared/compatible-provider';
 import type { CompatibleProfileStore } from '../compatible-profile-store';
@@ -15,14 +16,14 @@ export function createProviders(
   const fixed: AIProvider[] = [
     {
       id: PLUSVIBE_PROFILE.id,
-      billing: 'plusvibe',
+      generation: plusVibeGeneration, billing: 'plusvibe',
       search: () => 'plusvibe',
       connect: async () => ({ baseURL: PLUSVIBE_PROFILE.baseURL, key: await plusVibe.loadKey() }),
       listModels: ({ key }) => listPlusVibeModels(key ?? undefined, globalThis.fetch, true),
     },
     {
       id: POLZA_PROFILE.id,
-      billing: 'polza',
+      generation: polzaGeneration, billing: 'polza',
       search: confirmed => confirmed ? 'polza' : false,
       connect: () => polza.credentials(),
       listModels: ({ baseURL, key }) => listOpenAIModels(baseURL, key, 'polza'),

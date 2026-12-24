@@ -1,6 +1,7 @@
+import type { GenerationAdapter } from '../providers/generation';
 import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatRequest } from '../../shared/chat';
 import { usesProjectTools } from '../../shared/chat-mode';
-import { AgentLimitError, toCompletionMessage, type streamPlusVibeChat } from '../plusvibe-chat';
+import { AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../openai-chat';
 import { toolLog } from '../tool-log';
 import { projectToolDefinitions } from '../project-tools';
 import { webFetchTool } from '../web-fetch';
@@ -10,7 +11,7 @@ import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'ope
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
 
-export async function complete(ctx: AgentContext, stream: typeof streamPlusVibeChat, key: string | null, request: ChatRequest, baseURL?: string): Promise<void> {
+export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
     : run.mode === 'chat' || run.mode === 'web' ? (run.search === 'plusvibe' && !run.searched ? [webFetchTool, webSearchTool] : [webFetchTool])
@@ -28,7 +29,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamPlusVibeC
     activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
     let continuation = false;
     let receiving = false;
-    for await (const event of stream(key, request, signal, undefined, baseURL, tools && { messages, tools: run.searched ? tools.filter(tool => tool !== webSearchTool) : tools, polzaSearch: run.search === 'polza' && round === 1 })) {
+    for await (const event of stream(key, request, signal, undefined, baseURL, tools && { messages, tools: run.searched ? tools.filter(tool => tool !== webSearchTool) : tools, adapter, serverSearch: run.search === 'polza' && round === 1 })) {
       signal.throwIfAborted();
       if (event.type === 'toolWarning') {
         activity(run.ids, event.text);

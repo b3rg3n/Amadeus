@@ -1,3 +1,4 @@
+import { providerErrors } from './provider-errors';
 import { z } from 'zod';
 import { attachmentsSchema } from './attachment';
 import { chatActivitySchema, type ChatError } from './chat';
@@ -28,7 +29,7 @@ export const startSessionChatSchema = z.object({
 }).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length))
   .refine(({ mode, webSearch }) => !webSearch || mode === 'web' || mode === 'chat');
 
-const chatErrorSchema = z.enum(['no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable', 'agent-limit'] satisfies ChatError[]);
+const chatErrorSchema = z.enum([...providerErrors, 'agent-limit'] satisfies ChatError[]);
 export const sessionSchema = z.object({
   id: sessionIdSchema,
   projectId: z.uuid(),

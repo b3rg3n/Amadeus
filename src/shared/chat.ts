@@ -19,7 +19,7 @@ export type ChatMessage = ChatRequest['messages'][number];
 export const MAX_MODEL_REQUESTS = 1000;
 export const MAX_TOOL_CALLS = 1000;
 
-export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' | 'agent-limit';
+export type ChatError = import('./provider-errors').ProviderError | 'agent-limit';
 
 export const chatActivitySchema = z.object({
   tool: z.object({ details: z.string().max(6000), failed: z.boolean() }).optional(),

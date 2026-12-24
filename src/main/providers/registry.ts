@@ -1,3 +1,4 @@
+import type { GenerationAdapter } from './generation';
 import { type ModelCatalogResult } from '../../shared/model-catalog';
 import type { ActiveRun } from '../agent/types';
 
@@ -8,6 +9,7 @@ export interface ProviderConnection {
 
 export interface AIProvider {
   readonly id: string;
+  readonly generation?: GenerationAdapter;
   readonly local?: boolean;
   readonly billing?: 'plusvibe' | 'polza';
   search(toolsConfirmed: boolean): ActiveRun['search'];

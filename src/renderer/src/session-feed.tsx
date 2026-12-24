@@ -1,3 +1,4 @@
+import { providerMessages } from '../../shared/provider-errors';
 import type { AnswerStream } from './answer-stream';
 import { memo, useSyncExternalStore, useLayoutEffect, useRef } from 'react';
 import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatActivity, type ChatError, type ChatEvent, type RunIdentity } from '../../shared/chat';
@@ -9,12 +10,7 @@ import { useFeedScroll } from './use-feed-scroll';
 import { AttachmentList } from './attachment-list';
 
 const chatErrors: Record<ChatError, string> = {
-  'no-key': 'Добавьте API-ключ в настройках подключения.',
-  unauthorized: 'Провайдер не принял ключ. Проверьте или замените его.',
-  forbidden: 'У ключа нет доступа к этой модели.',
-  'rate-limited': 'Слишком много запросов. Попробуйте позже.',
-  network: 'Не удалось связаться с провайдером. Проверьте адрес API и подключение к сети.',
-  unavailable: 'Не удалось начать чат или получить полный ответ провайдера.',
+  ...providerMessages,
   'agent-limit': `Достигнут лимит задачи: до ${MAX_MODEL_REQUESTS} запросов модели и ${MAX_TOOL_CALLS} вызовов инструментов.`,
 };
 
