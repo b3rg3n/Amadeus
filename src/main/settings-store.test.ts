@@ -25,6 +25,15 @@ describe('Хранилище настроек', () => {
     expect(await readdir(directory)).toEqual([]);
   });
 
+  it('хранит модели фоновых задач отдельно для каждого подключения', async () => {
+    const backgroundModels = { first: 'mini', second: 'local' };
+    await store.save({ ...DEFAULT_SETTINGS, backgroundModels });
+    const saved = await new SettingsStore(directory).load();
+    expect(saved.backgroundModels).toEqual(backgroundModels);
+    await store.save({ ...saved, backgroundModels: { second: 'local' } });
+    expect((await store.load()).backgroundModels).toEqual({ second: 'local' });
+  });
+
   it('загружает сохранённые настройки после перезапуска', async () => {
     const settings = { sharedHistory: true, limits: { responseSeconds: 180, backgroundSeconds: 25, modelRequests: 80, toolCalls: 150 },
       discordRpcEnabled: true, accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system', interfaceStyle: 'liquid-glass',

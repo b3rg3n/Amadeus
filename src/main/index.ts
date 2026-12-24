@@ -102,6 +102,7 @@ app.whenReady().then(async () => {
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
   let sharedHistory = initialSettings.sharedHistory;
   let savedLimits = initialSettings.limits;
+  let backgroundModels = 'backgroundModels' in initialSettings ? initialSettings.backgroundModels : undefined;
   let savedDictation = initialSettings.dictation;
 
   nativeTheme.themeSource = 'dark';
@@ -178,6 +179,7 @@ app.whenReady().then(async () => {
     const previousDictation = savedDictation;
     sharedHistory = saved.sharedHistory;
     savedLimits = saved.limits;
+    backgroundModels = saved.backgroundModels;
     savedDictation = saved.dictation;
     await dictation.configure(previousDictation, savedDictation);
     const material = getWindowMaterial(saved, systemBackgroundAvailable);
@@ -444,7 +446,7 @@ app.whenReady().then(async () => {
       const mode = request.data.mode ?? 'chat';
       if (mode === 'commands' && process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
       const { modelId } = request.data;
-      const { provider, connection, model, assertCurrent } = await providers.prepare(providerId, modelId);
+      const { provider, connection, model, assertCurrent, backgroundModel } = await providers.prepare(providerId, modelId);
       const local = Boolean(provider.local);
       const unsupported = model?.capabilities.tools === false;
       const plainChat = mode === 'chat' && unsupported;
@@ -473,13 +475,22 @@ app.whenReady().then(async () => {
       }
       if (share === sharedHistory && !quitting && generation === rendererGeneration && canSendEvent()) {
         runBilling = billing?.providerId === provider.id ? billing : undefined;
-        const { sessionId, runId, modelId } = storedRequest;
+        const { sessionId, runId } = storedRequest;
+        const selectedBackground = backgroundModels?.[providerId];
         const limits = savedLimits;
         async function nameSession(key: string | null) {
           const prompt = await workspace.titlePrompt(sessionId, runId);
           if (!prompt || quitting || generation !== rendererGeneration) return;
           // Naming is optional: retain the local preview if the provider refuses it.
-          const title = await generateTitle(prompt, modelId, key, connection?.baseURL, undefined, limits.backgroundSeconds).catch(() => undefined);
+          let title: string | undefined;
+          try {
+            const titleModel = await backgroundModel(selectedBackground);
+            if (!titleModel || quitting || generation !== rendererGeneration) return;
+            assertCurrent();
+            title = await generateTitle(prompt, titleModel, key, connection.baseURL, undefined, limits.backgroundSeconds);
+          } catch {
+            return;
+          }
           if (title && !quitting && await workspace.applyGeneratedTitle(sessionId, runId, title)) {
             publishTitle(sessionId, title);
           }

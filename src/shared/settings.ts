@@ -27,6 +27,7 @@ export const settingsSchema = z.object({
   windowBackground: z.enum(['solid', 'system']).default(DEFAULT_SETTINGS.windowBackground),
   interfaceStyle: z.enum(['classic', 'liquid-glass']).default(DEFAULT_SETTINGS.interfaceStyle),
   dictation: dictationSettingsSchema.prefault({}),
+  backgroundModels: z.record(z.string().min(1), z.string().trim().min(1).max(1024)).optional(),
   defaultModels: z.record(z.string().min(1), z.string().trim().min(1).max(1024)).optional(),
 });
 

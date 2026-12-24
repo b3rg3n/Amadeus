@@ -107,6 +107,25 @@ function App() {
   const preferences = session?.preferences?.[providerId];
   const rememberedModel = preferences?.modelId ?? (session?.providerId === providerId ? session.modelId || undefined : undefined);
   const catalog = modelCatalog?.ok ? modelCatalog.models : [];
+  const backgroundId = settings?.backgroundModels?.[providerId] ?? '';
+
+  async function selectBackgroundModel(id: string) {
+    if (!settings || !providerId || apiDisabled) return;
+    const backgroundModels = { ...settings.backgroundModels };
+    if (id) backgroundModels[providerId] = id;
+    else delete backgroundModels[providerId];
+    setSaving(true);
+    setProviderError('');
+    try {
+      const saved = await window.amadeus.saveSettings({ ...settings, backgroundModels });
+      setSettings(saved);
+      setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
+    } catch {
+      setProviderError('Не удалось сохранить вспомогательную модель.');
+    } finally {
+      setSaving(false);
+    }
+  }
   const [searchSettings, setSearchSettings] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('amadeus.search') ?? '{}') ?? {}; }
     catch { return {}; }
@@ -573,6 +592,18 @@ function App() {
               <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
                 : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.models.length}`
                 : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
+              {settingsTab === 'api' && activeProfile && settings && <>
+                <label>Вспомогательная модель для названий сессий
+                  <select value={backgroundId} disabled={apiDisabled || (!catalog.length && !backgroundId)}
+                    onChange={event => void selectBackgroundModel(event.currentTarget.value)}>
+                    <option value="">Использовать текущую модель</option>
+                    {backgroundId && !catalog.some(item => item.id === backgroundId) &&
+                      <option disabled value={backgroundId}>{backgroundId} — нет в списке</option>}
+                    {catalog.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
+                  </select>
+                </label>
+                <p>Названия новых сессий создаются отдельным запросом в этом подключении. Если модель недоступна, останется название из первого сообщения.</p>
+              </>}
               {search && <><label>Веб-поиск в чате
                 <select value={searchSetting} disabled={apiDisabled} onChange={event => {
                   const next = { ...searchSettings, [providerId]: event.currentTarget.value };

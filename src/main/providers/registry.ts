@@ -81,6 +81,14 @@ export class ProviderRegistry {
     if (provider.local && !model) {
       throw new Error('Модель не загружена в LM Studio. Обновите список моделей.');
     }
-    return { provider, connection, model, assertCurrent };
+    // Reuse the original connection. Never substitute another model for an explicit choice.
+    const backgroundModel = async (selected?: string) => {
+      assertCurrent();
+      if (!selected) return modelId;
+      const available = provider.local ? await provider.listModels(connection) : catalog;
+      assertCurrent();
+      return available?.ok && available.models.some(item => item.id === selected) ? selected : undefined;
+    };
+    return { provider, connection, model, assertCurrent, backgroundModel };
   }
 }

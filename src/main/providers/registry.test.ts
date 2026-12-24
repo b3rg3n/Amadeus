@@ -73,6 +73,25 @@ it('rechecks loaded local models even after a successful refresh', async () => {
   expect(listModels).toHaveBeenCalledTimes(2);
 });
 
+it('uses the chat model by default and only accepts catalogued background models', async () => {
+  const registry = new ProviderRegistry([adapter], async () => undefined);
+  await registry.refresh('test');
+  const run = await registry.prepare('test', 'manual');
+  expect(await run.backgroundModel()).toBe('manual');
+  expect(await run.backgroundModel('m')).toBe('m');
+  expect(await run.backgroundModel('unavailable')).toBeUndefined();
+  registry.invalidate('test');
+  await expect(run.backgroundModel('m')).rejects.toThrow();
+});
+
+it('skips a local title model unloaded during the conversation', async () => {
+  const listModels = vi.fn(adapter.listModels);
+  const registry = new ProviderRegistry([], async () => ({ ...adapter, local: true, listModels }));
+  const run = await registry.prepare('test', 'm');
+  listModels.mockResolvedValueOnce({ ok: true, models: [] });
+  expect(await run.backgroundModel('m')).toBeUndefined();
+});
+
 it('rejects changed credentials during preparation even without a cached catalog', async () => {
   const registry = new ProviderRegistry([adapter], async () => undefined);
   const pending = registry.prepare('test', 'm');
