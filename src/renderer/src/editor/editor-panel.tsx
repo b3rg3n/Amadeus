@@ -2,9 +2,13 @@ import type { EditorDocument } from '../../../shared/editor';
 import { memo, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import type { openScratch } from './monaco';
 
-export const EditorPanel = memo(function EditorPanel({ visible, doc, onDocument }: { visible: boolean; doc?: EditorDocument; onDocument(doc?: EditorDocument): void }) {
+export const EditorPanel = memo(function EditorPanel({ visible, doc: request, onDocument, projectId, controller }: { visible: boolean; doc?: EditorDocument; onDocument(doc?: Pick<EditorDocument, 'path'>): void; projectId?: string; controller: { current: ReturnType<typeof openScratch> | null } }) {
   const host = useRef<HTMLDivElement>(null);
-  const scratch = useRef<ReturnType<typeof openScratch> | null>(null);
+  const scratch = controller;
+  const [, redraw] = useState(0);
+  const docs = controller.current;
+  const doc = docs?.active;
+  useLayoutEffect(() => { scratch.current?.reset(); }, [projectId]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, retry] = useState(0);
 
@@ -13,6 +17,11 @@ export const EditorPanel = memo(function EditorPanel({ visible, doc, onDocument 
     import('./monaco').then(({ openScratch }) => {
       if (cancelled || !host.current) return;
       scratch.current = openScratch(host.current);
+      const opened = scratch.current;
+      opened.changed = () => {
+        redraw(n => n + 1);
+        onDocument(opened.active);
+      };
       setStatus('ready');
     }).catch(error => {
       if (cancelled) return;
@@ -27,15 +36,26 @@ export const EditorPanel = memo(function EditorPanel({ visible, doc, onDocument 
   }, [attempt]);
 
   useLayoutEffect(() => {
-    if (status === 'ready') scratch.current?.show(doc);
-  }, [doc, status]);
+    if (status === 'ready' && request?.projectId === projectId && request) scratch.current?.open(request);
+  }, [request, status, projectId]);
 
   return <section hidden={!visible} className="scratch-panel" aria-label="Редактор">
+    <div>
+    <div className="document-tabs">
+      <button aria-pressed={!doc} onClick={() => docs?.select()}>Черновик</button>
+      {docs?.tabs.map(tab => <div key={tab.path}>
+        <button title={tab.path} aria-pressed={doc === tab} onClick={() => docs.select(tab)}>
+          {tab.dirty && '● '}{tab.path.split('/').pop()}
+        </button>
+        <button disabled={docs.busy} aria-label={`Закрыть ${tab.path}`} onClick={() => void docs.close(tab)}>×</button>
+      </div>)}
+    </div>
+    {docs?.error && <div role="alert" className="document-error">{docs.error}</div>}
     <div className="scratch-bar">
       {doc ? <>
-        <button onClick={() => onDocument()}>← Черновик</button>
+        <button disabled={!doc.dirty || docs.busy} title="Ctrl+S" onClick={() => void docs.save()}>Сохранить</button>
         <strong title={doc.path}>{doc.path}</strong>
-        <span>Только чтение · UTF-8{doc.bom && ' BOM'}{doc.eol !== 'none' && ` · ${doc.eol === 'mixed' ? 'Смешанные переносы' : doc.eol}`}</span>
+        <span>UTF-8{doc.bom && ' BOM'}{doc.eol !== 'none' && ` · ${doc.eol === 'mixed' ? 'Смешанные переносы' : doc.eol}`}</span>
       </> : <>
       <strong>Черновик</strong>
       <span>Не сохраняется на диск</span></>}
@@ -50,6 +70,7 @@ export const EditorPanel = memo(function EditorPanel({ visible, doc, onDocument 
       {status === 'failed' && <span role="alert">Не удалось открыть редактор. <button onClick={() => {
         setStatus('loading'); retry(n => n + 1);
       }}>Повторить</button></span>}
+    </div>
     </div>
     <div className="scratch-host" ref={host} />
   </section>;

@@ -384,6 +384,14 @@ code {
 }
 .scratch-bar span { color: var(--muted); margin-right: auto; }
 .scratch-bar input { accent-color: var(--accent); }
+.with-editor .workspace-chat { grid-template-rows: auto minmax(0, 1fr) auto; }
+.editor-ai-mode { padding: 6px 12px; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--border); }
+.document-tabs, .document-tabs > div { display: flex; }
+.document-tabs { overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: thin; }
+.document-tabs button { border: none; border-radius: 0; white-space: nowrap; font-size: 12px; }
+.document-tabs button[aria-pressed] { max-width: 220px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.document-tabs button[aria-pressed=true] { background: var(--active-fill); box-shadow: inset 0 2px var(--accent); }
+.document-error { padding: 6px 12px; color: #ff899e; overflow-wrap: anywhere; max-height: 80px; overflow: auto; }
 .scratch-host { position: relative; min-height: 0; overflow: hidden; }
 .scratch-host :is(button, input, textarea) { min-height: 0; transition: none; }
 @container (max-width: 880px) {

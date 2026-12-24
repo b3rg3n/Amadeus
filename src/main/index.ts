@@ -322,6 +322,20 @@ app.whenReady().then(async () => {
     }
   }
   const editor = editorService(() => workspace.selectedProject);
+  ipcMain.handle('editor:save', (event, input) => {
+    assertTrustedSender(event);
+    return editor.saveDocument(input);
+  });
+  ipcMain.handle('editor:prompt', async (event, path, normalize) => {
+    assertTrustedSender(event);
+    if (typeof path !== 'string' || path.length > 4096) throw new Error('Некорректный путь');
+    const buttons = normalize ? ['Сохранить с LF', 'Отмена'] : ['Сохранить', 'Не сохранять', 'Отмена'];
+    const result = await dialog.showMessageBox(window, {
+      type: 'warning', buttons, cancelId: buttons.length - 1, defaultId: 0, noLink: true,
+      message: normalize ? 'Заменить смешанные переносы строк на LF?' : 'Сохранить изменения перед закрытием?', detail: path,
+    });
+    return result.response;
+  });
   ipcMain.handle('editor:listDirectory', (event, input) => {
     assertTrustedSender(event);
     return editor.listDirectory(input);

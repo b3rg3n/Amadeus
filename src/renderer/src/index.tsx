@@ -76,7 +76,40 @@ function App() {
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const [documentPreview, setDocumentPreview] = useState<EditorDocument>();
-  const activeDocument = documentPreview?.projectId === project?.id ? documentPreview : undefined;
+  const [activeDocument, setActiveDocument] = useState<Pick<EditorDocument, 'path'>>();
+  const documents = useRef<import('./editor/documents').Documents | null>(null);
+  const switchingProject = useRef(false);
+  async function changeProject(change: () => unknown) {
+    if (switchingProject.current) return;
+    switchingProject.current = true;
+    const docs = documents.current;
+    try {
+      if (docs && !await docs.confirmClose()) {
+        if (docs.error) setEditorState('open');
+        return;
+      }
+      docs?.lockProject(true);
+      await change();
+    } finally {
+      docs?.lockProject(false);
+      switchingProject.current = false;
+    }
+  }
+  useEffect(() => {
+    let approved = false;
+    function beforeClose(event: BeforeUnloadEvent) {
+      const docs = documents.current;
+      if (approved || !docs || (!docs.busy && !docs.tabs.some(t => t.dirty))) return;
+      event.preventDefault();
+      event.returnValue = false;
+      if (!docs.busy) void docs.confirmClose().then(ok => {
+        if (ok) { approved = true; window.close(); }
+        else if (docs.error) setEditorState('open');
+      });
+    }
+    window.addEventListener('beforeunload', beforeClose);
+    return () => window.removeEventListener('beforeunload', beforeClose);
+  }, []);
   useEffect(() => setDocumentPreview(undefined), [project?.id]);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
@@ -261,21 +294,21 @@ function App() {
         </div>
         <div className="sidebar-actions">
           <div className="workspace-mode" role="group" aria-label="Режим работы">
-            <button type="button" aria-pressed={mode !== 'agent'} disabled={modeDisabled}
-              onClick={() => { if (mode === 'agent') switchMode('chat'); }}>Чат</button>
-            <button type="button" aria-pressed={mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
-              title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>
+            <button type="button" aria-pressed={!editorOpen && mode !== 'agent'} disabled={modeDisabled}
+              onClick={() => { if (editorOpen) setEditorState('hidden'); if (mode === 'agent') switchMode('chat'); }}>Чат</button>
+            <button type="button" aria-pressed={!editorOpen && mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
+              title={projectModeUnavailable || undefined} onClick={() => { if (editorOpen) setEditorState('hidden'); switchMode('agent'); }}>Агент</button>
             <button type="button" className="editor-toggle" aria-pressed={editorOpen}
             onClick={() => setEditorState(editorOpen ? 'hidden' : 'open')}>Редактор</button>
           </div>
           <select aria-label="Проект" value={project?.id ?? ''} disabled={!data || history.busy} onChange={(event) => {
             const projectId = event.currentTarget.value;
             if (projectId === 'open-folder') {
-              void history.openProject();
+              void changeProject(history.openProject);
               return;
             }
             const mostRecent = data?.sessions.filter((item) => item.projectId === projectId).sort(byDate)[0];
-            void history.select({ projectId, sessionId: mostRecent?.id ?? null });
+            void changeProject(() => history.select({ projectId, sessionId: mostRecent?.id ?? null }));
           }}>
             {!data && <option value="">Проекты</option>}
             {data?.projects.map((item) => <option key={item.id} value={item.id} title={item.path ?? undefined}>{item.name}</option>)}
@@ -285,7 +318,7 @@ function App() {
         </div>
         {editorOpen && (project?.path ? <FileExplorer key={project.id} projectId={project.id} selected={activeDocument?.path}
           onOpen={doc => { setDocumentPreview(doc); setCompactSidebar(false); }} /> :
-          <button onClick={() => void history.openProject()}>Открыть папку для просмотра…</button>)}
+          <button onClick={() => void changeProject(history.openProject)}>Открыть папку для просмотра…</button>)}
         <div className="session-list">
           <h2>Сессии</h2>
           {projectSessions.map((item) => (
@@ -376,8 +409,15 @@ function App() {
         </header>
 
         <div className={editorOpen ? 'workspace-body with-editor' : 'workspace-body'}>
-          {editorState !== 'initial' && <EditorPanel visible={editorOpen} doc={activeDocument} onDocument={setDocumentPreview} />}
+          {editorState !== 'initial' && <EditorPanel visible={editorOpen} projectId={project?.id} controller={documents} doc={documentPreview} onDocument={setActiveDocument} />}
           <div className="workspace-chat">
+            {editorOpen && <div className="workspace-mode editor-ai-mode" role="group" aria-label="Режим ИИ">
+              {(['chat', 'plan', 'agent'] as const).map(next => <button key={next} type="button"
+                aria-pressed={next === mode} disabled={modeDisabled || (next !== 'chat' && Boolean(projectModeUnavailable))}
+                title={next !== 'chat' ? projectModeUnavailable || undefined : undefined} onClick={() => switchMode(next)}>
+                {{ chat: 'Чат', plan: 'План', agent: 'Агент' }[next]}
+              </button>)}
+            </div>}
         <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
@@ -442,7 +482,7 @@ function App() {
                   ? modelCatalog.contextLimits[modelId] : undefined}
                 draft={draft} files={attachments.files} />}
               </div>
-              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
+              {!editorOpen && mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
                 value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>
                 <option value="chat">Чат</option>
                 <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>

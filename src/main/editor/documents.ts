@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
+import { saveRequest } from '../../shared/editor';
+
+const version = (text: string) => createHash('sha256').update(text).digest('hex');
 import { ProjectTools } from '../project-tools';
 import { directoryRequest, documentRequest, type DirectoryPage, type EditorDocument } from '../../shared/editor';
 
@@ -34,6 +37,24 @@ export function editorService(active: () => { id: string; path: string | null } 
         return { entries: entries.slice(cursor, end), next: end < entries.length ? end : undefined };
       });
     },
+    async saveDocument(input: unknown) {
+      const { projectId, path, expectedVersion, text, normalize } = saveRequest.parse(input);
+      const root = active()?.path;
+      return run(projectId, async tools => {
+        const saved = await tools.saveEditorText(path, raw => {
+          const project = active();
+          if (project?.id !== projectId || project.path !== root) throw new Error('Проект изменился');
+          if (version(raw) !== expectedVersion) throw new Error('Файл изменился на диске. Скопируйте свои правки перед повторным открытием.');
+          const first = raw.match(/\r\n?|\n/)?.[0];
+          const mixed = first === '\r\n' ? /\r(?!\n)|(?<!\r)\n/.test(raw) : first === '\r' ? raw.includes('\n') : raw.includes('\r');
+          if (mixed && !normalize) throw new Error('Подтвердите замену смешанных переносов');
+          const ending = mixed ? '\n' : first ?? text.match(/\r\n?|\n/)?.[0] ?? '\n';
+          return (raw.startsWith('\ufeff') ? '\ufeff' : '') + text.replace(/\r\n?|\n/g, ending);
+        });
+        const eol: EditorDocument['eol'] = saved.includes('\r\n') ? 'CRLF' : saved.includes('\r') ? 'CR' : saved.includes('\n') ? 'LF' : 'none';
+        return { version: version(saved), eol };
+      });
+    },
     async openDocument(input: unknown): Promise<EditorDocument> {
       const { projectId, path } = documentRequest.parse(input);
       return run<EditorDocument>(projectId, async tools => {
@@ -44,7 +65,7 @@ export function editorService(active: () => { id: string; path: string | null } 
           if (endings.size > 1) break;
         }
         return { projectId, path: path.replaceAll('\\', '/'), text: raw.replace(/^\ufeff/, ''), bom: raw.startsWith('\ufeff'),
-          version: createHash('sha256').update(raw).digest('hex'),
+          version: version(raw),
           eol: endings.size > 1 ? 'mixed' : endings.has('\r\n') ? 'CRLF' : endings.has('\n') ? 'LF' : endings.size ? 'CR' : 'none' };
       });
     },

@@ -61,3 +61,38 @@ it('refuses oversized, invalid UTF-8 and binary documents', async () => {
     await expect(read('a')).rejects.toThrow();
   }
 });
+
+async function fixture(raw: string) {
+  const path = 'index.ts';
+  await writeFile(join(root, path), raw);
+  const doc = await read(path);
+  return (text: string, normalize = false) => api.saveDocument({ projectId, path, expectedVersion: doc.version, text, normalize });
+}
+
+it('preserves BOM and CRLF on save and rejects stale versions', async () => {
+  const save = await fixture('\ufeffa\r\nb');
+  const saved = await save('Я\nб');
+  await expect(save('stale')).rejects.toThrow();
+  expect(await read('index.ts')).toMatchObject({ ...saved, bom: true, text: 'Я\r\nб' });
+});
+
+it('requires explicit normalization', async () => {
+  const save = await fixture('1\n2\r\n');
+  await expect(save('3\r\n')).rejects.toThrow();
+  await save('3\r\n', true);
+  expect((await read('index.ts')).text).toBe('3\n');
+});
+
+it('does not overwrite an external change', async () => {
+  const save = await fixture('old');
+  await writeFile(join(root, 'index.ts'), 'outside');
+  await expect(save('mine')).rejects.toThrow();
+  expect((await read('index.ts')).text).toBe('outside');
+});
+
+it('checks byte size and active project', async () => {
+  const save = await fixture('');
+  await expect(save('Я'.repeat(1100000))).rejects.toThrow();
+  active = randomUUID();
+  await expect(save('mine')).rejects.toThrow();
+});

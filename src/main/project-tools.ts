@@ -312,7 +312,22 @@ export class ProjectTools {
       signal.throwIfAborted();
       return this.trashItem(target);
     }
-    const { replacement } = edit;
+    this.replaceSnapshot(original, edit.replacement, signal);
+  }
+
+  async saveEditorText(path: string, transform: (raw: string) => string) {
+    const signal = new AbortController().signal;
+    const limit = 2 * 1024 * 1024;
+    const original = await this.readSnapshot(path, signal, limit);
+    const replacement = transform(original.text);
+    if (Buffer.byteLength(replacement) > limit) throw new Error('Файл больше 2 МиБ');
+    if (invalidText(replacement) || Buffer.from(replacement).toString() !== replacement) throw new Error('Недопустимое содержимое файла');
+    this.replaceSnapshot(original, replacement, signal);
+    return replacement;
+  }
+
+  private replaceSnapshot(original: PreparedReplacement['original'], replacement: string, signal: AbortSignal) {
+    const { target, info } = original;
     const temporary = join(dirname(target), `.amadeus-edit-${randomUUID()}.tmp`);
     signal.throwIfAborted();
     const staged = openSync(temporary, 'wx', info.mode & 0o777);
