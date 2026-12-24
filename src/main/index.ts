@@ -62,6 +62,7 @@ import { readClipboardAttachments } from './clipboard-attachments';
 import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
+import { editorService } from './editor/documents';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
@@ -320,6 +321,16 @@ app.whenReady().then(async () => {
       if (--nativeDialogs === 0 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, false);
     }
   }
+  const editor = editorService(() => workspace.selectedProject);
+  ipcMain.handle('editor:listDirectory', (event, input) => {
+    assertTrustedSender(event);
+    return editor.listDirectory(input);
+  });
+  ipcMain.handle('editor:openDocument', (event, input) => {
+    assertTrustedSender(event);
+    return editor.openDocument(input);
+  });
+
   async function syncProject<T>(operation: Promise<T>) {
     const result = await operation;
     discord.setProject(workspace.selectedProjectPath);

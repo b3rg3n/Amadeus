@@ -99,6 +99,8 @@ export interface AmadeusApi {
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   openMessageLink(url: string): Promise<void>;
   loadWorkspace(): Promise<Workspace>;
+  listDirectory(input: import('./editor').DirectoryRequest): Promise<import('./editor').DirectoryPage>;
+  openDocument(input: import('./editor').DocumentRequest): Promise<import('./editor').EditorDocument>;
   openProject(): Promise<{ project: Project; selection: Selection } | undefined>;
   selectWorkspace(selection: Selection): Promise<Selection>;
   createSession(projectId: string): Promise<Session>;

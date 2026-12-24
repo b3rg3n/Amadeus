@@ -28,6 +28,8 @@ const settingsTabs = [
   { id: 'dictation', label: 'Диктовка' },
 ] as const;
 
+import { FileExplorer } from './editor/file-explorer';
+import type { EditorDocument } from '../../shared/editor';
 import { EditorPanel } from './editor/editor-panel';
 
 function App() {
@@ -73,6 +75,9 @@ function App() {
   const data = history.workspace;
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
+  const [documentPreview, setDocumentPreview] = useState<EditorDocument>();
+  const activeDocument = documentPreview?.projectId === project?.id ? documentPreview : undefined;
+  useEffect(() => setDocumentPreview(undefined), [project?.id]);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
   const attachments = useAttachments(session?.id);
@@ -260,6 +265,8 @@ function App() {
               onClick={() => { if (mode === 'agent') switchMode('chat'); }}>Чат</button>
             <button type="button" aria-pressed={mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
               title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>
+            <button type="button" className="editor-toggle" aria-pressed={editorOpen}
+            onClick={() => setEditorState(editorOpen ? 'hidden' : 'open')}>Редактор</button>
           </div>
           <select aria-label="Проект" value={project?.id ?? ''} disabled={!data || history.busy} onChange={(event) => {
             const projectId = event.currentTarget.value;
@@ -276,6 +283,9 @@ function App() {
           </select>
           <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
         </div>
+        {editorOpen && (project?.path ? <FileExplorer key={project.id} projectId={project.id} selected={activeDocument?.path}
+          onOpen={doc => { setDocumentPreview(doc); setCompactSidebar(false); }} /> :
+          <button onClick={() => void history.openProject()}>Открыть папку для просмотра…</button>)}
         <div className="session-list">
           <h2>Сессии</h2>
           {projectSessions.map((item) => (
@@ -361,13 +371,12 @@ function App() {
             <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
             <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
-          <button type="button" className="editor-toggle" aria-pressed={editorOpen}
-            onClick={() => setEditorState(editorOpen ? 'hidden' : 'open')}>Редактор</button>
+
           {!compatibleLoading && provider !== 'compatible' && <Billing key={provider} polza={provider === 'polza'} connectionRevision={provider === 'polza' ? compatibleRevision : connectionRevision} />}
         </header>
 
         <div className={editorOpen ? 'workspace-body with-editor' : 'workspace-body'}>
-          {editorState !== 'initial' && <EditorPanel visible={editorOpen} />}
+          {editorState !== 'initial' && <EditorPanel visible={editorOpen} doc={activeDocument} onDocument={setDocumentPreview} />}
           <div className="workspace-chat">
         <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 

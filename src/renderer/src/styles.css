@@ -228,11 +228,21 @@ code {
 
 .workspace-mode {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1.35fr;
   gap: 4px;
 }
-
-.sidebar-actions .workspace-mode button { text-align: center; }
+.sidebar-actions .workspace-mode button { text-align: center; padding-inline: 2px; font-size: 12px; min-width: 0; }
+.sidebar > .file-tree { flex: 1 1 40%; min-height: 110px; overflow: auto; font-size: 13px; }
+.file-tree + .session-list { flex: 1 1 30%; min-height: 70px; }
+.file-tree header { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-weight: 600; }
+.file-tree button { display: block; width: 100%; text-align: left; font-size: inherit; min-height: 26px; padding: 3px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; border: none; }
+.file-tree header button { width: 30px; text-align: center; font-size: 17px; }
+.file-tree button:hover { background: #80808022; }
+.file-tree button[aria-current='true'] { background: var(--active-fill); }
+.tree-branch { margin-left: 9px; border-left: 1px solid var(--border); }
+.file-tree .tree-file { padding-left: 16px; }
+.file-tree small { color: var(--muted); overflow-wrap: anywhere; }
+.scratch-bar strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workspace-mode button[aria-pressed='true'] {
   background: var(--active-fill);
   border-color: var(--accent);

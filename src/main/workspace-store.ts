@@ -53,6 +53,10 @@ export class WorkspaceStore {
     this.sessionsDir = join(directory, 'sessions');
   }
 
+  get selectedProject() {
+    return this.projects.find(project => project.id === this.selection.projectId);
+  }
+
   get selectedProjectPath() {
     return this.projects.find(project => project.id === this.selection.projectId)?.path;
   }

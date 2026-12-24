@@ -332,7 +332,18 @@ export class ProjectTools {
     }
   }
 
-  private async resolve(path: string) {
+  static allowedEntry(name: string) {
+    try { return parts(name).length === 1; } catch { return false; }
+  }
+
+  async editorText(path: string) {
+    const limit = 2 * 1024 * 1024;
+    const { info } = await this.resolve(path);
+    if (info.size > limit) throw new Error('Файл больше 2 МиБ');
+    return (await this.readSnapshot(path, new AbortController().signal, limit)).text;
+  }
+
+  async resolve(path: string) {
     const segments = parts(path);
     if (this.root.split(/[\\/]/).some(excluded)) throw new Error('Папка проекта исключена');
     if (await realpath(this.root) !== this.root || !(await lstat(this.root)).isDirectory()) throw new Error('Папка проекта изменилась');
@@ -354,17 +365,17 @@ export class ProjectTools {
     return (await this.readSnapshot(path, signal)).text.replace(/^\ufeff/, '');
   }
 
-  private async readSnapshot(path: string, signal: AbortSignal) {
+  private async readSnapshot(path: string, signal: AbortSignal, limit = MAX_FILE_BYTES) {
     const { target, info } = await this.resolve(path);
-    if (!info.isFile() || info.nlink !== 1 || info.size > MAX_FILE_BYTES) throw new Error('Файл недоступен или слишком большой');
+    if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw new Error('Файл недоступен или слишком большой');
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const opened = await handle.stat();
       const checked = await this.resolve(path);
       if (!opened.isFile() || opened.nlink !== 1 || opened.ino !== checked.info.ino || opened.dev !== checked.info.dev
-        || opened.ino !== info.ino || opened.dev !== info.dev || opened.size > MAX_FILE_BYTES) throw new Error('Файл изменился');
+        || opened.ino !== info.ino || opened.dev !== info.dev || opened.size > limit) throw new Error('Файл изменился');
       signal.throwIfAborted();
-      const buffer = Buffer.alloc(MAX_FILE_BYTES + 1);
+      const buffer = Buffer.alloc(opened.size + 1);
       let length = 0;
       while (length < buffer.length) {
         signal.throwIfAborted();
@@ -372,11 +383,11 @@ export class ProjectTools {
         if (!bytesRead) break;
         length += bytesRead;
       }
-      if (length > MAX_FILE_BYTES) throw new Error('Файл слишком большой');
+      if (length > opened.size) throw new Error('Файл слишком большой');
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, length));
       if (invalidText(text)) throw new Error('Бинарный файл или ключ');
       const final = await this.resolve(path);
-      if (!sameFile(final.info, opened)) throw new Error('Файл изменился');
+      if (length !== opened.size || !sameFile(final.info, opened)) throw new Error('Файл изменился');
       signal.throwIfAborted();
       return { target, text, info: final.info };
     } finally {
