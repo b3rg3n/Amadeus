@@ -1,3 +1,5 @@
+import { plusVibeGeneration } from './providers/generation';
+import { PLUSVIBE_PROFILE as fixtureProfile } from '../shared/plusvibe';
 import { polzaSearch } from './providers/polza-search';
 import { randomUUID } from 'node:crypto';
 import { mkdir, stat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -15,7 +17,7 @@ import { runProjectCommand, runSystemCommand } from './system-command';
 function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch) {
   const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
   const events: ChatEvent[] = [];
-  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+  const runner = new ChatRunner((event) => events.push(event),
     (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round), fetchPage);
   return { input, events, runner };
 }
@@ -37,7 +39,7 @@ it('разделяет журнал после уведомлений, а не �
     .mockResolvedValueOnce(notice('a'))
     .mockResolvedValueOnce(notice('b'))
     .mockResolvedValueOnce(stream({ delta: { content: 'Готово' }, finish_reason: 'stop' })));
-  runner.start(input, undefined, 'commands');
+  runner.start(input, fixtureConnection, 'commands');
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const answer = events.flatMap(e => e.type === 'text' ? [e.text] : []).join('');
   const offsets = [...new Set(events.flatMap(e => e.type === 'activity' ? [e.activity.offset ?? 0] : []))];
@@ -64,10 +66,10 @@ it.each([true, false])('winver запускается только после п
   const confirmCommand = vi.fn(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
   const result = { command: 'winver', exitCode: 0, stdout: '', stderr: '' } as const;
   const execute = vi.fn<typeof runSystemCommand>().mockResolvedValue(result);
-  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+  const runner = new ChatRunner((event) => events.push(event),
     (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round),
     undefined, confirmCommand, execute);
-  runner.start(input, undefined, 'commands');
+  runner.start(input, fixtureConnection, 'commands');
   await vi.waitFor(() => expect(confirmCommand).toHaveBeenCalledExactlyOnceWith('winver', expect.any(AbortSignal)));
   expect(execute).not.toHaveBeenCalled();
   confirm(approved);
@@ -98,11 +100,11 @@ it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled
     const confirmCommand = vi.fn(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
     const result = { exitCode: 0, stdout: cwd, stderr: '' };
     const execute = vi.fn<typeof runProjectCommand>().mockResolvedValue(result);
-    const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+    const runner = new ChatRunner((event) => events.push(event),
       (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round),
       undefined, confirmCommand, undefined, execute);
     const autoApproval = decision === 'edits' || decision === 'commands' || decision === 'all' ? decision : 'ask';
-    runner.start(input, undefined, decision === 'plan' ? 'plan' : 'agent', new ProjectTools(cwd), false, decision === 'plan' ? 'all' : autoApproval);
+    runner.start(input, fixtureConnection, decision === 'plan' ? 'plan' : 'agent', new ProjectTools(cwd), false, decision === 'plan' ? 'all' : autoApproval);
     await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalled());
     const autoApproved = autoApproval === 'commands' || autoApproval === 'all';
     if (decision !== 'plan' && !autoApproved) {
@@ -140,7 +142,7 @@ it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled
 it('чат объединяет ссылки и команды без доступа к проекту и платного поиска', async () => {
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
   const { runner, input, events } = fixture(fetchRequest);
-  runner.start(input, undefined, 'chat');
+  runner.start(input, fixtureConnection, 'chat');
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const { tools } = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
   expect(tools.map((tool: { function: { name: string } }) => tool.function.name))
@@ -158,7 +160,7 @@ it('в режиме «Веб» вызывает web_fetch без проекта 
     ] } }))
     .mockResolvedValueOnce(stream({ delta: { content: 'Example Domain' }, finish_reason: 'stop' }));
   const { runner, input, events } = fixture(fetchRequest, fetchPage);
-  runner.start(input, undefined, 'web');
+  runner.start(input, fixtureConnection, 'web');
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   expect(fetchPage).toHaveBeenCalledExactlyOnceWith(url, expect.any(AbortSignal));
   const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
@@ -214,7 +216,7 @@ it.each([true, false])('поиск требует согласия и выпол
     })) } }))
     .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
   const { runner, input, events } = fixture(fetchRequest);
-  runner.start(input, undefined, 'web', undefined, enabled && plusVibeSearch(async () => 'fixture-key', searchWeb));
+  runner.start(input, fixtureConnection, 'web', undefined, enabled && plusVibeSearch(async () => 'fixture-key', searchWeb));
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
   expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(enabled ? ['web_fetch', 'search_public_web'] : ['web_fetch']);
@@ -233,7 +235,7 @@ it('показывает предупреждение провайдера, ес
   const response = stream({ delta: { content: 'Не могу открыть страницу.' }, finish_reason: 'stop' });
   response.headers.set('x-plusvibe-warnings', 'param_dropped:tools.web_search');
   const { runner, input, events } = fixture(vi.fn<typeof fetch>().mockResolvedValue(response));
-  runner.start(input, undefined, 'web');
+  runner.start(input, fixtureConnection, 'web');
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   expect(events.flatMap((event) => event.type === 'activity' ? [event.activity.text] : [])).toEqual(expect.arrayContaining([
     'PlusVibeAPI сообщил, что убрал инструменты из запроса к модели',
@@ -265,7 +267,7 @@ it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const
       }] } }))
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
+    runner.start(input, fixtureConnection, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
     if (scenario === 'approve' || scenario === 'reject' || scenario === 'conflict') {
       await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
       const event = events.at(-1);
@@ -301,7 +303,7 @@ it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'deletions', '
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
     const autoApproval = outcome === 'edits' || outcome === 'commands' || outcome === 'deletions' || outcome === 'all' ? outcome : 'ask';
-    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, autoApproval);
+    runner.start(input, fixtureConnection, 'agent', new ProjectTools(await realpath(root)), false, autoApproval);
     if (autoApproval === 'edits' || autoApproval === 'all') {
       await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
       expect(events.some((event) => event.type === 'editPreview')).toBe(false);
@@ -350,7 +352,7 @@ it('отклоняет неоднозначную замену, ждёт реш�
       .mockResolvedValueOnce(proposal('exact', 'last'))
       .mockResolvedValueOnce(stream({ delta: { content: 'Отказ принят.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)));
+    runner.start(input, fixtureConnection, 'agent', new ProjectTools(await realpath(root)));
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
     const event = events.at(-1);
     if (event?.type !== 'editPreview') throw new Error('Missing preview');
@@ -389,7 +391,7 @@ it('собирает перемежающиеся фрагменты, прове
     const { input, events, runner } = fixture(fetchRequest);
     const tools = new ProjectTools(await realpath(root));
     const execute = vi.spyOn(tools, 'execute');
-    runner.start(input, undefined, 'plan', tools);
+    runner.start(input, fixtureConnection, 'plan', tools);
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
     expect(execute).toHaveBeenCalledExactlyOnceWith('read_file', { path: 'note.txt' }, expect.any(AbortSignal));
     const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
@@ -426,7 +428,7 @@ it.each([{ batch: 10, requests: 101, executed: 1000 }, { batch: 80, requests: 13
     const { input, events, runner } = fixture(fetchRequest);
     const tools = new ProjectTools('unused');
     const execute = vi.spyOn(tools, 'execute').mockResolvedValue({ files: [] });
-    runner.start(input, undefined, 'agent', tools);
+    runner.start(input, fixtureConnection, 'agent', tools);
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'agent-limit' }));
     expect(fetchRequest).toHaveBeenCalledTimes(requests);
     expect(execute).toHaveBeenCalledTimes(executed);
@@ -442,7 +444,7 @@ it('отменяет активный инструмент и не запуск�
     finish = () => resolve({ files: [] });
     signal.addEventListener('abort', finish, { once: true });
   }));
-  runner.start(input, undefined, 'plan', tools);
+  runner.start(input, fixtureConnection, 'plan', tools);
   await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
   runner.stop(input);
   expect(execute.mock.calls[0][2].aborted).toBe(true);
@@ -469,7 +471,7 @@ it.each(['rename', 'reject', 'changed', 'occupied', 'edits', 'outside', 'protect
       }] } }))
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
+    runner.start(input, fixtureConnection, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
     if (['rename', 'reject', 'changed', 'occupied'].includes(scenario)) {
       await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
       const event = events.at(-1);
@@ -512,7 +514,7 @@ it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const
       }] } }))
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
+    runner.start(input, fixtureConnection, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
     if (scenario === 'approve' || scenario === 'reject' || scenario === 'conflict') {
       await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
       const event = events.at(-1);
@@ -558,7 +560,7 @@ it.each([
       }] } }))
       .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
     const { input, events, runner } = fixture(fetchRequest);
-    runner.start(input, undefined, 'agent', new ProjectTools(cwd, trash), false, approval);
+    runner.start(input, fixtureConnection, 'agent', new ProjectTools(cwd, trash), false, approval);
     const blocked = scenario === 'folder' || scenario === 'protected';
     const automatic = approval === 'all' || approval === 'deletions';
     if (!blocked && !automatic) {
@@ -584,3 +586,5 @@ it.each([
     await rm(root, { recursive: true, force: true });
   }
 });
+
+const fixtureConnection = { baseURL: fixtureProfile.baseURL, generation: plusVibeGeneration, key: 'fixture-key' };

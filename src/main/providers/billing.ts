@@ -1,5 +1,5 @@
-import type { BillingSnapshot, BillingUpdate, BillingDisplay } from '../../shared/plusvibe-billing';
-import type { GenerationsQuery, GenerationsResult } from '../../shared/plusvibe-generations';
+import type { BillingSnapshot, BillingUpdate, BillingDisplay } from '../../shared/billing';
+import type { GenerationsQuery, GenerationsResult } from '../../shared/generations';
 
 const AUTO_REFRESH_INTERVAL = 15_000;
 export interface BillingAdapter {

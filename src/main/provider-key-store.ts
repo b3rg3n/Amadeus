@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { apiKeySchema, PLUSVIBE_PROFILE, type PlusVibeConnection } from '../shared/plusvibe';
+import { apiKeySchema, type KeyStorage } from '../shared/connections';
+import { PLUSVIBE_PROFILE, type PlusVibeConnection } from '../shared/plusvibe';
 
 export type KeyEncryption = Pick<Electron.SafeStorage, 'isAsyncEncryptionAvailable' | 'encryptStringAsync' | 'decryptStringAsync'>;
-type KeyStorage = PlusVibeConnection['keyStorage'];
 
 export class ProviderKeyStore {
   private readonly filePath: string;

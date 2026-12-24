@@ -3,9 +3,8 @@ import type { ConnectionChange, ConnectionProfile } from './connections';
 import { type ModelCatalogResult } from './model-catalog';
 import type { ChatEvent, RunIdentity } from './chat';
 import type { Project, Selection, Session, StartSessionChat, UpdatePreferences, Workspace } from './workspace';
-import type { BillingUpdate } from './plusvibe-billing';
-import type { GenerationsQuery, GenerationsResult } from './plusvibe-generations';
-import type { PlusVibePricing } from './plusvibe-pricing';
+import type { BillingUpdate } from './billing';
+import type { GenerationsQuery, GenerationsResult } from './generations';
 
 import type { EditDecision } from './edit-preview';
 import type { AttachmentBatch } from './attachment';
@@ -19,7 +18,6 @@ export const SUPPORTS_SYSTEM_BACKGROUND_CHANNEL = 'amadeus:supportsSystemBackgro
 export const CONNECTIONS_CHANNEL = 'amadeus:connections';
 export const SAVE_CONNECTION_CHANNEL = 'amadeus:saveConnection';
 export const PROVIDER_MODELS_CHANNEL = 'amadeus:providerModels';
-export const LIST_PLUSVIBE_PRICING_CHANNEL = 'amadeus:listPlusVibePricing';
 export const SET_BILLING_PROVIDER_CHANNEL = 'amadeus:setBillingProvider';
 export const REFRESH_BILLING_CHANNEL = 'amadeus:refreshBilling';
 export const BILLING_CHANNEL = 'amadeus:billing';
@@ -64,7 +62,6 @@ export interface AmadeusApi {
   connections(): Promise<ConnectionProfile[]>;
   saveConnection(change: ConnectionChange): Promise<ConnectionProfile>;
   providerModels(id: string): Promise<ModelCatalogResult>;
-  listPlusVibePricing(): Promise<PlusVibePricing | undefined>;
   setBillingProvider(active: string | null): Promise<void>;
   refreshBilling(id: string): Promise<void>;
   onBilling(listener: (billing: BillingUpdate) => void): () => void;

@@ -1,8 +1,8 @@
 ﻿import { z } from 'zod';
 import { POLZA_PROFILE } from '../shared/compatible-provider';
-import type { BillingSnapshot } from '../shared/plusvibe-billing';
-import type { GenerationsQuery, GenerationsResult } from '../shared/plusvibe-generations';
-import { requestPlusVibeBilling as request } from './plusvibe-billing-request';
+import type { BillingSnapshot } from '../shared/billing';
+import type { GenerationsQuery, GenerationsResult } from '../shared/generations';
+import { requestBilling as request } from './billing-request';
 
 const base = POLZA_PROFILE.baseURL;
 const money = z.union([z.number(), z.string().regex(/^-?\d+(\.\d+)?$/).transform(Number)]).pipe(z.number());

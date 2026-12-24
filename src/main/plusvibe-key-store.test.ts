@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
-import { PlusVibeKeyStore } from './plusvibe-key-store';
+import { PlusVibeKeyStore } from './provider-key-store';
 import { SettingsStore } from './settings-store';
 
 const firstKey = 'fake-amadeus-test-only-first';

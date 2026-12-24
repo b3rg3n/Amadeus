@@ -20,7 +20,7 @@ import {
   COPY_TEXT_CHANNEL,
   STOP_CHAT_CHANNEL,
   DECIDE_EDIT_CHANNEL,
-  CONNECTIONS_CHANNEL, SAVE_CONNECTION_CHANNEL, PROVIDER_MODELS_CHANNEL, LIST_PLUSVIBE_PRICING_CHANNEL,
+  CONNECTIONS_CHANNEL, SAVE_CONNECTION_CHANNEL, PROVIDER_MODELS_CHANNEL,
   SET_BILLING_PROVIDER_CHANNEL,
   REFRESH_BILLING_CHANNEL,
   BILLING_CHANNEL,
@@ -43,7 +43,7 @@ import {
   type AmadeusApi,
 } from '../shared/amadeus';
 import type { ChatEvent } from '../shared/chat';
-import type { BillingUpdate } from '../shared/plusvibe-billing';
+import type { BillingUpdate } from '../shared/billing';
 
 const amadeus: AmadeusApi = {
   getVersion: () => ipcRenderer.invoke(GET_VERSION_CHANNEL),
@@ -54,7 +54,6 @@ const amadeus: AmadeusApi = {
   connections: () => ipcRenderer.invoke(CONNECTIONS_CHANNEL),
   saveConnection: change => ipcRenderer.invoke(SAVE_CONNECTION_CHANNEL, change),
   providerModels: id => ipcRenderer.invoke(PROVIDER_MODELS_CHANNEL, id),
-  listPlusVibePricing: () => ipcRenderer.invoke(LIST_PLUSVIBE_PRICING_CHANNEL),
   setBillingProvider: (active) => ipcRenderer.invoke(SET_BILLING_PROVIDER_CHANNEL, active),
   refreshBilling: (id) => ipcRenderer.invoke(REFRESH_BILLING_CHANNEL, id),
   listBillingHistory: (revision, query) => ipcRenderer.invoke(LIST_BILLING_HISTORY_CHANNEL, revision, query),

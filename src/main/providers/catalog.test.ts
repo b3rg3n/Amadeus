@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { listOpenAIModels, listPlusVibeModels } from '../plusvibe-models';
+import { listOpenAIModels, listPlusVibeModels } from '../openai-models';
 import { listLMStudioModels } from '../lm-studio-models';
 
 const url = 'https://proxy.invalid/v1';

@@ -23,7 +23,7 @@ import {
   COPY_TEXT_CHANNEL,
   STOP_CHAT_CHANNEL,
   DECIDE_EDIT_CHANNEL,
-  CONNECTIONS_CHANNEL, SAVE_CONNECTION_CHANNEL, PROVIDER_MODELS_CHANNEL, LIST_PLUSVIBE_PRICING_CHANNEL,
+  CONNECTIONS_CHANNEL, SAVE_CONNECTION_CHANNEL, PROVIDER_MODELS_CHANNEL,
   SET_BILLING_PROVIDER_CHANNEL,
   REFRESH_BILLING_CHANNEL,
   BILLING_CHANNEL,
@@ -59,13 +59,12 @@ import { commitProject, pushCommit } from './commit';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
-import { PlusVibeKeyStore, type KeyEncryption } from './plusvibe-key-store';
+import { PlusVibeKeyStore, type KeyEncryption } from './provider-key-store';
 import { createProviders } from './providers';
 import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { generateTitle } from './session-title';
-import { listPlusVibePricing } from './plusvibe-pricing';
-import { generationsQuerySchema } from '../shared/plusvibe-generations';
+import { generationsQuerySchema } from '../shared/generations';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { allowsProjectTools } from '../shared/model-catalog';
 import { PolzaStore } from './polza-store';
@@ -231,13 +230,6 @@ app.whenReady().then(async () => {
     if (id !== null && typeof id !== 'string') throw new Error('Invalid provider ID');
     if (billing?.providerId !== id) activate(id);
   });
-  ipcMain.handle(LIST_PLUSVIBE_PRICING_CHANNEL, async (event) => {
-    assertTrustedSender(event);
-    if (billing?.providerId !== PLUSVIBE_PROFILE.id) return;
-    const { signal } = billing;
-    const key = await plusVibe.loadKey();
-    if (!signal.aborted) return listPlusVibePricing(key, signal);
-  });
   ipcMain.handle(LIST_BILLING_HISTORY_CHANNEL, (event, version: number, input: unknown) => {
     assertTrustedSender(event);
     return billing?.history(version, generationsQuerySchema.parse(input)) ?? { ok: false, reason: 'unavailable' };
@@ -317,7 +309,7 @@ app.whenReady().then(async () => {
   });
 
   let runBilling: BillingSession | undefined;
-  const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
+  const chat = new ChatRunner((event) => {
     const saved = workspace.recordEvent(event);
     if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'editPreview' || event.type === 'editOutcome') {
       void saved.catch(notifyHistoryError);

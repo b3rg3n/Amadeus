@@ -1,3 +1,5 @@
+import { plusVibeGeneration } from './providers/generation';
+import { PLUSVIBE_PROFILE as fixtureProfile } from '../shared/plusvibe';
 import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import type { ChatEvent, ChatRequest } from '../shared/chat';
@@ -55,10 +57,10 @@ it('передаёт три SSE-фрагмента, usage и ровно одно
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(new Response(`${data}data: [DONE]\n\n`, {
     headers: { 'content-type': 'text/event-stream' },
   }));
-  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+  const runner = new ChatRunner((event) => events.push(event),
     (key, input, signal, _, url) => streamOpenAIChat(key, input, signal, fetchRequest, url));
   const input = request();
-  runner.start(input);
+  runner.start(input, fixtureConnection);
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   expect(events.map((event) => event.type)).toEqual(['activity', 'activity', 'text', 'text', 'text', 'activity', 'usage', 'done']);
   expect(events.filter((event) => event.type === 'activity').map((event) => event.activity.text)).toEqual([
@@ -78,7 +80,7 @@ it('отменяет только совпадающий запуск и отб�
   const pending = new Promise<void>((resolve) => { release = resolve; });
   let closed = false;
   let activeSignal: AbortSignal | undefined;
-  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event), async function* (_, input, signal) {
+  const runner = new ChatRunner((event) => events.push(event), async function* (_, input, signal) {
     activeSignal = signal;
     const ids = { sessionId: input.sessionId, runId: input.runId };
     try {
@@ -90,8 +92,8 @@ it('отменяет только совпадающий запуск и отб�
     }
   });
   const input = request();
-  runner.start(input);
-  expect(() => runner.start(request())).toThrow('Другой ответ');
+  runner.start(input, fixtureConnection);
+  expect(() => runner.start(request(), fixtureConnection)).toThrow('Другой ответ');
   await vi.waitFor(() => expect(events.some((event) => event.type === 'text')).toBe(true));
   runner.stop(request());
   expect(activeSignal?.aborted).toBe(false);
@@ -109,18 +111,18 @@ it('отменяет только совпадающий запуск и отб�
 it('не повторяет платный запрос после ошибки сервера', async () => {
   const events: ChatEvent[] = [];
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: { message: 'fixture' } }, { status: 500 }));
-  const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
+  const runner = new ChatRunner((event) => events.push(event),
     (key, input, signal, _, url) => streamOpenAIChat(key, input, signal, fetchRequest, url));
-  runner.start(request());
+  runner.start(request(), fixtureConnection);
   await vi.waitFor(() => expect(events.filter((event) => event.type !== 'activity')).toEqual([expect.objectContaining({ type: 'error', reason: 'unavailable' })]));
   expect(fetchRequest).toHaveBeenCalledOnce();
 });
 
 it('проверяет каждый вызов по режиму активного запуска и отклоняет поддельную запись в плане', () => {
-  const runner = new ChatRunner(() => new Promise(() => {}), () => {});
+  const runner = new ChatRunner(() => {}, async function* () {});
   const invoke = vi.fn();
   const plan = request();
-  runner.start(plan, undefined, 'plan');
+  runner.start(plan, fixtureConnection, 'plan');
   for (const name of ['propose_edit', 'write_file', 'apply_edit', 'constructor']) {
     expect(() => runner.invokeTool(plan, name, invoke)).toThrow('Инструмент недоступен');
   }
@@ -131,12 +133,23 @@ it('проверяет каждый вызов по режиму активно�
   runner.stop(plan);
   expect(() => runner.invokeTool(plan, 'read_file', invoke)).toThrow('Запуск больше не активен');
   const agent = request();
-  runner.start(agent, undefined, 'agent');
+  runner.start(agent, fixtureConnection, 'agent');
   runner.invokeTool(agent, 'propose_edit', invoke);
   expect(() => runner.invokeTool(agent, 'write_file', invoke)).toThrow('Инструмент недоступен');
   runner.stop(agent);
   const chat = request();
-  runner.start(chat);
+  runner.start(chat, fixtureConnection);
   expect(() => runner.invokeTool(chat, 'read_file', invoke)).toThrow('Инструмент недоступен');
   runner.dispose();
+});
+
+const fixtureConnection = { baseURL: fixtureProfile.baseURL, generation: plusVibeGeneration, key: 'fixture-key' };
+
+it('не запускает генерацию без ключа выбранного подключения', () => {
+  const stream = vi.fn();
+  const emit = vi.fn();
+  const runner = new ChatRunner(emit, stream);
+  runner.start(request(), { baseURL: 'https://example.invalid/v1', key: undefined });
+  expect(stream).not.toHaveBeenCalled();
+  expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', reason: 'no-key' }));
 });

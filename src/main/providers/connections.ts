@@ -1,10 +1,11 @@
+import { apiKeySchema } from '../../shared/connections';
 import { z } from 'zod';
-import { PLUSVIBE_PROFILE, apiKeySchema } from '../../shared/plusvibe';
+import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
 import { POLZA_PROFILE, LM_STUDIO_BASE_URL, saveCompatibleSchema, type CompatibleProfile } from '../../shared/compatible-provider';
 import type { ConnectionProfile } from '../../shared/connections';
 import type { CompatibleProfileStore } from '../compatible-profile-store';
 import type { PolzaStore } from '../polza-store';
-import type { PlusVibeKeyStore } from '../plusvibe-key-store';
+import type { PlusVibeKeyStore } from '../provider-key-store';
 
 const change = z.strictObject({
   slot: z.string(), key: apiKeySchema.nullable().or(z.literal('')),

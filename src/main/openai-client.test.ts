@@ -1,3 +1,5 @@
+import { plusVibeGeneration } from './providers/generation';
+import { PLUSVIBE_PROFILE as fixtureProfile } from '../shared/plusvibe';
 import { it, expect, vi } from 'vitest';
 import { APIConnectionTimeoutError } from 'openai';
 import { classifyProviderError, classifyResponse } from './openai-client';
@@ -27,10 +29,12 @@ it.each([false, true])('не передаёт тело ошибки в собы�
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(sse
     ? new Response(`data: ${body}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
     : new Response(body, { status: 400, headers: { 'content-type': 'application/json' } }));
-  const runner = new ChatRunner(async () => 'private-key', e => events.push(e),
+  const runner = new ChatRunner(e => events.push(e),
     (key, input, signal, _, url, round) => streamOpenAIChat(key, input, signal, fetchRequest, url, round));
-  runner.start({ sessionId: 'one', runId: 'two', modelId: 'example', messages: [{ role: 'user', content: 'hello' }] });
+  runner.start({ sessionId: 'one', runId: 'two', modelId: 'example', messages: [{ role: 'user', content: 'hello' }] }, fixtureConnection);
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'context-limit' }));
   expect(JSON.stringify(events)).not.toContain('private-');
   expect(fetchRequest).toHaveBeenCalledOnce();
 });
+
+const fixtureConnection = { baseURL: fixtureProfile.baseURL, generation: plusVibeGeneration, key: 'private-key' };

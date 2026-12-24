@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
-import type { GenerationsQuery, GenerationsResult } from '../shared/plusvibe-generations';
-import { requestPlusVibeBilling } from './plusvibe-billing-request';
+import type { GenerationsQuery, GenerationsResult } from '../shared/generations';
+import { requestBilling } from './billing-request';
 
 const PAGE_SIZE = 20;
 const tokens = z.int().nonnegative().optional().catch(undefined);
@@ -40,7 +40,7 @@ export async function listPlusVibeGenerations(
   url.search = new URLSearchParams({
     key: 'current', page: String(query.page), limit: String(PAGE_SIZE), dateFrom: query.dateFrom, dateTo: query.dateTo,
   }).toString();
-  const result = await requestPlusVibeBilling(fetchRequest, url, key, signal, pageSchema);
+  const result = await requestBilling(fetchRequest, url, key, signal, pageSchema);
   if (signal.aborted || !result || result.page !== query.page) return { ok: false, reason: 'unavailable' };
   return { ok: true, entries: result.data, hasMore: result.data.length > 0 && result.page * result.limit < result.total };
 }

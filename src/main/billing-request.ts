@@ -1,6 +1,6 @@
 import type { ZodType } from 'zod';
 
-export async function requestPlusVibeBilling<T>(
+export async function requestBilling<T>(
   fetchRequest: typeof fetch, url: string | URL, key: string, signal: AbortSignal, schema: ZodType<T>,
 ): Promise<T | undefined> {
   try {

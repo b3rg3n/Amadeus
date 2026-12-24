@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiKeySchema } from './plusvibe';
+import { apiKeySchema } from './connections';
 
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 export const LM_STUDIO_BASE_URL = 'http://127.0.0.1:1234/v1';

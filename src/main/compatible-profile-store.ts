@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compatibleConfigSchema, saveCompatibleSchema, type CompatibleProfile } from '../shared/compatible-provider';
-import { ProviderKeyStore, type KeyEncryption } from './plusvibe-key-store';
+import { ProviderKeyStore, type KeyEncryption } from './provider-key-store';
 
 export class CompatibleProfileStore {
   private readonly filePath: string;

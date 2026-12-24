@@ -5,10 +5,10 @@ import { plusVibeGeneration } from './generation';
 import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
 import { POLZA_PROFILE } from '../../shared/compatible-provider';
 import type { CompatibleProfileStore } from '../compatible-profile-store';
-import type { PlusVibeKeyStore } from '../plusvibe-key-store';
+import type { PlusVibeKeyStore } from '../provider-key-store';
 import type { PolzaStore } from '../polza-store';
 import { listLMStudioModels } from '../lm-studio-models';
-import { listOpenAIModels, listPlusVibeModels } from '../plusvibe-models';
+import { listOpenAIModels, listPlusVibeModels } from '../openai-models';
 import { ProviderRegistry, type AIProvider } from './registry';
 
 import { polzaSearch } from './polza-search';

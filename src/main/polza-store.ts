@@ -1,5 +1,5 @@
 ﻿import { POLZA_PROFILE, type CompatibleProfile } from '../shared/compatible-provider';
-import { ProviderKeyStore, type KeyEncryption } from './plusvibe-key-store';
+import { ProviderKeyStore, type KeyEncryption } from './provider-key-store';
 
 export class PolzaStore extends ProviderKeyStore {
   constructor(directory: string, encryption: KeyEncryption) {

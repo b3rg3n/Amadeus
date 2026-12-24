@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { BillingReading, BillingUpdate } from '../../shared/plusvibe-billing';
+import type { BillingReading, BillingUpdate } from '../../shared/billing';
 import { Dialog } from './dialog';
 import { BillingHistory } from './billing-history';
 

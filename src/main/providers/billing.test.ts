@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { BillingSession, type BillingAdapter } from './billing';
-import type { BillingSnapshot } from '../../shared/plusvibe-billing';
-import type { GenerationsResult } from '../../shared/plusvibe-generations';
+import type { BillingSnapshot } from '../../shared/billing';
+import type { GenerationsResult } from '../../shared/generations';
 
 const query = { page: 1, dateFrom: '2026-01-01T00:00:00Z', dateTo: '2026-01-02T00:00:00Z' };
 const snapshot: BillingSnapshot = { status: 'ready', readings: { balance: { value: 4, updatedAt: 100, stale: false } } };

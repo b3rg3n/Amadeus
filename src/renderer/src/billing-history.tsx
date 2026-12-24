@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Generation, GenerationsResult } from '../../shared/plusvibe-generations';
+import type { Generation, GenerationsResult } from '../../shared/generations';
 
 const periods = [7, 30, 90];
 const day = 24 * 60 * 60 * 1000;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
-import type { BillingMetric, BillingSnapshot } from '../shared/plusvibe-billing';
-import { requestPlusVibeBilling } from './plusvibe-billing-request';
+import type { BillingMetric, BillingSnapshot } from '../shared/billing';
+import { requestBilling } from './billing-request';
 
 const summaryUrl = new URL('/api/key/usage', PLUSVIBE_PROFILE.baseURL);
 const balanceUrl = `${PLUSVIBE_PROFILE.baseURL}/balance`;
@@ -18,7 +18,7 @@ const metrics: BillingMetric[] = ['balance', 'spendToday', 'spendMonth', 'reques
 export async function loadPlusVibeBilling(key: string, signal: AbortSignal, request: typeof fetch,
   snapshot: BillingSnapshot): Promise<BillingSnapshot> {
   let values: Partial<Record<BillingMetric, number>>;
-  const summary = await requestPlusVibeBilling(request, summaryUrl, key, signal, summarySchema);
+  const summary = await requestBilling(request, summaryUrl, key, signal, summarySchema);
   values = {
     balance: summary?.balanceRub,
     spendToday: summary?.spendTodayRub,
@@ -26,7 +26,7 @@ export async function loadPlusVibeBilling(key: string, signal: AbortSignal, requ
     requestsToday: summary?.requestsToday,
   };
   if (!signal.aborted && values.balance === undefined) {
-    values.balance = (await requestPlusVibeBilling(request, balanceUrl, key, signal, balanceSchema))?.balance_rub;
+    values.balance = (await requestBilling(request, balanceUrl, key, signal, balanceSchema))?.balance_rub;
   }
   const count = metrics.filter((metric) => values[metric] !== undefined).length;
   const status = count === metrics.length ? 'ready' : count ? 'partial' : 'unavailable';

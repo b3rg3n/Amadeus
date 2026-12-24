@@ -1,4 +1,7 @@
-import type { PlusVibeConnection } from './plusvibe';
+import { z } from 'zod';
+
+export type KeyStorage = 'none' | 'encrypted' | 'memory' | 'unavailable';
+export const apiKeySchema = z.string().trim().min(1).max(4096).regex(/^[!-~]+$/);
 
 export interface ConnectionProfile {
   slot: string; // stable preference key, independent of the endpoint UUID
@@ -6,7 +9,7 @@ export interface ConnectionProfile {
   name: string;
   baseURL: string;
   fields: 'key' | 'local';
-  storage: PlusVibeConnection['keyStorage'];
+  storage: KeyStorage;
   manualModel: boolean;
   billing: boolean;
   activateOnSave: boolean;

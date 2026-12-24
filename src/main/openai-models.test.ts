@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
+import { listOpenAIModels, listPlusVibeModels } from './openai-models';
 import { listLMStudioModels } from './lm-studio-models';
 import { allowsProjectTools } from '../shared/model-catalog';
 
