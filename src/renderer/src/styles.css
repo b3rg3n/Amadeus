@@ -357,6 +357,8 @@ code {
 .session-actions:popover-open { display: grid; }
 .session-actions button { text-align: left; border: none; }
 .session-actions button:last-child { color: var(--focus); }
+#commit-dialog { width: min(440px, 92vw); overflow-wrap: anywhere; }
+#commit-dialog [role='alert'] { white-space: pre-wrap; }
 .session-dialog-form { display: grid; gap: 8px; }
 
 .session-dialog-form input {

@@ -109,6 +109,7 @@ const amadeus: AmadeusApi = {
   openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),
   listDirectory: input => ipcRenderer.invoke('editor:listDirectory', input),
   openDocument: input => ipcRenderer.invoke('editor:openDocument', input),
+  commitProject: (id, title, push) => ipcRenderer.invoke('editor:commit', id, title, push),
   saveDocument: input => ipcRenderer.invoke('editor:save', input),
   trackDocuments: input => ipcRenderer.invoke('editor:track', input),
   saveCopy: text => ipcRenderer.invoke('editor:copy', text),

@@ -101,6 +101,7 @@ export interface AmadeusApi {
   loadWorkspace(): Promise<Workspace>;
   listDirectory(input: import('./editor').DirectoryRequest): Promise<import('./editor').DirectoryPage>;
   openDocument(input: import('./editor').DocumentRequest): Promise<import('./editor').EditorDocument>;
+  commitProject(projectId: string, title: string, push?: boolean): Promise<void>;
   saveDocument(input: import('./editor').SaveRequest): Promise<Pick<import('./editor').EditorDocument, 'version' | 'eol'>>;
   trackDocuments(input: (import('./editor').DocumentRequest & { dirty: boolean })[]): Promise<void>;
   saveCopy(text: string): Promise<void>;

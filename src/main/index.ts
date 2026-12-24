@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { commitProject, pushCommit } from './editor/commit';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
 import {
@@ -332,6 +333,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('editor:track', (event, input) => {
     assertTrustedSender(event);
     sync.track(input);
+  });
+  ipcMain.handle('editor:commit', async (event, id, title, push) => {
+    assertTrustedSender(event);
+    const active = () => workspace.selectedProject;
+    const cwd = await sync.enqueue(() => commitProject(active, id, title));
+    if (push === true) await pushCommit(active, id, cwd);
   });
   ipcMain.handle('editor:save', (event, input) => {
     assertTrustedSender(event);

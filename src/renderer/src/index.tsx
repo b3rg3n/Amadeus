@@ -33,6 +33,7 @@ import { Divider, usePanels } from './editor/panels';
 import { FileExplorer } from './editor/file-explorer';
 import type { EditorDocument } from '../../shared/editor';
 import { EditorPanel } from './editor/editor-panel';
+import { CommitButton } from './editor/commit-button';
 
 function App() {
   const [editorState, setEditorState] = useState<'initial' | 'hidden' | 'open'>('initial');
@@ -403,6 +404,7 @@ function App() {
           </div>
 
           {editorOpen && <>
+            {project?.path && <CommitButton key={project.id} projectId={project.id} />}
             <button className="ai-toggle" aria-expanded={ai} aria-controls="workspace-ai" onClick={panels.toggleAI}>
               {ai ? 'Скрыть ИИ' : history.pendingEdit ? 'ИИ · Подтвердить правку' : 'Показать ИИ'}
             </button>
