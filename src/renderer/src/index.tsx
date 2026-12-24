@@ -12,6 +12,8 @@ import { allowsProjectTools, type ModelCatalogResult } from '../../shared/model-
 import { autoApprovalSchema, usesProjectTools } from '../../shared/chat-mode';
 import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
+import { useMemo } from 'react';
+import { readDefault, resolveModel, writeDefault } from './model-default';
 import { ContextMeter } from './context-meter';
 import { SessionDialog } from './session-dialog';
 import { SessionFeed } from './session-feed';
@@ -101,7 +103,7 @@ function App() {
   const activeProfile = connections.find(row => row.slot === provider);
   const providerId = activeProfile?.id ?? '';
   const preferences = session?.preferences?.[providerId];
-  const rememberedModel = session ? preferences?.modelId ?? (session.providerId === providerId ? session.modelId : '') : '';
+  const rememberedModel = preferences?.modelId ?? (session?.providerId === providerId ? session.modelId || undefined : undefined);
   const catalog = modelCatalog?.ok ? modelCatalog.models : [];
   const [searchSettings, setSearchSettings] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('amadeus.search') ?? '{}') ?? {}; }
@@ -110,7 +112,17 @@ function App() {
   const search = activeProfile?.search;
   const searchSetting = search ? searchSettings[providerId] ?? search.defaultMode : 'off';
   const local = activeProfile?.fields === 'local' && !activeProfile.replace;
-  const modelId = (activeProfile?.manualModel && !catalog.length) || catalog.some(item => item.id === rememberedModel) ? rememberedModel : local && catalog.length === 1 ? catalog[0].id : '';
+  const [defaultRevision, refreshDefault] = useState(0);
+  const defaultId = useMemo(() => local ? '' : readDefault(providerId), [providerId, local, defaultRevision]);
+  const modelId = resolveModel(catalog, rememberedModel, defaultId, local, !!activeProfile?.manualModel);
+  function toggleDefault() {
+    const id = modelId.trim();
+    if (local || !session || !providerId || !id) return;
+    writeDefault(providerId, defaultId === id ? '' : id);
+    refreshDefault(n => n + 1);
+    // Unstarring an inherited choice should not clear the current session.
+    if (rememberedModel !== id) history.updatePreferences(session.id, providerId, { modelId: id });
+  }
   const selectedModel = catalog.find(item => item.id === modelId);
   const webUnavailable = !session ? 'Откройте сессию.' : !modelId ? 'Выберите модель.'
     : selectedModel?.capabilities.tools === false ? 'Модель не поддерживает вызов инструментов.' : '';
@@ -468,6 +480,8 @@ function App() {
                 key={`${providerId}:${modelRefresh}`}
                 profile={activeProfile}
                 selectedId={modelId}
+                defaultId={defaultId}
+                onToggleDefault={toggleDefault}
                 onSelect={(id) => {
                   if (session) history.updatePreferences(session.id, providerId, { modelId: id });
                 }}

@@ -5,13 +5,18 @@ import type { ConnectionProfile } from '../../shared/connections';
 
 interface ModelPickerProps {
   selectedId: string;
+  defaultId: string;
+  onToggleDefault: () => void;
   onSelect: (id: string) => void;
   onCatalogChange: (catalog?: ModelCatalogResult) => void;
   disabled: boolean;
   profile: ConnectionProfile;
 }
 
-export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
+export function ModelPicker({ selectedId, defaultId, onToggleDefault, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
+  const [saveError, setSaveError] = useState(false);
+  const starred = !!defaultId && selectedId.trim() === defaultId;
+  const label = starred ? `Снять выбор по умолчанию для ${profile.name}` : `Сделать модель основной для ${profile.name}`;
   const [result, setResult] = useState<ModelCatalogResult>();
 
   useEffect(() => {
@@ -44,11 +49,16 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
           <select aria-label="Модель"
             title={selectedId || 'Выберите модель'} value={selectedId} disabled={disabled || !models.length} onChange={(event) => onSelect(event.currentTarget.value)}>
             <option value="" disabled>Выберите модель</option>
-            {models.map(({ id, name }) => <option key={id} title={name} value={id}>{id}</option>)}
+            {models.map(({ id, name }) => <option key={id} title={name} value={id}>{id === defaultId && !starred ? '★ ' : ''}{id}</option>)}
           </select>
         )}
+        {!local && <button type="button" className="model-star" aria-pressed={starred} aria-label={label}
+          title={label} disabled={disabled || !selectedId.trim()} onClick={() => {
+            try { onToggleDefault(); setSaveError(false); }
+            catch { setSaveError(true); }
+          }}>{starred ? '★' : '☆'}</button>}
       </div>
-      <p role="status">{status}</p>
+      <p role="status">{saveError ? 'Не удалось сохранить модель по умолчанию.' : status}</p>
     </div>
   );
 }
