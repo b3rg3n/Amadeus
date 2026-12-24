@@ -143,6 +143,13 @@ export function AppearanceSettings({
             </p>
           </>}
 
+          <label>
+            <input type="checkbox" checked={preview.discordRpcEnabled}
+              onChange={event => onPreview({ ...preview, discordRpcEnabled: event.currentTarget.checked })} />
+            {' '}Показывать активность в Discord
+          </label>
+          <p>Amadeus · В чате / Ожидает ответа ИИ · Время с момента включения. Без сообщений и названий проектов.</p>
+
           <div className="appearance-actions">
             <button type="button" onClick={() => {
               setHex(DEFAULT_SETTINGS.accent);

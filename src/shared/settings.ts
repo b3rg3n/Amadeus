@@ -6,6 +6,7 @@ export const MIN_SURFACE_OPACITY = 20;
 export const MAX_SURFACE_OPACITY = 100;
 
 export const DEFAULT_SETTINGS = {
+  discordRpcEnabled: false,
   accent: '#E4002B',
   surfaceOpacity: MAX_SURFACE_OPACITY,
   windowBackground: 'solid',
@@ -14,6 +15,7 @@ export const DEFAULT_SETTINGS = {
 } as const;
 
 export const settingsSchema = z.object({
+  discordRpcEnabled: z.boolean().default(DEFAULT_SETTINGS.discordRpcEnabled),
   accent: z.string().regex(HEX_ACCENT_PATTERN).default(DEFAULT_SETTINGS.accent),
   surfaceOpacity: z.number().int().min(MIN_SURFACE_OPACITY).max(MAX_SURFACE_OPACITY)
     .default(DEFAULT_SETTINGS.surfaceOpacity),

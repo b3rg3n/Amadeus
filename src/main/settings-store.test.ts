@@ -26,7 +26,7 @@ describe('Хранилище настроек', () => {
   });
 
   it('загружает сохранённые настройки после перезапуска', async () => {
-    const settings = { accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system', interfaceStyle: 'liquid-glass',
+    const settings = { discordRpcEnabled: true, accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system', interfaceStyle: 'liquid-glass',
       dictation: { ...DEFAULT_SETTINGS.dictation, model: 'large-v3-turbo', device: 'vulkan', gpu: 1, language: 'auto', threads: 7, terms: 'Amadeus', statistics: true, keepLoaded: true } };
     await expect(store.save(settings)).resolves.toEqual(settings);
     await expect(new SettingsStore(directory).load()).resolves.toEqual(settings);

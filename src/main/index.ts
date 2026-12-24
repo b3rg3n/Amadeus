@@ -62,6 +62,7 @@ import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { ProjectTools } from './project-tools';
+import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore, type KeyEncryption } from './plusvibe-key-store';
 import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
@@ -107,6 +108,8 @@ app.whenReady().then(async () => {
     console.error('Не удалось прочитать настройки окна:', error);
     return DEFAULT_SETTINGS;
   });
+  const discord = new DiscordRpc();
+  discord.setEnabled(initialSettings.discordRpcEnabled);
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
   let savedDictation = initialSettings.dictation;
 
@@ -176,6 +179,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_SETTINGS_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const saved = await settings.save(input);
+    if (!quitting) discord.setEnabled(saved.discordRpcEnabled);
     const previousDictation = savedDictation;
     savedDictation = saved.dictation;
     await dictation.configure(previousDictation, savedDictation);
@@ -350,6 +354,7 @@ app.whenReady().then(async () => {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {
+      discord.track(event.runId, event.type);
       if (polzaRun && polzaActive) polzaBilling.afterChat();
       if (plusVibeRun && billingActive) billing.afterChat();
       void saved.catch(notifyHistoryError).then(() => {
@@ -374,6 +379,7 @@ app.whenReady().then(async () => {
   function interruptChat() {
     rendererGeneration++;
     chat.dispose();
+    discord.interrupt();
     return workspace.interrupt();
   }
   webContents.on('render-process-gone', () => {
@@ -395,6 +401,7 @@ app.whenReady().then(async () => {
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    discord.setEnabled(false);
     if (canSendEvent()) webContents.send(DICTATION_SHUTDOWN_CHANNEL);
     resetBilling();
     void Promise.allSettled([dictation.dispose(), whisperModels.cancel(), interruptChat().catch(notifyHistoryError)]).then(() => {
@@ -509,8 +516,14 @@ app.whenReady().then(async () => {
             publishTitle(sessionId, title);
           }
         }
-        chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval,
-          key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
+        discord.track(runId, 'start');
+        try {
+          chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval,
+            key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
+        } catch (error) {
+          discord.track(runId, 'error');
+          throw error;
+        }
       } else await workspace.interrupt();
       return true;
     } finally {
