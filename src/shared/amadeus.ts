@@ -1,5 +1,6 @@
 import type { Settings } from './settings';
-import type { PlusVibeConnection, PlusVibeModelsResult } from './plusvibe';
+import type { PlusVibeConnection } from './plusvibe';
+import { type ModelCatalogResult } from './model-catalog';
 import type { ChatEvent, RunIdentity } from './chat';
 import type { Project, Selection, Session, StartSessionChat, UpdatePreferences, Workspace } from './workspace';
 import type { PlusVibeBilling } from './plusvibe-billing';
@@ -68,12 +69,12 @@ export interface AmadeusApi {
   loadPlusVibeConnection(): Promise<PlusVibeConnection>;
   savePlusVibeKey(key: string): Promise<PlusVibeConnection>;
   removePlusVibeKey(): Promise<PlusVibeConnection>;
-  listPlusVibeModels(): Promise<PlusVibeModelsResult>;
+  listPlusVibeModels(): Promise<ModelCatalogResult>;
   listPlusVibePricing(): Promise<PlusVibePricing | undefined>;
   polzaProfile(key?: string | null): Promise<CompatibleProfile>;
   loadCompatibleProfile(): Promise<CompatibleProfile | undefined>;
   saveCompatibleProfile(profile: CompatibleProfileInput): Promise<CompatibleProfile>;
-  listCompatibleModels(id: string): Promise<PlusVibeModelsResult>;
+  listCompatibleModels(id: string): Promise<ModelCatalogResult>;
   setPlusVibeBillingActive(active: 'plusvibe' | 'polza' | 'compatible'): Promise<void>;
   refreshPlusVibeBilling(): Promise<void>;
   onPlusVibeBilling(listener: (billing: PlusVibeBilling | undefined) => void): () => void;

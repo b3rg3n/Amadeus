@@ -1,7 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
 import { listLMStudioModels } from './lm-studio-models';
-import { allowsProjectTools } from '../shared/plusvibe';
+import { allowsProjectTools } from '../shared/model-catalog';
+
+function info(id: string, tools?: boolean, contextWindow?: number) {
+  return { id, name: id, contextWindow, capabilities: { tools } };
+}
 
 const key = 'fake-key-for-local-tests';
 
@@ -11,8 +15,8 @@ it('отличает явную поддержку инструментов от
     { id: 'no', capabilities: { tool_calling: false } },
     { id: 'unknown' },
   ] }));
-  await expect(listOpenAIModels('http://127.0.0.1:1234/v1', null, false, fetchRequest)).resolves.toEqual({
-    ok: true, modelIds: ['no', 'unknown', 'yes'], contextLimits: { yes: 128000 }, toolCalling: { supported: ['yes'], unsupported: ['no'] },
+  await expect(listOpenAIModels('http://127.0.0.1:1234/v1', null, 'compatible', fetchRequest)).resolves.toEqual({
+    ok: true, models: [info('no', false), info('unknown'), info('yes', true, 128000)],
   });
 });
 
@@ -23,7 +27,7 @@ it('использует публичный каталог PlusVibe без кл�
     ] }))
     .mockResolvedValueOnce(json([{ model: 'model', apiModel: 'vendor/model', caps: { toolCalling: true }, variants: [{ pinAs: 'vendor/model:yellow', maxContext: 64000 }] }]));
   await expect(listPlusVibeModels(key, fetchRequest, true)).resolves.toEqual({
-    ok: true, modelIds: ['vendor/missing', 'vendor/model:yellow'], contextLimits: { 'vendor/model:yellow': 64000 }, toolCalling: { supported: ['vendor/model:yellow'], unsupported: [] },
+    ok: true, models: [info('vendor/missing'), info('vendor/model:yellow', true, 64000)],
   });
   expect(String(fetchRequest.mock.calls[1][0])).toBe('https://plusvibeapi.ru/api/catalog');
   expect(new Headers(fetchRequest.mock.calls[1][1]?.headers).has('Authorization')).toBe(false);
@@ -31,7 +35,7 @@ it('использует публичный каталог PlusVibe без кл�
 
 it('использует стандартный каталог совместимого API и не отправляет ключ в режиме без авторизации', async () => {
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ object: 'list', data: [{ id: 'local-model' }] }));
-  await expect(listOpenAIModels('http://127.0.0.1:32456/v1', null, false, fetchRequest)).resolves.toEqual({ ok: true, modelIds: ['local-model'] });
+  await expect(listOpenAIModels('http://127.0.0.1:32456/v1', null, 'compatible', fetchRequest)).resolves.toEqual({ ok: true, models: [info('local-model')] });
   const [url, init] = fetchRequest.mock.calls[0];
   expect(String(url)).toBe('http://127.0.0.1:32456/v1/models');
   expect(new Headers(init?.headers).has('Authorization')).toBe(false);
@@ -47,7 +51,7 @@ it('LM Studio получает только метаданные и предла
     { type: 'embedding', loaded_instances: [{ id: 'embedding' }] },
     { type: 'llm', key: 'model', loaded_instances: [{ id: 'loaded-instance', config: { context_length: 8192 } }] },
   ] }));
-  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, modelIds: ['loaded-instance'], contextLimits: { 'loaded-instance': 8192 } });
+  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, models: [info('loaded-instance', undefined, 8192)] });
   expect(fetchRequest).toHaveBeenCalledOnce();
   const [url, init] = fetchRequest.mock.calls[0];
   expect(String(url)).toBe('http://127.0.0.1:1234/api/v1/models');
@@ -61,16 +65,17 @@ it('LM Studio связывает поддержку инструментов с 
   ].map((capabilities, i) => ({ type: 'llm', capabilities, loaded_instances: [{ id: `instance-${i}` }] }));
   const result = await listLMStudioModels('http://127.0.0.1:1234/v1', null, async () => json({ models }));
   if (!result.ok) throw new Error(result.reason);
-  expect(result.toolCalling).toEqual({ supported: ['instance-0'], untrained: ['instance-2'], unsupported: ['instance-3'] });
-  expect(result.modelIds.map(id => allowsProjectTools(result.toolCalling, id, true))).toEqual([true, true, true, false]);
-  expect(result.modelIds.map(id => allowsProjectTools(result.toolCalling, id, false))).toEqual([true, false, false, false]);
+  expect(result.models.map(m => m.capabilities.tools)).toEqual([true, undefined, undefined, false]);
+  expect(result.models[2].capabilities.trainedForTools).toBe(false);
+  expect(result.models.map(model => allowsProjectTools(model, true))).toEqual([true, true, true, false]);
+  expect(result.models.map(model => allowsProjectTools(model, false))).toEqual([true, false, false, false]);
 });
 
 it('LM Studio не обращается к внешнему адресу и не требует генерации при пустом списке', async () => {
   const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(json({ models: [] }));
   await expect(listLMStudioModels('https://example.test/v1', null, fetchRequest)).resolves.toEqual({ ok: false, reason: 'unavailable' });
   expect(fetchRequest).not.toHaveBeenCalled();
-  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, modelIds: [] });
+  await expect(listLMStudioModels('http://127.0.0.1:1234/v1', null, fetchRequest)).resolves.toEqual({ ok: true, models: [] });
   expect(fetchRequest).toHaveBeenCalledOnce();
 });
 
@@ -86,7 +91,7 @@ it('запрашивает каталог с ключом и возвращае�
     ],
   }));
   await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({
-    ok: true, modelIds: ['fixture/alpha', 'fixture/alpha:yellow', 'fixture/zeta'],
+    ok: true, models: ['fixture/alpha', 'fixture/alpha:yellow', 'fixture/zeta'].map(id => info(id)),
   });
 
   expect(fetchRequest).toHaveBeenCalledOnce();
@@ -111,7 +116,7 @@ it.each([
     .mockResolvedValueOnce(json({ object: 'list', data: [] }));
   await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: false, reason });
   expect(fetchRequest).toHaveBeenCalledOnce();
-  await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: true, modelIds: [] });
+  await expect(listPlusVibeModels(key, fetchRequest)).resolves.toEqual({ ok: true, models: [] });
 });
 
 it('отличает отсутствие сети от неожиданного ответа провайдера', async () => {
@@ -128,8 +133,8 @@ it('Polza.ai: использует отдельный адрес и показы
     { id: 'vendor/chat', type: 'chat', supported_parameters: ['tools'] },
     { id: 'vendor/image', type: 'image' },
   ] }));
-  await expect(listOpenAIModels(POLZA_PROFILE.baseURL, key, false, fetchRequest)).resolves.toEqual({
-    ok: true, modelIds: ['vendor/chat'], toolCalling: { supported: ['vendor/chat'], unsupported: [] },
+  await expect(listOpenAIModels(POLZA_PROFILE.baseURL, key, 'polza', fetchRequest)).resolves.toEqual({
+    ok: true, models: [info('vendor/chat', true)],
   });
   const [url, options] = fetchRequest.mock.calls[0];
   expect(String(url)).toBe('https://polza.ai/api/v1/models');

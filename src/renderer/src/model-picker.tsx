@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { PlusVibeModelsResult } from '../../shared/plusvibe';
+import { type ModelCatalogResult } from '../../shared/model-catalog';
 import type { CompatibleProfile } from '../../shared/compatible-provider';
 
-const errorMessages: Record<Extract<PlusVibeModelsResult, { ok: false }>['reason'], string> = {
+const errorMessages: Record<Extract<ModelCatalogResult, { ok: false }>['reason'], string> = {
   'no-key': 'Добавьте API-ключ в разделе «Подключение PlusVibeAPI».',
   unauthorized: 'PlusVibeAPI не принял ключ. Проверьте или замените его.',
   forbidden: 'У этого ключа нет доступа к списку моделей.',
@@ -14,17 +14,17 @@ const errorMessages: Record<Extract<PlusVibeModelsResult, { ok: false }>['reason
 interface ModelPickerProps {
   selectedId: string;
   onSelect: (id: string) => void;
-  onCatalogChange: (catalog?: PlusVibeModelsResult) => void;
+  onCatalogChange: (catalog?: ModelCatalogResult) => void;
   disabled: boolean;
   profile?: CompatibleProfile;
 }
 
 export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
-  const [result, setResult] = useState<PlusVibeModelsResult>();
+  const [result, setResult] = useState<ModelCatalogResult>();
 
   useEffect(() => {
     let ignore = false;
-    function finish(next: PlusVibeModelsResult) {
+    function finish(next: ModelCatalogResult) {
       if (ignore) return;
       setResult(next);
       onCatalogChange(next);
@@ -34,7 +34,7 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
     return () => { ignore = true; };
   }, []);
 
-  const models = result?.ok ? result.modelIds : [];
+  const models = result?.ok ? result.models : [];
   const local = profile?.apiType === 'lm-studio';
   const manual = profile && !local && !models.length;
   let status = '';
@@ -52,7 +52,7 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
           <select aria-label="Модель"
             title={selectedId || 'Выберите модель'} value={selectedId} disabled={disabled || !models.length} onChange={(event) => onSelect(event.currentTarget.value)}>
             <option value="" disabled>Выберите модель</option>
-            {models.map((id) => <option key={id} value={id}>{id}</option>)}
+            {models.map(({ id, name }) => <option key={id} title={name} value={id}>{id}</option>)}
           </select>
         )}
       </div>

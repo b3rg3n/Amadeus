@@ -77,7 +77,8 @@ import { listPlusVibeGenerations } from './plusvibe-generations';
 import { listPlusVibePricing } from './plusvibe-pricing';
 import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
-import { allowsProjectTools, PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import { allowsProjectTools } from '../shared/model-catalog';
 import { loadPolzaBilling, listPolzaGenerations } from './polza-billing';
 import { PolzaStore } from './polza-store';
 import { POLZA_PROFILE, compatibleProfileIdSchema } from '../shared/compatible-provider';
@@ -498,12 +499,12 @@ app.whenReady().then(async () => {
       const mode = request.data.mode ?? 'chat';
       if (mode === 'commands' && process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
       const { modelId } = request.data;
-      const { provider, connection, capability, assertCurrent } = await providers.prepare(providerId, modelId);
+      const { provider, connection, model, assertCurrent } = await providers.prepare(providerId, modelId);
       const local = Boolean(provider.local);
-      const unsupported = Boolean(capability?.unsupported.includes(modelId));
+      const unsupported = model?.capabilities.tools === false;
       const plainChat = mode === 'chat' && unsupported;
       if ((!plainChat && unsupported)
-        || (usesProjectTools(mode) && !allowsProjectTools(capability, modelId, local))) {
+        || (usesProjectTools(mode) && !allowsProjectTools(model, local))) {
         throw new Error('Поддержка инструментов для этой модели не подтверждена');
       }
       let projectTools: ProjectTools | undefined;
@@ -537,7 +538,7 @@ app.whenReady().then(async () => {
         }
         discord.track(runId, 'start');
         try {
-          const search = request.data.webSearch && provider.search(Boolean(capability?.supported.includes(modelId)));
+          const search = request.data.webSearch && provider.search(model?.capabilities.tools === true);
           chat.start(storedRequest, connection, mode, projectTools, search, request.data.autoApproval,
             key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
         } catch (error) {

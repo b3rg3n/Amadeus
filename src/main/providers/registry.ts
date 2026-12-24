@@ -1,4 +1,4 @@
-import type { PlusVibeModelsResult } from '../../shared/plusvibe';
+import { type ModelCatalogResult } from '../../shared/model-catalog';
 import type { ActiveRun } from '../agent/types';
 
 export interface ProviderConnection {
@@ -12,12 +12,12 @@ export interface AIProvider {
   readonly billing?: 'plusvibe' | 'polza';
   search(toolsConfirmed: boolean): ActiveRun['search'];
   connect(): Promise<ProviderConnection>;
-  listModels(connection: ProviderConnection): Promise<PlusVibeModelsResult>;
+  listModels(connection: ProviderConnection): Promise<ModelCatalogResult>;
 }
 
 export class ProviderRegistry {
   private readonly fixed = new Map<string, AIProvider>();
-  private readonly catalogs = new Map<string, Promise<PlusVibeModelsResult>>();
+  private readonly catalogs = new Map<string, Promise<ModelCatalogResult>>();
   private readonly revisions = new Map<string, number>();
   private profileRevision = 0;
 
@@ -72,9 +72,10 @@ export class ProviderRegistry {
     // Local models can be unloaded between opening the selector and sending a message.
     const catalog = provider.local ? await provider.listModels(connection) : await pending;
     assertCurrent();
-    if (provider.local && (!catalog?.ok || !catalog.modelIds.includes(modelId))) {
+    const model = catalog?.ok ? catalog.models.find(item => item.id === modelId) : undefined;
+    if (provider.local && !model) {
       throw new Error('Модель не загружена в LM Studio. Обновите список моделей.');
     }
-    return { provider, connection, capability: catalog?.ok ? catalog.toolCalling : undefined, assertCurrent };
+    return { provider, connection, model, assertCurrent };
   }
 }

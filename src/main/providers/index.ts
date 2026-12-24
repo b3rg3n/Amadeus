@@ -25,7 +25,7 @@ export function createProviders(
       billing: 'polza',
       search: confirmed => confirmed ? 'polza' : false,
       connect: () => polza.credentials(),
-      listModels: ({ baseURL, key }) => listOpenAIModels(baseURL, key),
+      listModels: ({ baseURL, key }) => listOpenAIModels(baseURL, key, 'polza'),
     },
   ];
   return new ProviderRegistry(fixed, async () => {

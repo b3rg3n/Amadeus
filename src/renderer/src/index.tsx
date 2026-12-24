@@ -7,7 +7,8 @@ import { AppearanceSettings } from './appearance-settings';
 import { CommitButton } from './commit-button';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
-import { allowsProjectTools, PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
+import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
+import { allowsProjectTools, type ModelCatalogResult } from '../../shared/model-catalog';
 import { autoApprovalSchema, usesProjectTools } from '../../shared/chat-mode';
 import { PolzaSettings } from './polza-settings';
 import { POLZA_PROFILE, type CompatibleProfile } from '../../shared/compatible-provider';
@@ -90,7 +91,7 @@ function App() {
   const [provider, setProvider] = useState<'plusvibe' | 'polza' | 'compatible'>('plusvibe');
   const [providerSwitching, setProviderSwitching] = useState(true);
   const [providerError, setProviderError] = useState('');
-  const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
+  const [modelCatalog, setCatalog] = useState<ModelCatalogResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string }>();
@@ -109,19 +110,19 @@ function App() {
   const providerId = activeProfile?.id ?? PLUSVIBE_PROFILE.id;
   const preferences = session?.preferences?.[providerId];
   const rememberedModel = session ? preferences?.modelId ?? (session.providerId === providerId ? session.modelId : '') : '';
-  const catalog = modelCatalog?.ok ? modelCatalog.modelIds : [];
+  const catalog = modelCatalog?.ok ? modelCatalog.models : [];
   const [searchSettings, setSearchSettings] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('amadeus.search') ?? '{}') ?? {}; }
     catch { return {}; }
   });
   const searchSetting = searchSettings[providerId] ?? (provider === 'compatible' ? 'off' : 'auto');
   const local = activeProfile?.apiType === 'lm-studio';
-  const modelId = (activeProfile && !local && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : local && catalog.length === 1 ? catalog[0] : '';
-  const toolCalling = modelCatalog?.ok ? modelCatalog.toolCalling : undefined;
+  const modelId = (activeProfile && !local && !catalog.length) || catalog.some(item => item.id === rememberedModel) ? rememberedModel : local && catalog.length === 1 ? catalog[0].id : '';
+  const selectedModel = catalog.find(item => item.id === modelId);
   const webUnavailable = !session ? 'Откройте сессию.' : !modelId ? 'Выберите модель.'
-    : toolCalling?.unsupported.includes(modelId) ? 'Модель не поддерживает вызов инструментов.' : '';
+    : selectedModel?.capabilities.tools === false ? 'Модель не поддерживает вызов инструментов.' : '';
   const projectModeUnavailable = !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
-    : webUnavailable || (!allowsProjectTools(toolCalling, modelId, local) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
+    : webUnavailable || (!allowsProjectTools(selectedModel, local) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
   const lastTurn = session?.turns.at(-1);
   const savedMode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined) ?? 'chat';
   const mode = savedMode === 'web' || savedMode === 'commands' ? 'chat' : savedMode;
@@ -134,7 +135,7 @@ function App() {
   const modeError = usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
   const modeNotice = mode === 'chat' ? webUnavailable : modeError || (
-    local && toolCalling?.untrained?.includes(modelId)
+    local && selectedModel?.capabilities.trainedForTools === false
       ? 'Модель не обучалась вызову инструментов. В LM Studio они могут работать нестабильно.' : '');
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
     && !history.runningId && !history.busy && !providerSwitching && !modeError
@@ -449,8 +450,7 @@ function App() {
                 </svg>
               </button>}
               {session && <ContextMeter turns={session.turns} modelId={modelId} providerId={providerId}
-                limit={modelCatalog?.ok && modelCatalog.contextLimits && Object.hasOwn(modelCatalog.contextLimits, modelId)
-                  ? modelCatalog.contextLimits[modelId] : undefined}
+                limit={selectedModel?.contextWindow}
                 draft={draft} files={attachments.files} />}
               </div>
               {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
@@ -556,7 +556,7 @@ function App() {
                 }}>Обновить модели</button>
               </div>
               <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
-                : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.modelIds.length}`
+                : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.models.length}`
                 : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
               <label>Веб-поиск в чате
                 <select value={searchSetting} disabled={apiDisabled} onChange={event => {

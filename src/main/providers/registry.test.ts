@@ -50,7 +50,7 @@ it('preserves keyless compatible profiles and rejects a changed profile', async 
 const adapter: AIProvider = {
   id: 'test', search: () => false,
   connect: async () => ({ baseURL: 'https://example.invalid', key: null }),
-  listModels: async () => ({ ok: true, modelIds: ['m'], toolCalling: { supported: ['m'], unsupported: [] } }),
+  listModels: async () => ({ ok: true, models: [{ id: 'm', name: 'm', capabilities: { tools: true } }] }),
 };
 
 it('uses cached cloud capabilities and rejects duplicate registrations', async () => {
@@ -58,7 +58,7 @@ it('uses cached cloud capabilities and rejects duplicate registrations', async (
   const registry = new ProviderRegistry([{ ...adapter, listModels }], async () => undefined);
   await registry.refresh('test');
   const prepared = await registry.prepare('test', 'm');
-  expect(prepared.capability?.supported).toEqual(['m']);
+  expect(prepared.model?.capabilities.tools).toBe(true);
   expect(listModels).toHaveBeenCalledTimes(1);
   await registry.refresh('test');
   expect(prepared.assertCurrent).toThrow();
@@ -66,7 +66,7 @@ it('uses cached cloud capabilities and rejects duplicate registrations', async (
 });
 
 it('rechecks loaded local models even after a successful refresh', async () => {
-  const listModels = vi.fn(adapter.listModels).mockResolvedValueOnce({ ok: true, modelIds: ['old'] });
+  const listModels = vi.fn(adapter.listModels).mockResolvedValueOnce({ ok: true, models: [{ id: 'old', name: 'old', capabilities: {} }] });
   const registry = new ProviderRegistry([], async () => ({ ...adapter, local: true, listModels }));
   await registry.refresh('test');
   await expect(registry.prepare('test', 'old')).rejects.toThrow(/LM Studio/);

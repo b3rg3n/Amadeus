@@ -1,28 +1,30 @@
-import { POLZA_PROFILE } from '../shared/compatible-provider';
+import { commonCapabilities, capability, label, limit, mergeModel } from './providers/catalog';
 import { z } from 'zod';
-import type { PlusVibeModelsResult } from '../shared/plusvibe';
+import { type ModelCatalogResult, type ModelInfo } from '../shared/model-catalog';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { createOpenAIClient, plusVibeErrorReason } from './plusvibe-client';
 
-const limit = z.number().int().positive().optional().catch(undefined);
-const capability = z.boolean().optional().catch(undefined);
 const catalogSchema = z.object({
   data: z.array(z.object({
     id: z.string().min(1), type: z.string().optional(),
+    name: label, max_output_tokens: limit, max_completion_tokens: limit,
+    top_provider: z.object({ max_completion_tokens: limit }).optional().catch(undefined),
+    architecture: z.object({ input_modalities: z.array(z.string()) }).optional().catch(undefined),
     context_length: limit, context_window: limit, max_context: limit,
     supported_parameters: z.array(z.string()).optional().catch(undefined),
-    capabilities: z.object({ tool_calling: capability, tools: capability }).optional().catch(undefined),
+    capabilities: z.object({ ...commonCapabilities, tools: capability }).optional().catch(undefined),
   })),
 });
 
 const publicCatalogSchema = z.array(z.object({
   model: z.string(), apiModel: z.string().optional(),
-  caps: z.object({ toolCalling: capability, contextWindow: limit }).optional().catch(undefined),
+  caps: z.object({ toolCalling: capability, contextWindow: limit, maxOutputTokens: limit,
+    vision: capability, reasoning: capability, streaming: capability, webSearch: capability }).optional().catch(undefined),
   variants: z.array(z.object({ maxContext: limit, addressAs: z.string().nullish(), pinAs: z.string().nullish(), numericAddress: z.string().nullish() })).optional().catch(undefined),
 }).optional().catch(undefined));
 
-async function publicCapabilities(fetchRequest: typeof fetch, limits: Map<string, number>): Promise<Map<string, boolean>> {
-  const support = new Map<string, boolean>();
+async function publicCapabilities(fetchRequest: typeof fetch) {
+  const support = new Map<string, ModelInfo>();
   try {
     const response = await fetchRequest(new URL('/api/catalog', PLUSVIBE_PROFILE.baseURL), {
       redirect: 'error', signal: AbortSignal.timeout(4000),
@@ -35,17 +37,21 @@ async function publicCapabilities(fetchRequest: typeof fetch, limits: Map<string
     if (!catalog.success) return support;
     for (const entry of catalog.data) {
       if (!entry) continue;
-      const window = entry.caps?.contextWindow;
-      for (const id of [entry.model, entry.apiModel]) if (id && window) limits.set(id, window);
-      for (const variant of entry.variants ?? []) {
-        const size = variant.maxContext ?? window;
-        for (const id of [variant.addressAs, variant.pinAs, variant.numericAddress]) {
-          if (id && size) limits.set(id, size);
-        }
+      const caps = entry.caps;
+      function add(id?: string | null, contextWindow = caps?.contextWindow) {
+        if (id) mergeModel(support, {
+          id, name: id, contextWindow, maxOutputTokens: caps?.maxOutputTokens,
+          capabilities: {
+            tools: caps?.toolCalling, vision: caps?.vision, reasoning: caps?.reasoning,
+            streaming: caps?.streaming, webSearch: caps?.webSearch,
+          },
+        });
       }
-      if (entry.caps?.toolCalling === undefined) continue;
-      const ids = [entry.model, entry.apiModel, ...(entry.variants ?? []).flatMap((variant) => [variant.addressAs, variant.pinAs, variant.numericAddress])];
-      for (const id of ids) if (id) support.set(id, entry.caps.toolCalling && (support.get(id) ?? true));
+      add(entry.model);
+      add(entry.apiModel);
+      for (const variant of entry.variants ?? []) {
+        for (const id of [variant.addressAs, variant.pinAs, variant.numericAddress]) add(id, variant.maxContext);
+      }
     }
   } catch {
     // An unavailable capability catalog does not prevent regular chat.
@@ -53,12 +59,13 @@ async function publicCapabilities(fetchRequest: typeof fetch, limits: Map<string
   return support;
 }
 
-export async function listPlusVibeModels(apiKey: string | undefined, fetchRequest = globalThis.fetch, includePublicCapabilities = false): Promise<PlusVibeModelsResult> {
-  return listOpenAIModels(PLUSVIBE_PROFILE.baseURL, apiKey, true, fetchRequest, includePublicCapabilities);
+export async function listPlusVibeModels(apiKey: string | undefined, fetchRequest = globalThis.fetch, includePublicCapabilities = false): Promise<ModelCatalogResult> {
+  return listOpenAIModels(PLUSVIBE_PROFILE.baseURL, apiKey, 'plusvibe', fetchRequest, includePublicCapabilities);
 }
 
-export async function listOpenAIModels(baseURL: string, key: string | null | undefined, plusVibe = false, fetchRequest = globalThis.fetch, includePublicCapabilities = false): Promise<PlusVibeModelsResult> {
+export async function listOpenAIModels(baseURL: string, key: string | null | undefined, format: 'compatible' | 'plusvibe' | 'polza' = 'compatible', fetchRequest = globalThis.fetch, includePublicCapabilities = false): Promise<ModelCatalogResult> {
   if (key === undefined) return { ok: false, reason: 'no-key' };
+  const plusVibe = format === 'plusvibe';
   const client = createOpenAIClient(baseURL, key, 15_000, fetchRequest);
 
   try {
@@ -68,27 +75,37 @@ export async function listOpenAIModels(baseURL: string, key: string | null | und
       return { ok: false, reason: 'unavailable' };
     }
 
-    const models = catalog.data.data.filter((model) => (!plusVibe && baseURL !== POLZA_PROFILE.baseURL) || model.type === 'chat');
-    const modelIds = [...new Set(models.map((model) => model.id))].sort((first, second) => first.localeCompare(second));
-    const support = new Map<string, boolean>();
-    const limits = new Map<string, number>();
+    const models = catalog.data.data.filter((model) => format === 'compatible' || model.type === 'chat');
+    const byId = new Map<string, ModelInfo>();
     for (const model of models) {
-      const size = model.context_length ?? model.context_window ?? model.max_context;
-      if (size) limits.set(model.id, size);
-      const flag = model.capabilities?.tool_calling ?? model.capabilities?.tools ?? model.supported_parameters?.includes('tools');
-      if (flag !== undefined) support.set(model.id, flag && (support.get(model.id) ?? true));
+      const caps = model.capabilities;
+      const params = model.supported_parameters;
+      mergeModel(byId, {
+        id: model.id, name: model.name ?? model.id,
+        contextWindow: model.context_length ?? model.context_window ?? model.max_context,
+        maxOutputTokens: model.max_output_tokens ?? model.max_completion_tokens ?? model.top_provider?.max_completion_tokens,
+        capabilities: {
+          tools: caps?.tool_calling ?? caps?.tools ?? params?.includes('tools'),
+          vision: caps?.vision ?? model.architecture?.input_modalities.includes('image'),
+          reasoning: caps?.reasoning ?? (params?.some(p => p === 'reasoning' || p === 'reasoning_effort') || undefined),
+          streaming: caps?.streaming, webSearch: caps?.web_search,
+        },
+      });
     }
-    if (includePublicCapabilities && modelIds.some((id) => !support.has(id) || !limits.has(id))) {
-      const sizes = new Map<string, number>();
-      const fallback = await publicCapabilities(fetchRequest, sizes);
-      for (const id of modelIds) if (!limits.has(id) && sizes.has(id)) limits.set(id, sizes.get(id)!);
-      for (const id of modelIds) if (!support.has(id) && fallback.has(id)) support.set(id, fallback.get(id)!);
+    const sorted = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+    if (plusVibe && includePublicCapabilities && sorted.some(m => m.capabilities.tools === undefined || !m.contextWindow)) {
+      const fallback = await publicCapabilities(fetchRequest);
+      for (const model of sorted) {
+        const extra = fallback.get(model.id);
+        if (!extra) continue;
+        model.contextWindow ??= extra.contextWindow;
+        model.maxOutputTokens ??= extra.maxOutputTokens;
+        for (const key of Object.keys(extra.capabilities) as (keyof ModelInfo['capabilities'])[]) {
+          model.capabilities[key] ??= extra.capabilities[key];
+        }
+      }
     }
-    const toolCalling = {
-      supported: modelIds.filter((id) => support.get(id) === true),
-      unsupported: modelIds.filter((id) => support.get(id) === false),
-    };
-    return { ok: true, modelIds, ...(limits.size && { contextLimits: Object.fromEntries(limits) }), ...(support.size > 0 && { toolCalling }) };
+    return { ok: true, models: sorted };
   } catch (error) {
     return { ok: false, reason: plusVibeErrorReason(error) };
   }
