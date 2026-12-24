@@ -3,6 +3,7 @@ import type { EditorDocument } from '../../../shared/editor';
 
 type Tab = Omit<EditorDocument, 'text'> & {
   model: editor.ITextModel; saved: number; dirty: boolean;
+  warning?: string; refreshing?: boolean;
 };
 
 export class Documents {
@@ -12,7 +13,61 @@ export class Documents {
   busy = false;
   error = '';
   changed = () => {};
+  private pending = new Set<Tab>();
+  private draining = false;
+  private focus = () => this.schedule(this.tabs);
+  private unsubscribe = window.amadeus.onDocumentsChanged((id, paths) => {
+    const keys = paths.map(p => p.replaceAll('\\', '/').toLowerCase());
+    this.schedule(this.tabs.filter(t => t.projectId === id && keys.includes(t.path.toLowerCase())));
+  });
+  private track() {
+    void window.amadeus.trackDocuments(this.tabs.map(({ projectId, path, dirty }) => ({ projectId, path, dirty })))
+      .catch(() => { this.error = 'Ошибка синхронизации с агентом'; this.changed(); });
+  }
+  private schedule(tabs: Tab[]) {
+    for (const tab of tabs) this.pending.add(tab);
+    void this.drain();
+  }
+  private async drain() {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (!this.busy && this.pending.size) {
+        const tab = this.pending.values().next().value!;
+        this.pending.delete(tab);
+        if (tab.model.isDisposed()) continue;
+        const { path, projectId, version } = tab;
+        const doc = await window.amadeus.openDocument({ path, projectId }).catch(() => undefined);
+        if (tab.model.isDisposed() || version !== tab.version) continue;
+        if (this.busy) { this.pending.add(tab); break; }
+        const previous = tab.warning;
+        if (!doc) tab.warning = 'Файл перемещён, удалён или недоступен. Текст оставлен в редакторе.';
+        else if (doc.version === version) tab.warning = undefined;
+        else if (tab.dirty) tab.warning = 'На диске другая версия. Ваши правки сохранены в буфере.';
+        else {
+          const state = this.active === tab ? this.view.saveViewState() : null;
+          const { text, ...metadata } = doc;
+          tab.refreshing = true;
+          try {
+            tab.model.setValue(text);
+            Object.assign(tab, metadata, { saved: tab.model.getAlternativeVersionId(), warning: undefined });
+            if (state) this.view.restoreViewState(state);
+          } finally { tab.refreshing = false; }
+          this.changed();
+          continue;
+        }
+        if (tab.warning !== previous) this.changed();
+      }
+    } finally { this.draining = false; }
+  }
+  async copy(tab: Tab) {
+    await this.operation(async () => {
+      await window.amadeus.saveCopy((tab.bom ? '\ufeff' : '') + tab.model.getValue());
+      return true;
+    });
+  }
   constructor(private view: editor.IStandaloneCodeEditor, private draft: editor.ITextModel) {
+    window.addEventListener('focus', this.focus);
     view.addCommand(KeyMod.CtrlCmd | KeyCode.KeyS, () => void this.save());
   }
   language(value: string) { editor.setModelLanguage(this.draft, value); }
@@ -22,12 +77,14 @@ export class Documents {
     let tab = this.tabs.find(t => t.projectId === doc.projectId && t.path === doc.path);
     if (!tab) {
       const model = editor.createModel(text, undefined, Uri.from({ scheme: 'inmemory', authority: doc.projectId, path: '/' + doc.path }));
-      const file = { ...doc, model, saved: model.getAlternativeVersionId(), dirty: false };
+      const file: Tab = { ...doc, model, saved: model.getAlternativeVersionId(), dirty: false };
       model.onDidChangeContent(() => {
+        if (file.refreshing) return;
         const dirty = model.getAlternativeVersionId() !== file.saved;
-        if (dirty !== file.dirty) { file.dirty = dirty; this.changed(); }
+        if (dirty !== file.dirty) { file.dirty = dirty; this.track(); this.changed(); if (!dirty && file.warning) this.schedule([file]); }
       });
       this.tabs.push(file);
+      this.track();
       tab = file;
     }
     this.select(tab);
@@ -53,6 +110,8 @@ export class Documents {
     const result = await window.amadeus.saveDocument({ projectId: tab.projectId, path: tab.path,
       expectedVersion: tab.version, text: tab.model.getValue(), normalize });
     Object.assign(tab, result, { saved, dirty: saved !== tab.model.getAlternativeVersionId() });
+    tab.warning = undefined;
+    this.track();
     return !tab.dirty;
   }
   private async operation(work: () => Promise<boolean>) {
@@ -64,11 +123,12 @@ export class Documents {
     catch (e) {
       this.error = e instanceof Error ? e.message : 'Не удалось сохранить изменения';
       return false;
-    } finally { this.busy = false; this.changed(); }
+    } finally { this.busy = false; this.changed(); void this.drain(); }
   }
   lockProject(locked: boolean) {
     this.view.updateOptions({ readOnly: locked });
     this.busy = locked;
+    if (!locked) void this.drain();
     this.changed();
   }
   async save() {
@@ -93,6 +153,7 @@ export class Documents {
     if (!await this.confirmClose([tab])) return;
     const i = this.tabs.indexOf(tab);
     this.tabs.splice(i, 1);
+    this.track();
     if (tab === this.active) this.select(this.tabs[i] ?? this.tabs[i - 1]);
     this.states.delete(tab.model);
     tab.model.dispose();
@@ -101,10 +162,15 @@ export class Documents {
   reset() {
     this.select();
     for (const tab of this.tabs.splice(0)) tab.model.dispose();
+    this.track();
     for (const key of this.states.keys()) if (key !== this.draft) this.states.delete(key);
     this.changed();
   }
   dispose() {
+    window.removeEventListener('focus', this.focus);
+    this.unsubscribe();
+    this.pending.clear();
+    void window.amadeus.trackDocuments([]);
     this.view.dispose();
     for (const tab of this.tabs) tab.model.dispose();
     this.draft.dispose();

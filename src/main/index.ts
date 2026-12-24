@@ -63,6 +63,8 @@ import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { editorService } from './editor/documents';
+import { EditorSync } from './editor/sync';
+import { writeFile } from 'node:fs/promises';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
@@ -322,9 +324,31 @@ app.whenReady().then(async () => {
     }
   }
   const editor = editorService(() => workspace.selectedProject);
+  const sync = new EditorSync(() => workspace.selectedProject, (id, paths, agent) => {
+    if (canSendEvent()) webContents.send('editor:changed', id, paths, agent);
+  });
+  webContents.once('destroyed', () => sync.clear());
+  webContents.on('render-process-gone', () => sync.clear());
+  ipcMain.handle('editor:track', (event, input) => {
+    assertTrustedSender(event);
+    sync.track(input);
+  });
   ipcMain.handle('editor:save', (event, input) => {
     assertTrustedSender(event);
-    return editor.saveDocument(input);
+    return sync.enqueue(() => editor.saveDocument(input));
+  });
+  ipcMain.handle('editor:copy', async (event, text) => {
+    assertTrustedSender(event);
+    if (typeof text !== 'string' || Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('Лимит копии — 2 МиБ');
+    const result = await withNativeDialog(() => dialog.showSaveDialog(window, {
+      title: 'Сохранить копию под новым именем', defaultPath: 'Копия.txt',
+    }));
+    const path = result.filePath;
+    if (result.canceled || !path) return;
+    assertTrustedSender(event);
+    await sync.enqueue(() => writeFile(path, text, { flag: 'wx' })).catch(() => {
+      throw new Error('Не удалось создать копию. Выберите новое имя и доступную папку.');
+    });
   });
   ipcMain.handle('editor:prompt', async (event, path, normalize) => {
     assertTrustedSender(event);
@@ -424,6 +448,7 @@ app.whenReady().then(async () => {
   });
   webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
+      sync.clear();
       void dictation.cancel();
       void whisperModels.cancel();
     }
@@ -534,7 +559,7 @@ app.whenReady().then(async () => {
         if (!provider || provider.id !== providerId || !project.path) {
           return false;
         }
-        projectTools = new ProjectTools(project.path, target => shell.trashItem(target));
+        projectTools = new ProjectTools(project.path, target => shell.trashItem(target), sync.agent(project.id));
       }
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const storedRequest = await workspace.beginChat(request.data);

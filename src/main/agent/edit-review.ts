@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { UnsavedConflict } from '../editor/sync';
 import type { RunIdentity } from '../../shared/chat';
 import type { EditDecision, EditOutcome } from '../../shared/edit-preview';
 import { EditConflictError, type ProjectTools, type PreparedEdit } from '../project-tools';
@@ -45,6 +46,13 @@ export class EditReview {
           outcome = 'applied';
         } catch (error) {
           signal.throwIfAborted();
+          if (error instanceof UnsavedConflict) {
+            this.activity(ids, error.message.slice(0, 900));
+            this.emit({ ...ids, type: 'editOutcome', path: edit.preview.path, outcome: 'conflict' });
+            return { status: 'conflict', path: edit.preview.path, error: error.message,
+              ...('deletion' in edit ? { deleted: false } : 'source' in edit ? { moved: false, destination: edit.preview.destination }
+                : 'parent' in edit ? { created: false } : { applied: false }) };
+          }
           outcome = error instanceof EditConflictError ? 'conflict' : 'failed';
         }
       }

@@ -88,7 +88,8 @@ function parts(path: string): string[] {
 }
 
 export class ProjectTools {
-  constructor(private readonly root: string, private readonly trashItem?: (target: string) => Promise<void>) {}
+  constructor(private readonly root: string, private readonly trashItem?: (target: string) => Promise<void>,
+    private readonly coordinate?: (paths: string[], commit: (check: () => void) => Promise<void>) => Promise<void>) {}
 
   async workingDirectory(): Promise<string> {
     return (await this.resolve('')).target;
@@ -222,7 +223,7 @@ export class ProjectTools {
     }
   }
 
-  private async applyCreation(edit: PreparedCreation, signal: AbortSignal): Promise<void> {
+  private async applyCreation(edit: PreparedCreation, signal: AbortSignal, check: () => void): Promise<void> {
     if (edit.preview.directories) return this.applyDirectory(edit, edit.preview.directories, signal);
     const segments = parts(edit.preview.path);
     const name = segments.pop()!;
@@ -232,6 +233,7 @@ export class ProjectTools {
       throw new EditConflictError();
     }
     signal.throwIfAborted();
+    check();
     const temporary = join(target, `.amadeus-create-${randomUUID()}.tmp`);
     const staged = openSync(temporary, 'wx', 0o600);
     try {
@@ -265,7 +267,7 @@ export class ProjectTools {
     return { source, destinationParent, preview: { path, destination, line: 1, oldText: '', newText: '' } };
   }
 
-  private async applyMove(edit: PreparedMove, signal: AbortSignal): Promise<void> {
+  private async applyMove(edit: PreparedMove, signal: AbortSignal, check: () => void): Promise<void> {
     const { source, destinationParent: parent, preview } = edit;
     const segments = parts(preview.destination);
     const destination = join(parent.target, segments.pop()!);
@@ -276,6 +278,7 @@ export class ProjectTools {
       if (!matchesSnapshot(source) || realpathSync(parent.target) !== parent.target) throw new EditConflictError();
     } catch { throw new EditConflictError(); }
     signal.throwIfAborted();
+    check();
     // renameSync can overwrite a racing destination. Publish a second name exclusively instead.
     try {
       linkSync(source.target, destination);
@@ -298,12 +301,21 @@ export class ProjectTools {
   }
 
   async applyEdit(edit: PreparedEdit, signal: AbortSignal): Promise<void> {
-    if ('source' in edit) return this.applyMove(edit, signal);
-    if ('parent' in edit) return this.applyCreation(edit, signal);
+    const paths = [edit.preview.path];
+    if ('source' in edit) paths.push(edit.preview.destination);
+    if (this.coordinate) return this.coordinate(paths, check => this.commit(edit, signal, check));
+    return this.commit(edit, signal, () => {});
+  }
+
+  private async commit(edit: PreparedEdit, signal: AbortSignal, check: () => void) {
+    signal.throwIfAborted();
+    if ('source' in edit) return this.applyMove(edit, signal, check);
+    if ('parent' in edit) return this.applyCreation(edit, signal, check);
     const current = await this.readSnapshot(edit.preview.path, signal).catch(() => { throw new EditConflictError(); });
     const original = 'deletion' in edit ? edit.deletion : edit.original;
     const { target, info } = current;
     if (target !== original.target || current.text !== original.text || !sameFile(info, original.info)) throw new EditConflictError();
+    check();
     if ('deletion' in edit) {
       if (!this.trashItem) throw new Error('Recycle bin unavailable');
       try {

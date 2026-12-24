@@ -13,6 +13,18 @@ function Folder({ path, tree }: { path: string; tree: Tree }) {
   const [error, setError] = useState('');
   const [cursor, setCursor] = useState(0);
   const { projectId } = tree;
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    if (!expanded) return;
+    return window.amadeus.onDocumentsChanged((id, paths, agent) => {
+      if (!agent || id !== projectId) return;
+      const prefix = path ? path.toLowerCase() + '/' : '';
+      if (paths.some(p => p.replaceAll('\\', '/').toLowerCase().startsWith(prefix))) {
+        setCursor(0);
+        refresh(n => n + 1);
+      }
+    });
+  }, [expanded, path, projectId]);
   useEffect(() => {
     if (!expanded) return;
     let stale = false;
@@ -27,7 +39,7 @@ function Folder({ path, tree }: { path: string; tree: Tree }) {
     }).catch(e => { if (!stale) setError(message(e)); })
       .finally(() => { if (!stale) setLoading(false); });
     return () => { stale = true; };
-  }, [projectId, path, expanded, cursor]);
+  }, [projectId, path, expanded, cursor, revision]);
   return <>
     {path && <button title={path} aria-expanded={expanded} onClick={() => {
       setCursor(0); expand(!expanded);

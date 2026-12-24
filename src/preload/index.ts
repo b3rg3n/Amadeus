@@ -110,6 +110,13 @@ const amadeus: AmadeusApi = {
   listDirectory: input => ipcRenderer.invoke('editor:listDirectory', input),
   openDocument: input => ipcRenderer.invoke('editor:openDocument', input),
   saveDocument: input => ipcRenderer.invoke('editor:save', input),
+  trackDocuments: input => ipcRenderer.invoke('editor:track', input),
+  saveCopy: text => ipcRenderer.invoke('editor:copy', text),
+  onDocumentsChanged: listener => {
+    const handle = (_event: Electron.IpcRendererEvent, id: string, paths: string[], agent: boolean) => listener(id, paths, agent);
+    ipcRenderer.on('editor:changed', handle);
+    return () => { ipcRenderer.removeListener('editor:changed', handle); };
+  },
   editorPrompt: (path, normalize) => ipcRenderer.invoke('editor:prompt', path, normalize),
   loadWorkspace: () => ipcRenderer.invoke(LOAD_WORKSPACE_CHANNEL),
   openProject: () => ipcRenderer.invoke(OPEN_PROJECT_CHANNEL),

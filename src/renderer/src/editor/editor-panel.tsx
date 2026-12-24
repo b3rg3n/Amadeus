@@ -45,12 +45,15 @@ export const EditorPanel = memo(function EditorPanel({ visible, doc: request, on
       <button aria-pressed={!doc} onClick={() => docs?.select()}>Черновик</button>
       {docs?.tabs.map(tab => <div key={tab.path}>
         <button title={tab.path} aria-pressed={doc === tab} onClick={() => docs.select(tab)}>
-          {tab.dirty && '● '}{tab.path.split('/').pop()}
+          {tab.warning && '⚠ '}{tab.dirty && '● '}{tab.path.split('/').pop()}
         </button>
         <button disabled={docs.busy} aria-label={`Закрыть ${tab.path}`} onClick={() => void docs.close(tab)}>×</button>
       </div>)}
     </div>
     {docs?.error && <div role="alert" className="document-error">{docs.error}</div>}
+    {docs && doc?.warning && <div role="alert" className="document-error">{doc.warning}{' '}
+      <button disabled={docs.busy} onClick={() => void docs.copy(doc)}>Сохранить копию…</button>
+    </div>}
     <div className="scratch-bar">
       {doc ? <>
         <button disabled={!doc.dirty || docs.busy} title="Ctrl+S" onClick={() => void docs.save()}>Сохранить</button>
