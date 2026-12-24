@@ -285,10 +285,9 @@ function App() {
       {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
       <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!visibleSidebar}>
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">A</span>
           <div>
             <strong>Amadeus</strong>
-            <small>Рабочая область</small>
+            <small title={project?.path ?? undefined}>{project?.path ? project.name : 'Рабочая область'}</small>
           </div>
           {compactLayout && <button type="button" className="sidebar-close" aria-label="Свернуть боковую панель" onClick={() => setCompactSidebar(false)}>×</button>}
         </div>

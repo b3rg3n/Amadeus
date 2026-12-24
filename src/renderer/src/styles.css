@@ -171,16 +171,11 @@ code {
   padding: 20px 16px 16px;
   border-right: 1px solid var(--border);
   background: var(--panel-fill);
-  transition: width var(--panel-motion) ease, padding-inline var(--panel-motion) ease,
-    border-right-width var(--panel-motion) ease, visibility var(--panel-motion) allow-discrete;
 }
 
+/* Switch layouts once, without resizing Monaco on every animation frame. */
 .sidebar[inert] {
-  width: 0;
-  overflow: hidden;
-  visibility: hidden;
-  padding-inline: 0;
-  border-right-width: 0;
+  display: none;
 }
 
 .brand {
@@ -201,6 +196,13 @@ code {
   color: var(--accent-foreground);
   font-size: 18px;
   font-weight: 700;
+}
+
+.brand > div { min-width: 0; }
+.brand small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand strong {
