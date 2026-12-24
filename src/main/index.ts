@@ -67,8 +67,8 @@ import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore, type KeyEncryption } from './plusvibe-key-store';
-import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
-import { listLMStudioModels } from './lm-studio-models';
+import { createProviders } from './providers';
+import type { AIProvider } from './providers/registry';
 import { supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { generateTitle } from './session-title';
@@ -78,7 +78,6 @@ import { listPlusVibePricing } from './plusvibe-pricing';
 import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
 import { allowsProjectTools, PLUSVIBE_PROFILE } from '../shared/plusvibe';
-import type { PlusVibeModelsResult } from '../shared/plusvibe';
 import { loadPolzaBilling, listPolzaGenerations } from './polza-billing';
 import { PolzaStore } from './polza-store';
 import { POLZA_PROFILE, compatibleProfileIdSchema } from '../shared/compatible-provider';
@@ -103,8 +102,7 @@ app.whenReady().then(async () => {
   const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
   const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
   const polza = new PolzaStore(app.getPath('userData'), encryption);
-  const credentials = (id: string) => id === POLZA_PROFILE.id ? polza.credentials() : compatible.credentials(id);
-  const modelCatalogs = new Map<string, Promise<PlusVibeModelsResult>>();
+  const providers = createProviders(plusVibe, polza, compatible);
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
@@ -204,7 +202,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_PLUSVIBE_KEY_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const connection = await plusVibe.saveKey(input);
-    modelCatalogs.delete(PLUSVIBE_PROFILE.id);
+    providers.invalidate(PLUSVIBE_PROFILE.id);
     if (!billingActive) return connection;
     resetBilling();
     publishBilling(undefined);
@@ -214,7 +212,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, async (event) => {
     assertTrustedSender(event);
     const connection = await plusVibe.removeKey();
-    modelCatalogs.delete(PLUSVIBE_PROFILE.id);
+    providers.invalidate(PLUSVIBE_PROFILE.id);
     if (!billingActive) return connection;
     resetBilling();
     publishBilling({ status: 'no-key', readings: {} });
@@ -222,16 +220,14 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle(LIST_PLUSVIBE_MODELS_CHANNEL, (event) => {
     assertTrustedSender(event);
-    const catalog = plusVibe.loadKey().then((key) => listPlusVibeModels(key, globalThis.fetch, true));
-    modelCatalogs.set(PLUSVIBE_PROFILE.id, catalog);
-    return catalog;
+    return providers.refresh(PLUSVIBE_PROFILE.id);
   });
   ipcMain.handle(POLZA_PROFILE_CHANNEL, async (event, key: unknown) => {
     assertTrustedSender(event);
     if (key !== undefined) {
       if (key === null) await polza.remove();
       else await polza.save(key);
-      modelCatalogs.delete(POLZA_PROFILE.id);
+      providers.invalidate(POLZA_PROFILE.id);
       if (polzaActive) {
         resetBilling();
         publishBilling(undefined);
@@ -247,16 +243,13 @@ app.whenReady().then(async () => {
   ipcMain.handle(SAVE_COMPATIBLE_PROFILE_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const profile = await compatible.save(input);
-    for (const id of modelCatalogs.keys()) if (id !== PLUSVIBE_PROFILE.id && id !== POLZA_PROFILE.id) modelCatalogs.delete(id);
+    providers.invalidateProfile();
     return profile;
   });
   ipcMain.handle(LIST_COMPATIBLE_MODELS_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
     const id = compatibleProfileIdSchema.parse(input);
-    const catalog = credentials(id).then(({ baseURL, key, apiType }) => apiType === 'lm-studio'
-      ? listLMStudioModels(baseURL, key) : listOpenAIModels(baseURL, key));
-    modelCatalogs.set(id, catalog);
-    return catalog;
+    return providers.refresh(id);
   });
 
   const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
@@ -375,8 +368,7 @@ app.whenReady().then(async () => {
     return syncProject(workspace.deleteSession(sessionIdSchema.parse(input)));
   });
 
-  let polzaRun = false;
-  let plusVibeRun = false;
+  let runBilling: AIProvider['billing'];
   const chat = new ChatRunner(() => plusVibe.loadKey(), (event) => {
     const saved = workspace.recordEvent(event);
     if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'editPreview' || event.type === 'editOutcome') {
@@ -384,8 +376,8 @@ app.whenReady().then(async () => {
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {
       discord.track(event.runId, event.type);
-      if (polzaRun && polzaActive) polzaBilling.afterChat();
-      if (plusVibeRun && billingActive) billing.afterChat();
+      if (runBilling === 'polza' && polzaActive) polzaBilling.afterChat();
+      if (runBilling === 'plusvibe' && billingActive) billing.afterChat();
       void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
@@ -505,36 +497,34 @@ app.whenReady().then(async () => {
       const providerId = request.data.providerId ?? PLUSVIBE_PROFILE.id;
       const mode = request.data.mode ?? 'chat';
       if (mode === 'commands' && process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
-      const pending = modelCatalogs.get(providerId);
-      const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
-      const connection = isPlusVibe ? undefined : await credentials(providerId);
-      const local = connection?.apiType === 'lm-studio';
-      const catalog = local ? await listLMStudioModels(connection.baseURL, connection.key) : await pending;
       const { modelId } = request.data;
-      if (local && (!catalog?.ok || !catalog.modelIds.includes(modelId))) {
-          throw new Error('Модель не загружена в LM Studio. Обновите список моделей.');
-      }
-      const capability = catalog?.ok ? catalog.toolCalling : undefined;
+      const { provider, connection, capability, assertCurrent } = await providers.prepare(providerId, modelId);
+      const local = Boolean(provider.local);
       const unsupported = Boolean(capability?.unsupported.includes(modelId));
       const plainChat = mode === 'chat' && unsupported;
-      if (pending !== modelCatalogs.get(providerId) || (!plainChat && unsupported)
+      if ((!plainChat && unsupported)
         || (usesProjectTools(mode) && !allowsProjectTools(capability, modelId, local))) {
         throw new Error('Поддержка инструментов для этой модели не подтверждена');
       }
       let projectTools: ProjectTools | undefined;
       if (usesProjectTools(mode)) {
         const project = await workspace.projectForSession(request.data.sessionId);
-        const provider = isPlusVibe ? PLUSVIBE_PROFILE : providerId === POLZA_PROFILE.id ? await polza.profile() : await compatible.load();
-        if (!provider || provider.id !== providerId || !project.path) {
+        if (!project.path) {
           return false;
         }
         projectTools = new ProjectTools(project.path, target => shell.trashItem(target), enqueueWrite);
       }
+      assertCurrent();
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const storedRequest = await workspace.beginChat(request.data);
+      try {
+        assertCurrent();
+      } catch (error) {
+        await workspace.interrupt();
+        throw error;
+      }
       if (!quitting && generation === rendererGeneration && canSendEvent()) {
-        polzaRun = providerId === POLZA_PROFILE.id;
-        plusVibeRun = isPlusVibe;
+        runBilling = provider.billing;
         const { sessionId, runId, modelId } = storedRequest;
         async function nameSession(key: string | null) {
           const prompt = await workspace.titlePrompt(sessionId, runId);
@@ -547,11 +537,8 @@ app.whenReady().then(async () => {
         }
         discord.track(runId, 'start');
         try {
-          chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch
-            ? providerId === POLZA_PROFILE.id
-              ? capability?.supported.includes(modelId) ? 'polza' : false
-              : isPlusVibe || local ? 'plusvibe' : false
-            : false, request.data.autoApproval,
+          const search = request.data.webSearch && provider.search(Boolean(capability?.supported.includes(modelId)));
+          chat.start(storedRequest, connection, mode, projectTools, search, request.data.autoApproval,
             key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
         } catch (error) {
           discord.track(runId, 'error');

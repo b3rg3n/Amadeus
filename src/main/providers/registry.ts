@@ -1,0 +1,80 @@
+import type { PlusVibeModelsResult } from '../../shared/plusvibe';
+import type { ActiveRun } from '../agent/types';
+
+export interface ProviderConnection {
+  baseURL: string;
+  key: string | null | undefined;
+}
+
+export interface AIProvider {
+  readonly id: string;
+  readonly local?: boolean;
+  readonly billing?: 'plusvibe' | 'polza';
+  search(toolsConfirmed: boolean): ActiveRun['search'];
+  connect(): Promise<ProviderConnection>;
+  listModels(connection: ProviderConnection): Promise<PlusVibeModelsResult>;
+}
+
+export class ProviderRegistry {
+  private readonly fixed = new Map<string, AIProvider>();
+  private readonly catalogs = new Map<string, Promise<PlusVibeModelsResult>>();
+  private readonly revisions = new Map<string, number>();
+  private profileRevision = 0;
+
+  private revision(id: string) {
+    return this.fixed.has(id) ? this.revisions.get(id) ?? 0 : this.profileRevision;
+  }
+
+  constructor(providers: AIProvider[], private readonly currentProfile: () => Promise<AIProvider | undefined>) {
+    for (const provider of providers) {
+      if (this.fixed.has(provider.id)) throw new Error('Повторный ID провайдера');
+      this.fixed.set(provider.id, provider);
+    }
+  }
+
+  private async resolve(id: string) {
+    const provider = this.fixed.get(id) ?? await this.currentProfile();
+    if (!provider || provider.id !== id) throw new Error('Профиль API больше не доступен');
+    return provider;
+  }
+
+  invalidate(id: string) {
+    if (!this.fixed.has(id)) return this.invalidateProfile();
+    this.revisions.set(id, this.revision(id) + 1);
+    this.catalogs.delete(id);
+  }
+
+  invalidateProfile() {
+    this.profileRevision++;
+    for (const id of this.catalogs.keys()) if (!this.fixed.has(id)) this.catalogs.delete(id);
+  }
+
+  refresh(id: string) {
+    const catalog = this.resolve(id).then(async provider => provider.listModels(await provider.connect()));
+    this.catalogs.set(id, catalog);
+    void catalog.catch(() => {
+      if (this.catalogs.get(id) === catalog) this.catalogs.delete(id);
+    });
+    return catalog;
+  }
+
+  async prepare(id: string, modelId: string) {
+    const revision = this.revision(id);
+    const pending = this.catalogs.get(id);
+    const assertCurrent = () => {
+      if (revision !== this.revision(id) || pending !== this.catalogs.get(id)) {
+        throw new Error('Подключение или каталог моделей изменились. Повторите запрос.');
+      }
+    };
+    const provider = await this.resolve(id);
+    const connection = await provider.connect();
+    assertCurrent();
+    // Local models can be unloaded between opening the selector and sending a message.
+    const catalog = provider.local ? await provider.listModels(connection) : await pending;
+    assertCurrent();
+    if (provider.local && (!catalog?.ok || !catalog.modelIds.includes(modelId))) {
+      throw new Error('Модель не загружена в LM Studio. Обновите список моделей.');
+    }
+    return { provider, connection, capability: catalog?.ok ? catalog.toolCalling : undefined, assertCurrent };
+  }
+}
