@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
+import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync, type Stats } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, opendir, realpath } from 'node:fs/promises';
 import { dirname, join, isAbsolute, win32, relative, sep } from 'node:path';
@@ -15,7 +15,12 @@ interface PreparedCreation {
   preview: { create: true; directories?: string[]; path: string; line: number; oldText: string; newText: string };
   parent: { target: string; info: Stats };
 }
-export type PreparedEdit = PreparedCreation | PreparedReplacement;
+interface PreparedMove {
+  preview: { path: string; destination: string; line: number; oldText: string; newText: string };
+  source: PreparedReplacement['original'];
+  destinationParent: PreparedCreation['parent'];
+}
+export type PreparedEdit = PreparedCreation | PreparedReplacement | PreparedMove;
 interface PreparedReplacement {
   preview: { path: string; line: number; oldText: string; newText: string };
   original: { target: string; text: string; info: Stats };
@@ -32,6 +37,7 @@ export const projectToolSchemas = {
   list_files: z.strictObject({ path: pathSchema.optional() }),
   search_text: z.strictObject({ query: z.string().min(1).max(256), path: pathSchema.optional() }),
   read_file: z.strictObject({ path: pathSchema.min(1) }),
+  move_file: z.strictObject({ path: pathSchema.min(1), destination: pathSchema.min(1) }),
   create_directory: z.strictObject({ path: pathSchema.min(1) }),
   create_file: z.strictObject({ path: pathSchema.min(1), content: z.string().max(8000) }),
   propose_edit: z.strictObject({ path: pathSchema.min(1), old_text: z.string().min(1).max(8000), new_text: z.string().max(8000) }),
@@ -42,6 +48,7 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
+  move_file: 'Rename or move a UTF-8 text file (max 64 KiB). Use project-relative path and destination including filename in an existing directory. Never overwrites. Subject to edit approval. Check moved before reporting success.',
   create_directory: 'Create a project-relative directory including missing parents, subject to edit approval. Check created or alreadyExists before using the directory.',
   create_file: 'Create a new UTF-8 text file in an existing project directory. Use a project-relative path and full content. Never overwrites. Subject to edit approval. Check created before reporting success.',
   propose_edit: 'Propose one replacement in an existing text file. old_text must occur exactly once. The change is applied according to the user approval settings and only if the file is unchanged.',
@@ -89,6 +96,7 @@ export class ProjectTools {
         const text = await this.read(path, signal);
         return { path, text: text.slice(0, MAX_RESULT_CHARS), truncated: text.length > MAX_RESULT_CHARS };
       }
+      case 'move_file': return (await this.previewMove(input, signal)).preview;
       case 'create_directory': return (await this.previewDirectory(input, signal)).preview;
       case 'create_file': return (await this.previewCreation(input, signal)).preview;
       case 'propose_edit': return (await this.previewEdit(input, signal)).preview;
@@ -233,7 +241,50 @@ export class ProjectTools {
     }
   }
 
+  async previewMove(input: unknown, signal: AbortSignal): Promise<PreparedMove> {
+    signal.throwIfAborted();
+    const { path, destination } = projectToolSchemas.move_file.parse(input);
+    if (path === destination) throw new EditPreviewError('Пути совпадают');
+    const source = await this.readSnapshot(path, signal);
+    const { parent: destinationParent } = await this.previewCreation({ path: destination, content: '' }, signal);
+    if (source.info.dev !== destinationParent.info.dev) throw new EditPreviewError('Перенос между дисками не поддерживается');
+    return { source, destinationParent, preview: { path, destination, line: 1, oldText: '', newText: '' } };
+  }
+
+  private async applyMove(edit: PreparedMove, signal: AbortSignal): Promise<void> {
+    const { source, destinationParent: parent, preview } = edit;
+    const segments = parts(preview.destination);
+    const destination = join(parent.target, segments.pop()!);
+    const current = await this.resolve(segments.join('/')).catch(() => { throw new EditConflictError(); });
+    if (current.target !== parent.target || current.info.dev !== parent.info.dev || current.info.ino !== parent.info.ino
+      || !current.info.isDirectory()) throw new EditConflictError();
+    try {
+      if (!matchesSnapshot(source) || realpathSync(parent.target) !== parent.target) throw new EditConflictError();
+    } catch { throw new EditConflictError(); }
+    signal.throwIfAborted();
+    // renameSync can overwrite a racing destination. Publish a second name exclusively instead.
+    try {
+      linkSync(source.target, destination);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new EditConflictError();
+      throw error;
+    }
+    const linked = (path: string) => {
+      const info = lstatSync(path);
+      return info.isFile() && info.dev === source.info.dev && info.ino === source.info.ino && realpathSync(path) === path;
+    };
+    try {
+      if (!linked(destination) || !linked(source.target)) throw new EditConflictError();
+      unlinkSync(source.target);
+    } catch (error) {
+      // Roll back only our own link, never a replacement or the last copy.
+      if (linked(source.target) && linked(destination)) unlinkSync(destination);
+      throw error;
+    }
+  }
+
   async applyEdit(edit: PreparedEdit, signal: AbortSignal): Promise<void> {
+    if ('source' in edit) return this.applyMove(edit, signal);
     if ('parent' in edit) return this.applyCreation(edit, signal);
     const current = await this.readSnapshot(edit.preview.path, signal).catch(() => { throw new EditConflictError(); });
     const { original, replacement } = edit;

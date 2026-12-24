@@ -18,7 +18,7 @@ export function toolLog(name: string, raw: string, result: Record<string, unknow
   const failed = Boolean(result.error) || result.status === 'failed' || (exit !== undefined && exit !== 0);
   const status = result.status === 'rejected' ? 'Отклонено' : result.status === 'conflict' ? 'Конфликт версий'
     : failed ? 'Ошибка' : result.alreadyExists ? 'Уже существует' : result.created ? 'Создано'
-    : result.applied ? 'Применено' : exit !== undefined ? 'Команда завершена' : 'Результат получен';
+    : result.moved ? 'Перемещено' : result.applied ? 'Применено' : exit !== undefined ? 'Команда завершена' : 'Результат получен';
   if (terminal) {
     let command: unknown;
     try { command = JSON.parse(raw)?.command; } catch { /* Invalid arguments are reported by the tool. */ }
@@ -30,6 +30,7 @@ export function toolLog(name: string, raw: string, result: Record<string, unknow
     }
   } else {
     if (typeof result.path === 'string') lines.push(`Путь: ${preview(result.path, key, 800)}`);
+    if (typeof result.destination === 'string') lines.push(`Новый путь: ${preview(result.destination, key, 800)}`);
     if (typeof result.text === 'string') lines.push(`Получено символов: ${result.text.length}`);
     if (Array.isArray(result.files)) lines.push(`Файлов: ${result.files.length}`);
     if (Array.isArray(result.matches)) lines.push(`Совпадений: ${result.matches.length}`);

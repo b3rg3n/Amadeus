@@ -17,7 +17,11 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
   }
 
   return <section className="edit-preview" aria-label="Предпросмотр правки">
-    {preview.directories ? <>
+    {preview.destination ? <>
+      <h3>Перемещение или переименование файла</h3>
+      <pre tabIndex={0}><code><del>− {preview.path}</del>{'\n'}<ins>+ {preview.destination}</ins></code></pre>
+      <p>«Применить» перенесёт файл, только если он не изменился и новый путь свободен.</p>
+    </> : preview.directories ? <>
       <h3>{preview.directories.length === 1 ? 'Создание папки' : 'Создание папок'}</h3>
       <pre tabIndex={0} aria-label="Новые папки"><code><ins>{preview.directories.map(path => `+ ${path}/`).join('\n')}</ins></code></pre>
     </> : <>

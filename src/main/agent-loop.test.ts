@@ -410,6 +410,53 @@ it('отменяет активный инструмент и не запуск�
   expect(events.filter((event) => event.type !== 'activity')).toEqual([{ sessionId: input.sessionId, runId: input.runId, type: 'cancelled' }]);
 });
 
+it.each(['rename', 'reject', 'changed', 'occupied', 'edits', 'outside', 'protected', 'missing'] as const)('move_file: %s', async (scenario) => {
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-move-'));
+  try {
+    const path = 'original.txt';
+    const destination = scenario === 'outside' ? `../${randomUUID()}.txt` : scenario === 'protected' ? '.env'
+      : scenario === 'missing' ? 'missing/file.txt' : scenario === 'rename' ? 'new.txt' : 'docs/new.txt';
+    const original = join(root, path);
+    const target = join(root, destination);
+    const contents = '\ufeffПривет\r\n';
+    await mkdir(join(root, 'docs'));
+    await writeFile(original, contents);
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+        index: 0, type: 'function', id: 'move', function: { name: 'move_file', arguments: JSON.stringify({ path, destination }) },
+      }] } }))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
+    const { input, events, runner } = fixture(fetchRequest);
+    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
+    if (['rename', 'reject', 'changed', 'occupied'].includes(scenario)) {
+      await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
+      const event = events.at(-1);
+      if (event?.type !== 'editPreview') throw new Error('Missing preview');
+      expect(event.preview).toMatchObject({ path, destination });
+      await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' });
+      if (scenario === 'changed') await writeFile(original, 'changed');
+      if (scenario === 'occupied') await writeFile(target, 'occupied');
+      runner.decideEdit({ sessionId: input.sessionId, runId: input.runId, proposalId: event.preview.proposalId, decision: scenario === 'reject' ? 'reject' : 'approve' });
+    }
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    const moved = scenario === 'rename' || scenario === 'edits';
+    const tool = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages.at(-1);
+    const result = JSON.parse(tool.content);
+    expect(result.moved).toBe(moved);
+    if (scenario === 'changed' || scenario === 'occupied') expect(result.status).toBe('conflict');
+    if (moved) {
+      await expect(stat(original)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await readFile(target, 'utf8')).toBe(contents);
+    } else {
+      expect(await readFile(original, 'utf8')).toBe(scenario === 'changed' ? 'changed' : contents);
+      if (scenario === 'occupied') expect(await readFile(target, 'utf8')).toBe('occupied');
+      else await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const)('create_directory: %s', async (scenario) => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-create-'));
   try {

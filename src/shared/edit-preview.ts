@@ -9,6 +9,7 @@ export interface EditPreview {
   path: string;
   line: number;
   create?: boolean;
+  destination?: string;
   directories?: string[];
   oldText: string;
   newText: string;

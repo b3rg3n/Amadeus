@@ -5,7 +5,7 @@ import { EditConflictError, type ProjectTools, type PreparedEdit } from '../proj
 import type { AgentContext } from './types';
 
 export class EditReview {
-  private pendingEdit?: { name: 'create_directory' | 'create_file' | 'propose_edit'; ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
+  private pendingEdit?: { name: 'move_file' | 'create_directory' | 'create_file' | 'propose_edit'; ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
     private readonly emit: AgentContext['emit'],
@@ -33,7 +33,7 @@ export class EditReview {
       const decision = autoApprove ? 'approve' : await new Promise<EditDecision['decision']>((resolve, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
-        this.pendingEdit = { name: 'original' in edit ? 'propose_edit' : edit.preview.directories ? 'create_directory' : 'create_file', ids, proposalId, resolve };
+        this.pendingEdit = { name: 'source' in edit ? 'move_file' : 'original' in edit ? 'propose_edit' : edit.preview.directories ? 'create_directory' : 'create_file', ids, proposalId, resolve };
         this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...edit.preview } });
       });
       signal.throwIfAborted();
@@ -48,6 +48,7 @@ export class EditReview {
         }
       }
       this.emit({ ...ids, type: 'editOutcome', path: edit.preview.path, outcome });
+      if ('source' in edit) return { status: outcome, moved: outcome === 'applied', path: edit.preview.path, destination: edit.preview.destination };
       if ('parent' in edit) return { status: outcome, created: outcome === 'applied', path: edit.preview.path };
       return { status: outcome, applied: outcome === 'applied',
         ...(outcome === 'conflict' && { message: 'The file changed after preview. Read it again and propose a new diff.' }) };
