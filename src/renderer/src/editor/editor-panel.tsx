@@ -2,6 +2,7 @@ import type { EditorDocument } from '../../../shared/editor';
 import { memo, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import type { openScratch } from './monaco';
 import { DiskComparison } from './version-diff';
+import { TerminalDock } from './terminal-dock';
 
 export const EditorPanel = memo(function EditorPanel({ visible, doc: request, onDocument, projectId, controller, onAttach }: { onAttach: ReturnType<typeof openScratch>['attach']; visible: boolean; doc?: EditorDocument; onDocument(doc?: Pick<EditorDocument, 'path'>): void; projectId?: string; controller: { current: ReturnType<typeof openScratch> | null } }) {
   const host = useRef<HTMLDivElement>(null);
@@ -80,5 +81,6 @@ export const EditorPanel = memo(function EditorPanel({ visible, doc: request, on
     </div>
     </div>
     <div className="scratch-host" ref={host} />
+    {projectId && <TerminalDock key={projectId} projectId={projectId} visible={visible} />}
   </section>;
 });

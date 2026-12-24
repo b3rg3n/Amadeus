@@ -65,6 +65,7 @@ import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { editorService } from './editor/documents';
 import { EditorSync } from './editor/sync';
+import { projectTerminal } from './editor/terminal';
 import { writeFile } from 'node:fs/promises';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
@@ -324,6 +325,18 @@ app.whenReady().then(async () => {
       if (--nativeDialogs === 0 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, false);
     }
   }
+  const terminal = projectTerminal(() => workspace.selectedProject, output => {
+    if (canSendEvent()) webContents.send('editor:terminal-output', output);
+  });
+  ipcMain.handle('editor:terminal', (event, input) => {
+    assertTrustedSender(event);
+    terminal.handle(input);
+  });
+  webContents.once('destroyed', terminal.close);
+  webContents.on('render-process-gone', terminal.close);
+  webContents.on('did-start-navigation', event => {
+    if (event.isMainFrame && !event.isSameDocument) terminal.close();
+  });
   const editor = editorService(() => workspace.selectedProject);
   const sync = new EditorSync(() => workspace.selectedProject, (id, paths, agent) => {
     if (canSendEvent()) webContents.send('editor:changed', id, paths, agent);
@@ -378,6 +391,7 @@ app.whenReady().then(async () => {
 
   async function syncProject<T>(operation: Promise<T>) {
     const result = await operation;
+    terminal.checkProject();
     discord.setProject(workspace.selectedProjectPath);
     return result;
   }

@@ -431,7 +431,7 @@ function App() {
         </header>
 
         <div data-hide-ai={!ai || undefined} data-mobile-chat={panels.mobileChat || undefined} className={editorOpen ? 'workspace-body with-editor' : 'workspace-body'}>
-          {editorState !== 'initial' && <EditorPanel onAttach={attachSelection} visible={editorOpen} projectId={project?.id} controller={documents} doc={documentPreview} onDocument={setActiveDocument} />}
+          {editorState !== 'initial' && <EditorPanel onAttach={attachSelection} visible={editorOpen} projectId={project?.path ? project.id : undefined} controller={documents} doc={documentPreview} onDocument={setActiveDocument} />}
           {editorOpen && ai && <Divider axis="chat" panels={panels} />}
           <div id="workspace-ai" className="workspace-chat"
         onDragOver={(event) => {
