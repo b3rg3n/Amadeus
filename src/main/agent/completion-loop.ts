@@ -1,5 +1,6 @@
 import type { GenerationAdapter } from '../providers/generation';
-import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatRequest } from '../../shared/chat';
+import { DEFAULT_LIMITS } from '../../shared/run-limits';
+import { type ChatRequest } from '../../shared/chat';
 import { usesProjectTools } from '../../shared/chat-mode';
 import { AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../openai-chat';
 import { toolLog } from '../tool-log';
@@ -11,7 +12,7 @@ import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'ope
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
 
-export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter): Promise<void> {
+export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter, limits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
     : run.mode === 'chat' || run.mode === 'web' ? (run.search && run.search.kind === 'external' && !run.searched ? [webFetchTool, webSearchTool] : [webFetchTool])
@@ -24,7 +25,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   let used = 0;
   if ((run.mode === 'web' || run.mode === 'commands') && tools) activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
-  for (let round = 1; round <= MAX_MODEL_REQUESTS; round++) {
+  for (let round = 1; round <= limits.modelRequests; round++) {
     signal.throwIfAborted();
     activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
     let continuation = false;
@@ -34,7 +35,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
       tools: run.searched ? tools.filter(tool => tool !== webSearchTool) : tools,
       serverSearch: run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
     };
-    for await (const event of stream(key, request, signal, undefined, baseURL, options)) {
+    for await (const event of stream(key, request, signal, undefined, baseURL, options, limits.responseSeconds)) {
       signal.throwIfAborted();
       if (event.type === 'toolWarning') {
         activity(run.ids, event.text);
@@ -50,7 +51,12 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
         continue;
       }
       if (!tools || continuation) throw new Error('Неожиданный вызов инструмента');
-      if (round === MAX_MODEL_REQUESTS || used + event.calls.length > MAX_TOOL_CALLS) throw new AgentLimitError();
+      if (round === limits.modelRequests || used + event.calls.length > limits.toolCalls) {
+        activity(run.ids, round === limits.modelRequests
+          ? `Лимит запросов к модели: ${limits.modelRequests}. Продолжение невозможно.`
+          : `Лимит инструментов: ${limits.toolCalls}. Использовано: ${used}, запрошено: ${event.calls.length}.`);
+        throw new AgentLimitError();
+      }
       used += event.calls.length;
       continuation = true;
       // Only tool continuations split the feed. Usage events belong to the preceding round.

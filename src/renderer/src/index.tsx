@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { DEFAULT_SETTINGS, getWindowMaterial, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
+import { AdvancedSettings } from './advanced-settings';
 import { AppearanceSettings } from './appearance-settings';
 import { CommitButton } from './commit-button';
 import { Billing } from './billing';
@@ -28,6 +29,7 @@ const settingsTabs = [
   { id: 'appearance', label: 'Внешний вид' },
   { id: 'api', label: 'API и модели' },
   { id: 'dictation', label: 'Диктовка' },
+  { id: 'advanced', label: 'Дополнительно' },
 ] as const;
 
 function App() {
@@ -546,6 +548,10 @@ function App() {
             {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
               onPreview={setPreview} onSave={saveSettings} onClose={cancelSettings} />
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
+          </section>
+          <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
+            {settings ? <AdvancedSettings value={settings.limits} busy={settingsBusy}
+              save={limits => saveSettings({ ...settings, limits })} /> : 'Настройки недоступны'}
           </section>
           <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
             <div className="settings-api-card">

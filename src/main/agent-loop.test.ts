@@ -404,6 +404,22 @@ it('собирает перемежающиеся фрагменты, прове
   }
 });
 
+it.each([
+  { modelRequests: 2, toolCalls: 10, executed: 2 },
+  { modelRequests: 10, toolCalls: 3, executed: 2 },
+  { modelRequests: 1, toolCalls: 10, executed: 0 },
+])('соблюдает лимиты $modelRequests/$toolCalls без частичного запуска пакета', async ({ modelRequests, toolCalls, executed }) => {
+  const fetchRequest = vi.fn<typeof fetch>().mockImplementation(async () => calls(['a', 'b']));
+  const { input, events, runner } = fixture(fetchRequest);
+  const tools = new ProjectTools('unused');
+  const execute = vi.spyOn(tools, 'execute').mockResolvedValue({ files: [] });
+  runner.start(input, { key: 'test', baseURL: 'https://example.invalid/v1',
+    limits: { modelRequests, toolCalls, responseSeconds: 30, backgroundSeconds: 10 } }, 'agent', tools);
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'agent-limit' }));
+  expect(fetchRequest).toHaveBeenCalledTimes(executed / 2 + 1);
+  expect(execute).toHaveBeenCalledTimes(executed);
+});
+
 it.each([{ batch: 10, requests: 101, executed: 1000 }, { batch: 80, requests: 13, executed: 960 }])(
   'останавливает бесконечный сценарий: пакет из $batch вызовов', async ({ batch, requests, executed }) => {
     const fetchRequest = vi.fn<typeof fetch>().mockImplementation(async () => calls(Array.from({ length: batch }, (_, index) => `call-${index}`)));

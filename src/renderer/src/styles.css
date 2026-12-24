@@ -1181,6 +1181,24 @@ select option:disabled {
   font-size: 20px;
 }
 
+.limit-settings {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background-fill);
+}
+.limit-settings strong:not(:first-child) { margin-top: 8px; }
+.limit-field, .limit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.limit-settings small { opacity: .8; }
+.limit-settings .limit-field input { width: 96px; text-align: right; }
+
 .settings-tabs {
   display: flex;
   flex-wrap: wrap;

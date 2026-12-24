@@ -1,7 +1,7 @@
 import { providerMessages } from '../../shared/provider-errors';
 import type { AnswerStream } from './answer-stream';
 import { memo, useSyncExternalStore, useLayoutEffect, useRef } from 'react';
-import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatActivity, type ChatError, type ChatEvent, type RunIdentity } from '../../shared/chat';
+import { type ChatActivity, type ChatError, type ChatEvent, type RunIdentity } from '../../shared/chat';
 import type { EditDecision, EditOutcome, EditPreview } from '../../shared/edit-preview';
 import { EditPreviewCard } from './edit-preview-card';
 import type { Session } from '../../shared/workspace';
@@ -11,7 +11,7 @@ import { AttachmentList } from './attachment-list';
 
 const chatErrors: Record<ChatError, string> = {
   ...providerMessages,
-  'agent-limit': `Достигнут лимит задачи: до ${MAX_MODEL_REQUESTS} запросов модели и ${MAX_TOOL_CALLS} вызовов инструментов.`,
+  'agent-limit': 'Достигнут лимит задачи. Проверьте журнал работы и настройки → Дополнительно.',
 };
 
 type PendingEdit = RunIdentity & { preview: EditPreview };

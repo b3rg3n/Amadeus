@@ -1,5 +1,6 @@
 import type { ServerSearch } from './providers/search';
-import { MAX_TOOL_CALLS, type ChatEvent, type ChatMessage, type ChatRequest } from '../shared/chat';
+import { DEFAULT_LIMITS, maximum } from '../shared/run-limits';
+import { type ChatEvent, type ChatMessage, type ChatRequest } from '../shared/chat';
 import type { GenerationAdapter } from './providers/generation';
 import { createOpenAIClient } from './openai-client';
 import type { ChatCompletionContentPart, ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
@@ -45,9 +46,10 @@ export async function* streamOpenAIChat(
   fetchRequest = globalThis.fetch,
   baseURL: string,
   round?: ToolRound,
+  timeoutSeconds = DEFAULT_LIMITS.responseSeconds,
 ): AsyncGenerator<StreamEvent> {
   const { modelId, messages, sessionId, runId } = request;
-  const client = createOpenAIClient(baseURL, apiKey, 60_000, fetchRequest);
+  const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest);
   const { data: stream, response } = await client.chat.completions.create({
     model: modelId,
     messages: round?.messages ?? messages.map(toCompletionMessage),
@@ -75,7 +77,7 @@ export async function* streamOpenAIChat(
       if (!round || !Number.isSafeInteger(delta.index) || delta.index < 0 || (delta.type && delta.type !== 'function')) {
         throw new Error('Некорректный вызов инструмента');
       }
-      if (delta.index >= MAX_TOOL_CALLS) throw new AgentLimitError();
+      if (delta.index >= maximum.toolCalls) throw new AgentLimitError();
       const call = calls.get(delta.index) ?? { type: 'function', id: '', function: { name: '', arguments: '' } };
       call.id += delta.id ?? '';
       call.function.name += delta.function?.name ?? '';

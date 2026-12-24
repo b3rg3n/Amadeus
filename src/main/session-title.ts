@@ -1,9 +1,10 @@
+import { DEFAULT_LIMITS } from '../shared/run-limits';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { createOpenAIClient } from './openai-client';
 
 export async function generateTitle(prompt: string, model: string, key: string | null,
-  baseURL: string = PLUSVIBE_PROFILE.baseURL, fetchRequest = globalThis.fetch) {
-  const client = createOpenAIClient(baseURL, key, 15_000, fetchRequest);
+  baseURL: string = PLUSVIBE_PROFILE.baseURL, fetchRequest = globalThis.fetch, timeoutSeconds = DEFAULT_LIMITS.backgroundSeconds) {
+  const client = createOpenAIClient(baseURL, key, timeoutSeconds * 1000, fetchRequest);
   const response = await client.chat.completions.create({
     model, max_tokens: 96,
     messages: [

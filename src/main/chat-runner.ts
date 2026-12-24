@@ -13,7 +13,7 @@ import { complete } from './agent/completion-loop';
 import { EditReview } from './agent/edit-review';
 import type { ActiveRun } from './agent/types';
 
-type ChatConnection = { generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
+type ChatConnection = { limits?: import('../shared/run-limits').RunLimits; generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: ActiveRun;
@@ -85,7 +85,7 @@ export class ChatRunner {
           invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage,
           confirmCommand: this.confirmCommand, executeCommand: this.executeCommand,
           executeProjectCommand: this.executeProjectCommand,
-        }, this.stream, key, request, connection?.baseURL ?? PLUSVIBE_PROFILE.baseURL, connection ? connection.generation : plusVibeGeneration);
+        }, this.stream, key, request, connection?.baseURL ?? PLUSVIBE_PROFILE.baseURL, connection ? connection.generation : plusVibeGeneration, connection?.limits);
         terminal = { ...run.ids, type: 'done' };
       } else {
         terminal = { ...run.ids, type: 'error', reason: 'no-key' };

@@ -169,7 +169,7 @@ export function AppearanceSettings({
           <div className="appearance-actions">
             <button type="button" onClick={() => {
               setHex(DEFAULT_SETTINGS.accent);
-              onPreview({ ...DEFAULT_SETTINGS, dictation: preview.dictation });
+              onPreview({ ...preview, ...DEFAULT_SETTINGS, limits: preview.limits, dictation: preview.dictation });
             }}>Сбросить</button>
             <button type="button" onClick={onClose}>Отмена</button>
             <button className="accent-button" type="submit" disabled={!validHex}>

@@ -100,6 +100,7 @@ app.whenReady().then(async () => {
   const discord = new DiscordRpc();
   discord.setEnabled(initialSettings.discordRpcEnabled);
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
+  let savedLimits = initialSettings.limits;
   let savedDictation = initialSettings.dictation;
 
   nativeTheme.themeSource = 'dark';
@@ -174,6 +175,7 @@ app.whenReady().then(async () => {
     const saved = await settings.save(input);
     if (!quitting) discord.setEnabled(saved.discordRpcEnabled);
     const previousDictation = savedDictation;
+    savedLimits = saved.limits;
     savedDictation = saved.dictation;
     await dictation.configure(previousDictation, savedDictation);
     const material = getWindowMaterial(saved, systemBackgroundAvailable);
@@ -468,11 +470,12 @@ app.whenReady().then(async () => {
       if (!quitting && generation === rendererGeneration && canSendEvent()) {
         runBilling = billing?.providerId === provider.id ? billing : undefined;
         const { sessionId, runId, modelId } = storedRequest;
+        const limits = savedLimits;
         async function nameSession(key: string | null) {
           const prompt = await workspace.titlePrompt(sessionId, runId);
           if (!prompt || quitting || generation !== rendererGeneration) return;
           // Naming is optional: retain the local preview if the provider refuses it.
-          const title = await generateTitle(prompt, modelId, key, connection?.baseURL).catch(() => undefined);
+          const title = await generateTitle(prompt, modelId, key, connection?.baseURL, undefined, limits.backgroundSeconds).catch(() => undefined);
           if (title && !quitting && await workspace.applyGeneratedTitle(sessionId, runId, title)) {
             publishTitle(sessionId, title);
           }
@@ -480,7 +483,7 @@ app.whenReady().then(async () => {
         discord.track(runId, 'start');
         try {
           const search = request.data.webSearch && provider.search(model?.capabilities.tools === true);
-          chat.start(storedRequest, { ...connection, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start(storedRequest, { ...connection, limits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
         } catch (error) {
           discord.track(runId, 'error');
