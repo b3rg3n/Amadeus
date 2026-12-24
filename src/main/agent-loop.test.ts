@@ -226,6 +226,40 @@ it('веб-поиск использует фиксированный адрес
   expect(JSON.parse(String(options?.body))).toEqual({ query: 'Electron', max_results: 5, mode: 'turbo' });
 });
 
+it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const)('create_file: %s', async (scenario) => {
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-create-'));
+  try {
+    const file = join(root, 'note.md');
+    const path = scenario === 'outside' ? `../${randomUUID()}.md` : 'note.md';
+    const content = '# План\nПривет!';
+    if (scenario === 'exists') await writeFile(file, 'original');
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+        index: 0, type: 'function', id: 'create', function: { name: 'create_file', arguments: JSON.stringify({ path, content }) },
+      }] } }))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
+    const { input, events, runner } = fixture(fetchRequest);
+    runner.start(input, undefined, 'agent', new ProjectTools(await realpath(root)), false, scenario === 'edits' ? 'edits' : 'commands');
+    if (scenario === 'approve' || scenario === 'reject' || scenario === 'conflict') {
+      await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
+      const event = events.at(-1);
+      if (event?.type !== 'editPreview') throw new Error('Missing preview');
+      expect(event.preview).toMatchObject({ create: true, path, newText: content });
+      await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      if (scenario === 'conflict') await writeFile(file, 'original');
+      runner.decideEdit({ sessionId: input.sessionId, runId: input.runId, proposalId: event.preview.proposalId, decision: scenario === 'reject' ? 'reject' : 'approve' });
+    }
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    const created = scenario === 'approve' || scenario === 'edits';
+    const tool = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages.at(-1);
+    expect(JSON.parse(tool.content).created).toBe(created);
+    if (scenario === 'reject' || scenario === 'outside') await expect(readFile(join(root, path))).rejects.toMatchObject({ code: 'ENOENT' });
+    else expect(await readFile(file, 'utf8')).toBe(created ? content : 'original');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it.each(['applied', 'conflict', 'cancelled', 'edits', 'commands', 'all'] as const)('применение правки: %s', async (outcome) => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-apply-'));
   try {

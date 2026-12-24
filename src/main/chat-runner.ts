@@ -15,7 +15,7 @@ type ChatConnection = { baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: { logOffset: number; ids: RunIdentity; controller: AbortController; mode: ChatMode; plainChat: boolean; projectTools?: ProjectTools; searchAllowed: boolean; searched: boolean; autoApproval: AutoApproval };
-  private pendingEdit?: { ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
+  private pendingEdit?: { name: 'create_file' | 'propose_edit'; ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
     private readonly loadKey: () => Promise<string | undefined>,
@@ -64,7 +64,7 @@ export class ChatRunner {
     if (!pending || pending.proposalId !== input.proposalId || pending.ids.sessionId !== input.sessionId || pending.ids.runId !== input.runId) {
       throw new Error('Предложение больше не активно');
     }
-    this.invokeTool(input, 'propose_edit', () => {
+    this.invokeTool(input, pending.name, () => {
       this.pendingEdit = undefined;
       pending.resolve(input.decision);
     });
@@ -79,7 +79,7 @@ export class ChatRunner {
       const decision = autoApprove ? 'approve' : await new Promise<EditDecision['decision']>((resolve, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
-        this.pendingEdit = { ids, proposalId, resolve };
+        this.pendingEdit = { name: 'parent' in edit ? 'create_file' : 'propose_edit', ids, proposalId, resolve };
         this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...edit.preview } });
       });
       signal.throwIfAborted();
@@ -94,6 +94,7 @@ export class ChatRunner {
         }
       }
       this.emit({ ...ids, type: 'editOutcome', path: edit.preview.path, outcome });
+      if ('parent' in edit) return { status: outcome, created: outcome === 'applied', path: edit.preview.path };
       return { status: outcome, applied: outcome === 'applied',
         ...(outcome === 'conflict' && { message: 'The file changed after preview. Read it again and propose a new diff.' }) };
     } finally {
@@ -280,13 +281,13 @@ export class ChatRunner {
     const parsed = projectToolSchemas[name].safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
     try {
-      const labels = { list_files: 'Просмотр файлов', search_text: 'Поиск по проекту', read_file: 'Чтение файла', propose_edit: 'Подготовка правки' };
+      const labels = { list_files: 'Просмотр файлов', search_text: 'Поиск по проекту', read_file: 'Чтение файла', create_file: 'Подготовка нового файла', propose_edit: 'Подготовка правки' };
       this.activity(ids, `${labels[name]}${parsed.data.path ? `: ${parsed.data.path.slice(0, 800)}` : ''}`);
-      if (name === 'propose_edit') {
+      if (name === 'propose_edit' || name === 'create_file') {
         const { edit, tools } = await this.invokeTool(ids, name, async (toolSignal) => {
           const tools = this.active?.projectTools;
           if (!tools) throw new Error('Нет разрешения на чтение проекта');
-          return { tools, edit: await tools.previewEdit(parsed.data, toolSignal) };
+          return { tools, edit: name === 'create_file' ? await tools.previewCreation(parsed.data, toolSignal) : await tools.previewEdit(parsed.data, toolSignal) };
         });
         return JSON.stringify(await this.reviewEdit(ids, edit, tools, signal, run.autoApproval === 'edits' || run.autoApproval === 'all'));
       }
@@ -295,6 +296,7 @@ export class ChatRunner {
       return JSON.stringify(result);
     } catch (error) {
       signal.throwIfAborted();
+      if (name === 'create_file') return JSON.stringify({ created: false, error: error instanceof EditPreviewError ? error.message : 'Недопустимый или недоступный путь' });
       if (error instanceof EditPreviewError) return JSON.stringify({ error: error.message });
       return JSON.stringify({ error: 'Не удалось выполнить инструмент для указанного пути' });
     }

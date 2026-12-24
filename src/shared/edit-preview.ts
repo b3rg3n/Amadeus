@@ -8,6 +8,7 @@ export interface EditPreview {
   proposalId: string;
   path: string;
   line: number;
+  create?: boolean;
   oldText: string;
   newText: string;
 }

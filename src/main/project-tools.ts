@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
+import { chmodSync, closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { dirname, join, isAbsolute, win32, relative, sep } from 'node:path';
@@ -9,7 +9,12 @@ import { isToolAllowed } from './tool-permissions';
 export class EditPreviewError extends Error {}
 export class EditConflictError extends Error {}
 
-export interface PreparedEdit {
+interface PreparedCreation {
+  preview: { create: true; path: string; line: number; oldText: string; newText: string };
+  parent: { target: string; info: Stats };
+}
+export type PreparedEdit = PreparedCreation | PreparedReplacement;
+interface PreparedReplacement {
   preview: { path: string; line: number; oldText: string; newText: string };
   original: { target: string; text: string; info: Stats };
   replacement: string;
@@ -25,6 +30,7 @@ export const projectToolSchemas = {
   list_files: z.strictObject({ path: pathSchema.optional() }),
   search_text: z.strictObject({ query: z.string().min(1).max(256), path: pathSchema.optional() }),
   read_file: z.strictObject({ path: pathSchema.min(1) }),
+  create_file: z.strictObject({ path: pathSchema.min(1), content: z.string().max(8000) }),
   propose_edit: z.strictObject({ path: pathSchema.min(1), old_text: z.string().min(1).max(8000), new_text: z.string().max(8000) }),
 };
 export type ProjectToolName = keyof typeof projectToolSchemas;
@@ -33,6 +39,7 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
+  create_file: 'Create a new UTF-8 text file in an existing project directory. Use a project-relative path and full content. Never overwrites. Subject to edit approval. Check created before reporting success.',
   propose_edit: 'Propose one replacement in an existing text file. old_text must occur exactly once. The change is applied according to the user approval settings and only if the file is unchanged.',
 };
 
@@ -78,6 +85,7 @@ export class ProjectTools {
         const text = await this.read(path, signal);
         return { path, text: text.slice(0, MAX_RESULT_CHARS), truncated: text.length > MAX_RESULT_CHARS };
       }
+      case 'create_file': return (await this.previewCreation(input, signal)).preview;
       case 'propose_edit': return (await this.previewEdit(input, signal)).preview;
       case 'list_files': {
         const { path = '' } = projectToolSchemas.list_files.parse(input);
@@ -131,7 +139,52 @@ export class ProjectTools {
     return { original, replacement, preview: { path, line: text.slice(0, offset).split(/\r\n|\n|\r/).length, oldText, newText } };
   }
 
+  async previewCreation(input: unknown, signal: AbortSignal): Promise<PreparedCreation> {
+    signal.throwIfAborted();
+    const { path, content } = projectToolSchemas.create_file.parse(input);
+    const segments = parts(path);
+    const name = segments.pop();
+    if (!name || /^(?:conin\$|conout\$|con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)/i.test(name)) {
+      throw new EditPreviewError('Недопустимое имя файла');
+    }
+    if (invalidText(content) || Buffer.from(content).toString() !== content) throw new EditPreviewError('Недопустимое содержимое файла');
+    const parent = await this.resolve(segments.join('/')).catch(() => { throw new EditPreviewError('Папка не существует или недоступна'); });
+    if (!parent.info.isDirectory()) throw new EditPreviewError('Ожидалась папка');
+    const existing = await lstat(join(parent.target, name)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    signal.throwIfAborted();
+    if (existing) throw new EditPreviewError('Путь уже занят. Файл не создан.');
+    return { parent, preview: { create: true, path, line: 1, oldText: '', newText: content } };
+  }
+
+  private async applyCreation(edit: PreparedCreation, signal: AbortSignal): Promise<void> {
+    const segments = parts(edit.preview.path);
+    const name = segments.pop()!;
+    const { target, info } = edit.parent;
+    const current = await this.resolve(segments.join('/')).catch(() => { throw new EditConflictError(); });
+    if (current.target !== target || !current.info.isDirectory() || current.info.dev !== info.dev || current.info.ino !== info.ino) {
+      throw new EditConflictError();
+    }
+    signal.throwIfAborted();
+    const temporary = join(target, `.amadeus-create-${randomUUID()}.tmp`);
+    const staged = openSync(temporary, 'wx', 0o600);
+    try {
+      try { writeFileSync(staged, edit.preview.newText); } finally { closeSync(staged); }
+      const checked = lstatSync(target);
+      if (realpathSync(target) !== target || !checked.isDirectory() || checked.dev !== info.dev || checked.ino !== info.ino) throw new EditConflictError();
+      // Publish complete contents atomically; unlike rename, link never replaces a destination.
+      linkSync(temporary, join(target, name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new EditConflictError();
+      throw error;
+    } finally {
+      try { rmSync(temporary, { force: true }); } catch { /* Best-effort cleanup. */ }
+    }
+  }
+
   async applyEdit(edit: PreparedEdit, signal: AbortSignal): Promise<void> {
+    if ('parent' in edit) return this.applyCreation(edit, signal);
     const current = await this.readSnapshot(edit.preview.path, signal).catch(() => { throw new EditConflictError(); });
     const { original, replacement } = edit;
     const { target, info } = current;
@@ -241,7 +294,7 @@ export class ProjectTools {
   }
 }
 
-function matchesSnapshot({ target, text, info }: PreparedEdit['original']): boolean {
+function matchesSnapshot({ target, text, info }: PreparedReplacement['original']): boolean {
   if (realpathSync(target) !== target || !sameFile(lstatSync(target), info)) return false;
   const file = openSync(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
