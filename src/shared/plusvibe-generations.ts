@@ -15,7 +15,7 @@ export interface Generation {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
-  costRub?: number;
+  cost?: number;
 }
 
 export type GenerationsResult =

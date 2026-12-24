@@ -26,5 +26,5 @@ it('maps generation costs, usage and pagination', async () => {
     async () => Response.json({ meta: { page: 1, totalPages: 2 }, items: [
       { id: '1', createdAt, model: 'test', cost: '0.00015', usage: { prompt_tokens: 2 } },
     ] }));
-  expect(result).toMatchObject({ ok: true, hasMore: true, entries: [{ costRub: 0.00015, inputTokens: 2 }] });
+  expect(result).toMatchObject({ ok: true, hasMore: true, entries: [{ cost: 0.00015, inputTokens: 2 }] });
 });

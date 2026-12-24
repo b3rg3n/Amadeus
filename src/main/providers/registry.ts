@@ -1,3 +1,4 @@
+import type { BillingAdapter } from './billing';
 import type { GenerationAdapter } from './generation';
 import { type ModelCatalogResult } from '../../shared/model-catalog';
 import type { SearchStrategy } from './search';
@@ -11,7 +12,7 @@ export interface AIProvider {
   readonly id: string;
   readonly generation?: GenerationAdapter;
   readonly local?: boolean;
-  readonly billing?: 'plusvibe' | 'polza';
+  readonly billing?: BillingAdapter;
   search(toolsConfirmed: boolean): SearchStrategy;
   connect(): Promise<ProviderConnection>;
   listModels(connection: ProviderConnection): Promise<ModelCatalogResult>;
@@ -33,6 +34,8 @@ export class ProviderRegistry {
       this.fixed.set(provider.id, provider);
     }
   }
+
+  fixedProvider(id: string) { return this.fixed.get(id); }
 
   private async resolve(id: string) {
     const provider = this.fixed.get(id) ?? await this.currentProfile();

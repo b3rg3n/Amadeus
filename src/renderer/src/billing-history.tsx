@@ -5,7 +5,7 @@ const periods = [7, 30, 90];
 const day = 24 * 60 * 60 * 1000;
 const timestamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 const tokens = new Intl.NumberFormat('ru-RU');
-const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 20 });
+type Props = { revision: number; currency: string };
 const unavailable: GenerationsResult = { ok: false, reason: 'unavailable' };
 
 function format(value: number | undefined, formatter: Intl.NumberFormat) {
@@ -18,7 +18,8 @@ function mergeEntries(previous: Generation[], incoming: Generation[]): Generatio
   return [...byId.values()];
 }
 
-function HistoryPages({ days }: { days: number }) {
+function HistoryPages({ days, revision, currency }: Props & { days: number }) {
+  const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 20 });
   const [range] = useState(() => {
     const end = Date.now();
     return { dateFrom: new Date(end - days * day).toISOString(), dateTo: new Date(end).toISOString() };
@@ -30,13 +31,13 @@ function HistoryPages({ days }: { days: number }) {
 
   useEffect(() => {
     let ignore = false;
-    void window.amadeus.listPlusVibeGenerations({ ...range, page }).catch(() => unavailable).then((next) => {
+    void window.amadeus.listBillingHistory(revision, { ...range, page }).catch(() => unavailable).then((next) => {
       if (ignore) return;
       if (next.ok) setEntries((previous) => mergeEntries(previous, next.entries));
       setResult(next);
     });
     return () => { ignore = true; };
-  }, [range, page, retry]);
+  }, [range, page, retry, revision]);
 
   return (
     <>
@@ -51,7 +52,7 @@ function HistoryPages({ days }: { days: number }) {
               <td><time dateTime={entry.createdAt}>{timestamp.format(new Date(entry.createdAt))}</time></td>
               <td>{entry.model}</td>
               <td>{format(entry.inputTokens, tokens)}</td><td>{format(entry.outputTokens, tokens)}</td>
-              <td>{format(entry.totalTokens, tokens)}</td><td>{format(entry.costRub, rubles)}</td>
+              <td>{format(entry.totalTokens, tokens)}</td><td>{format(entry.cost, money)}</td>
             </tr>)}
           </tbody>
         </table>
@@ -70,7 +71,7 @@ function HistoryPages({ days }: { days: number }) {
   );
 }
 
-export function BillingHistory() {
+export function BillingHistory(props: Props) {
   const [days, setDays] = useState(periods[0]);
   return (
     <section className="billing-history" aria-labelledby="billing-history-title">
@@ -79,7 +80,7 @@ export function BillingHistory() {
       <label>Период <select value={days} onChange={(event) => setDays(Number(event.currentTarget.value))}>
         {periods.map((period) => <option key={period} value={period}>Последние {period} дней</option>)}
       </select></label>
-      <HistoryPages key={days} days={days} />
+      <HistoryPages {...props} key={days} days={days} />
     </section>
   );
 }

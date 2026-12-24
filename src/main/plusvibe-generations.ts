@@ -25,7 +25,7 @@ const generationSchema = z.object({
   return {
     id: entry.id, createdAt, model: entry.address_as ?? entry.model,
     inputTokens: entry.prompt_tokens, outputTokens: entry.completion_tokens,
-    totalTokens: entry.total_tokens, costRub: entry.cost_rub,
+    totalTokens: entry.total_tokens, cost: entry.cost_rub,
   };
 });
 const pageSchema = z.object({

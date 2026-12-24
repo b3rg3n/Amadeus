@@ -26,10 +26,10 @@ import {
   LOAD_COMPATIBLE_PROFILE_CHANNEL,
   SAVE_COMPATIBLE_PROFILE_CHANNEL,
   LIST_COMPATIBLE_MODELS_CHANNEL,
-  SET_PLUSVIBE_BILLING_ACTIVE_CHANNEL,
-  REFRESH_PLUSVIBE_BILLING_CHANNEL,
-  PLUSVIBE_BILLING_CHANNEL,
-  LIST_PLUSVIBE_GENERATIONS_CHANNEL,
+  SET_BILLING_PROVIDER_CHANNEL,
+  REFRESH_BILLING_CHANNEL,
+  BILLING_CHANNEL,
+  LIST_BILLING_HISTORY_CHANNEL,
   LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   DISCORD_STATUS_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
@@ -51,7 +51,7 @@ import {
   type AmadeusApi,
 } from '../shared/amadeus';
 import type { ChatEvent } from '../shared/chat';
-import type { PlusVibeBilling } from '../shared/plusvibe-billing';
+import type { BillingUpdate } from '../shared/plusvibe-billing';
 
 const amadeus: AmadeusApi = {
   getVersion: () => ipcRenderer.invoke(GET_VERSION_CHANNEL),
@@ -68,13 +68,13 @@ const amadeus: AmadeusApi = {
   loadCompatibleProfile: () => ipcRenderer.invoke(LOAD_COMPATIBLE_PROFILE_CHANNEL),
   saveCompatibleProfile: (profile) => ipcRenderer.invoke(SAVE_COMPATIBLE_PROFILE_CHANNEL, profile),
   listCompatibleModels: (id) => ipcRenderer.invoke(LIST_COMPATIBLE_MODELS_CHANNEL, id),
-  setPlusVibeBillingActive: (active) => ipcRenderer.invoke(SET_PLUSVIBE_BILLING_ACTIVE_CHANNEL, active),
-  refreshPlusVibeBilling: () => ipcRenderer.invoke(REFRESH_PLUSVIBE_BILLING_CHANNEL),
-  listPlusVibeGenerations: (query) => ipcRenderer.invoke(LIST_PLUSVIBE_GENERATIONS_CHANNEL, query),
-  onPlusVibeBilling(listener) {
-    const handler = (_event: Electron.IpcRendererEvent, billing: PlusVibeBilling | undefined) => listener(billing);
-    ipcRenderer.on(PLUSVIBE_BILLING_CHANNEL, handler);
-    return () => { ipcRenderer.removeListener(PLUSVIBE_BILLING_CHANNEL, handler); };
+  setBillingProvider: (active) => ipcRenderer.invoke(SET_BILLING_PROVIDER_CHANNEL, active),
+  refreshBilling: (id) => ipcRenderer.invoke(REFRESH_BILLING_CHANNEL, id),
+  listBillingHistory: (revision, query) => ipcRenderer.invoke(LIST_BILLING_HISTORY_CHANNEL, revision, query),
+  onBilling(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, billing: BillingUpdate) => listener(billing);
+    ipcRenderer.on(BILLING_CHANNEL, handler);
+    return () => { ipcRenderer.removeListener(BILLING_CHANNEL, handler); };
   },
   startChat: (request) => ipcRenderer.invoke(START_CHAT_CHANNEL, request),
   pasteAttachments: () => ipcRenderer.invoke(PASTE_ATTACHMENTS_CHANNEL),

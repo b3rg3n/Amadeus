@@ -1,6 +1,6 @@
 ﻿import { z } from 'zod';
 import { POLZA_PROFILE } from '../shared/compatible-provider';
-import type { PlusVibeBilling } from '../shared/plusvibe-billing';
+import type { BillingSnapshot } from '../shared/plusvibe-billing';
 import type { GenerationsQuery, GenerationsResult } from '../shared/plusvibe-generations';
 import { requestPlusVibeBilling as request } from './plusvibe-billing-request';
 
@@ -16,12 +16,12 @@ const usageSchema = z.object({
 });
 
 export async function loadPolzaBilling(key: string, signal: AbortSignal, fetchRequest: typeof fetch,
-  previous: PlusVibeBilling): Promise<PlusVibeBilling> {
+  previous: BillingSnapshot): Promise<BillingSnapshot> {
   const [wallet, usage] = await Promise.all([
     request(fetchRequest, new URL('/api/v2/balance', base), key, signal, walletSchema),
     request(fetchRequest, `${base}/key`, key, signal, usageSchema),
   ]);
-  const readings: PlusVibeBilling['readings'] = {};
+  const readings: BillingSnapshot['readings'] = {};
   const updatedAt = Date.now();
   for (const [metric, reading] of Object.entries(previous.readings)) {
     const fromWallet = ['balance', 'available', 'reserved', 'spent'].includes(metric);
@@ -60,7 +60,7 @@ export async function listPolzaGenerations(key: string | undefined, query: Gener
   return {
     ok: true, hasMore: result.meta.page < result.meta.totalPages,
     entries: result.items.map(({ id, model, createdAt, cost, usage }) => ({
-      id, model, createdAt, costRub: cost ?? undefined, inputTokens: usage?.prompt_tokens,
+      id, model, createdAt, cost: cost ?? undefined, inputTokens: usage?.prompt_tokens,
       outputTokens: usage?.completion_tokens, totalTokens: usage?.total_tokens,
     })),
   };

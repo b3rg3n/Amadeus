@@ -1,3 +1,6 @@
+import { loadPlusVibeBilling } from '../plusvibe-billing';
+import { listPlusVibeGenerations } from '../plusvibe-generations';
+import { listPolzaGenerations, loadPolzaBilling } from '../polza-billing';
 import { plusVibeGeneration } from './generation';
 import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
 import { POLZA_PROFILE } from '../../shared/compatible-provider';
@@ -20,14 +23,40 @@ export function createProviders(
   const fixed: AIProvider[] = [
     {
       id: PLUSVIBE_PROFILE.id,
-      generation: plusVibeGeneration, billing: 'plusvibe',
+      generation: plusVibeGeneration,
+      billing: {
+        load: loadPlusVibeBilling, history: listPlusVibeGenerations,
+        display: {
+          name: PLUSVIBE_PROFILE.name, currency: 'RUB', header: 'balance',
+          description: 'Статистика по подключённому ключу.',
+          rows: [
+            ['balance', 'Баланс аккаунта'],
+            ['spendToday', 'Траты сегодня'],
+            ['spendMonth', 'Траты за текущий месяц'],
+            ['requestsToday', 'Запросы сегодня'],
+          ],
+        },
+      },
       search: () => external,
       connect: async () => ({ baseURL: PLUSVIBE_PROFILE.baseURL, key: await plusVibe.loadKey() }),
       listModels: ({ key }) => listPlusVibeModels(key ?? undefined, globalThis.fetch, true),
     },
     {
       id: POLZA_PROFILE.id,
-      billing: 'polza',
+      billing: {
+        load: loadPolzaBilling, history: listPolzaGenerations,
+        display: {
+          name: POLZA_PROFILE.name, currency: 'RUB', header: 'available',
+          description: 'Доступная сумма учитывает резерв и лимиты. Начало расчётного дня — 01:00 МСК.',
+          rows: [
+            ['available', 'Доступно к трате'], ['balance', 'Баланс организации'],
+            ['reserved', 'В резерве'], ['spent', 'Расход организации за всё время'],
+            ['spendToday', 'По ключу сегодня'], ['spendWeek', 'По ключу за текущую неделю'],
+            ['spendMonth', 'По ключу за текущий месяц'], ['spendTotal', 'По ключу за всё время'],
+            ['limit', 'Лимит ключа'], ['remaining', 'Остаток лимита'],
+          ],
+        },
+      },
       search: confirmed => confirmed ? polzaSearch : false,
       connect: () => polza.credentials(),
       listModels: ({ baseURL, key }) => listOpenAIModels(baseURL, key, 'polza'),
@@ -44,7 +73,7 @@ export function createProviders(
       connect: async () => {
         const connection = await compatible.credentials(id);
         if (connection.baseURL !== profile.baseURL || connection.apiType !== apiType) {
-          throw new Error('Настройки подключения изменились. Повторите запрос.');
+          throw new Error('РќР°СЃС‚СЂРѕР№РєРё РїРѕРґРєР»СЋС‡РµРЅРёСЏ РёР·РјРµРЅРёР»РёСЃСЊ. РџРѕРІС‚РѕСЂРёС‚Рµ Р·Р°РїСЂРѕСЃ.');
         }
         return connection;
       },

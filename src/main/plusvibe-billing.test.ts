@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { PlusVibeBillingService } from './plusvibe-billing';
+import { BillingService } from './providers/billing';
+import { loadPlusVibeBilling } from './plusvibe-billing';
 
 afterEach(() => vi.useRealTimers());
 
@@ -10,7 +11,7 @@ it('uses the documented URL and fields, including zero, and preserves stale read
     .mockResolvedValueOnce(Response.json({ balance_rub: 42, currency: 'RUB' }))
     .mockRejectedValue(new Error('offline'));
   const publish = vi.fn();
-  const service = new PlusVibeBillingService(async () => 'fixture-key', publish, fetchRequest);
+  const service = new BillingService(async () => 'fixture-key', publish, loadPlusVibeBilling, fetchRequest);
   await service.refresh();
   expect(String(fetchRequest.mock.calls[0][0])).toBe('https://plusvibeapi.ru/api/key/usage');
   expect(fetchRequest.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer fixture-key' }, redirect: 'error' });
@@ -35,7 +36,7 @@ it('deduplicates in-flight requests and coalesces chat completions into a delaye
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const fetchRequest = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ balanceRub: 5 }));
   const publish = vi.fn();
-  const service = new PlusVibeBillingService(async () => 'fixture-key', publish, fetchRequest);
+  const service = new BillingService(async () => 'fixture-key', publish, loadPlusVibeBilling, fetchRequest);
   const refresh = service.refresh();
   expect(service.refresh()).toBe(refresh);
   await refresh;
@@ -53,7 +54,7 @@ it('discards old-key results and makes no request after key removal', async () =
   let finish!: (response: Response) => void;
   const fetchRequest = vi.fn<typeof fetch>().mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   const publish = vi.fn();
-  const service = new PlusVibeBillingService(async () => key, publish, fetchRequest);
+  const service = new BillingService(async () => key, publish, loadPlusVibeBilling, fetchRequest);
   const oldRefresh = service.refresh();
   await Promise.resolve();
   service.reset();

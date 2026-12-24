@@ -7,8 +7,23 @@ export interface BillingReading {
   stale: boolean;
 }
 
-export interface PlusVibeBilling {
+export interface BillingSnapshot {
   limitReset?: 'daily' | 'weekly' | 'monthly' | 'never' | null;
   status: 'no-key' | 'ready' | 'partial' | 'unavailable';
   readings: Partial<Record<BillingMetric, BillingReading>>;
+}
+export interface BillingDisplay {
+  name: string;
+  currency: string;
+  header: 'balance' | 'available';
+  description: string;
+  rows: [BillingMetric, string][];
+}
+
+export interface BillingUpdate {
+  providerId: string;
+  revision: number;
+  display: BillingDisplay;
+  hasHistory: boolean;
+  snapshot?: BillingSnapshot;
 }

@@ -147,7 +147,7 @@ function App() {
     setProviderError('');
     setProviderSwitching(true);
     try {
-      await window.amadeus.setPlusVibeBillingActive(next);
+      await window.amadeus.setBillingProvider(next === 'compatible' ? null : next === 'polza' ? POLZA_PROFILE.id : PLUSVIBE_PROFILE.id);
       setCatalog(undefined);
       setProvider(next);
       try {
@@ -201,7 +201,7 @@ function App() {
       setCompatible(profile);
       const saved = localStorage.getItem('amadeus.activeProvider');
       if (saved === 'polza' || (saved === 'compatible' && profile)) await selectProvider(saved);
-      else await window.amadeus.setPlusVibeBillingActive('plusvibe');
+      else await window.amadeus.setBillingProvider(PLUSVIBE_PROFILE.id);
     }).catch(() => setProviderError('Не удалось восстановить подключение API.'))
       .finally(() => {
         if (cancelled) return;
@@ -387,7 +387,7 @@ function App() {
             <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
           {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
-          {!compatibleLoading && provider !== 'compatible' && <Billing key={provider} polza={provider === 'polza'} connectionRevision={provider === 'polza' ? compatibleRevision : connectionRevision} />}
+          {!compatibleLoading && <Billing key={providerId} providerId={providerId} />}
         </header>
 
         <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />

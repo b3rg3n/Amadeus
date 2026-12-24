@@ -1,36 +1,21 @@
 import { useEffect, useState } from 'react';
-import type { BillingMetric, BillingReading, PlusVibeBilling } from '../../shared/plusvibe-billing';
+import type { BillingReading, BillingUpdate } from '../../shared/plusvibe-billing';
 import { Dialog } from './dialog';
 import { BillingHistory } from './billing-history';
 
-const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 4 });
 const count = new Intl.NumberFormat('ru-RU');
 const timestamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' });
-const rows: [BillingMetric, string][] = [
-  ['balance', 'Баланс аккаунта'],
-  ['spendToday', 'Траты сегодня'],
-  ['spendMonth', 'Траты за текущий месяц'],
-  ['requestsToday', 'Запросы сегодня'],
-];
 
-function Reading({ reading, format = rubles }: { reading?: BillingReading; format?: Intl.NumberFormat }) {
+function Reading({ reading, format }: { reading?: BillingReading; format: Intl.NumberFormat }) {
   if (!reading) return <>Нет данных</>;
   return <>{format.format(reading.value)}{reading.stale && <small title={timestamp.format(reading.updatedAt)}> (устарело)</small>}</>;
 }
 
-const polzaRows: [BillingMetric, string][] = [
-  ['available', 'Доступно к трате'], ['balance', 'Баланс организации'],
-  ['reserved', 'В резерве'], ['spent', 'Расход организации за всё время'],
-  ['spendToday', 'По ключу сегодня'], ['spendWeek', 'По ключу за текущую неделю'],
-  ['spendMonth', 'По ключу за текущий месяц'], ['spendTotal', 'По ключу за всё время'],
-  ['limit', 'Лимит ключа'], ['remaining', 'Остаток лимита'],
-];
 const periods = { daily: 'на день', weekly: 'на неделю', monthly: 'на месяц', never: 'на всё время' };
 
-export function Billing({ connectionRevision, polza }: { connectionRevision: number; polza: boolean }) {
-  const name = polza ? 'Polza.ai' : 'PlusVibeAPI';
+export function Billing({ providerId }: { providerId: string }) {
   const [open, setOpen] = useState(false);
-  const [snapshot, setSnapshot] = useState<PlusVibeBilling>();
+  const [update, setUpdate] = useState<BillingUpdate>();
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -38,7 +23,7 @@ export function Billing({ connectionRevision, polza }: { connectionRevision: num
     setRefreshing(true);
     setFailed(false);
     try {
-      await window.amadeus.refreshPlusVibeBilling();
+      await window.amadeus.refreshBilling(providerId);
     } catch {
       setFailed(true);
     } finally {
@@ -47,34 +32,39 @@ export function Billing({ connectionRevision, polza }: { connectionRevision: num
   }
 
   useEffect(() => {
-    const unsubscribe = window.amadeus.onPlusVibeBilling((billing) => {
-      setSnapshot(billing);
+    const unsubscribe = window.amadeus.onBilling((billing) => {
+      if (billing.providerId !== providerId) return;
+      setUpdate(previous => previous && previous.revision > billing.revision ? previous : billing);
       setFailed(false);
     });
     void refresh();
     return unsubscribe;
-  }, []);
+  }, [providerId]);
+
+  if (!update) return null;
+  const { snapshot, display: { header, name, rows, description, currency } } = update;
+  const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 4 });
 
   const readings = snapshot?.readings ?? {};
   const updatedAt = Math.max(0, ...Object.values(readings).map((reading) => reading.updatedAt));
-  const balance = polza ? readings.available : readings.balance;
+  const balance = readings[header];
   const statusMessage = failed || snapshot?.status === 'unavailable' ? 'Не удалось получить данные о расходах.'
     : snapshot?.status === 'partial' ? 'Сводка доступна частично.'
     : snapshot?.status === 'no-key' ? `Подключите ${name}, чтобы получить данные.` : '';
 
   return (
     <div className="billing">
-      <span>{polza ? 'Доступно' : 'Баланс'} <strong><Reading reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
+      <span>{header === 'available' ? 'Доступно' : 'Баланс'} <strong><Reading format={money} reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
       <button type="button" aria-haspopup="dialog" aria-controls="billing-dialog" onClick={() => setOpen(true)}>Расходы</button>
       <Dialog id="billing-dialog" labelledBy="billing-title" open={open} onCancel={() => setOpen(false)}>
         <h2 id="billing-title">Расходы {name}</h2>
-        <p>{polza ? 'Доступная сумма учитывает резерв и лимиты. Начало расчётного дня — 01:00 МСК.' : 'Статистика по подключённому ключу.'}</p>
+        <p>{description}</p>
         <dl className="billing-summary">
-          {(polza ? polzaRows : rows).map(([metric, label]) => {
+          {rows.map(([metric, label]) => {
             const reading = readings[metric];
-            if (polza && !reading && ['reserved', 'spent', 'remaining'].includes(metric)) return null;
+            if (!reading && ['reserved', 'spent', 'remaining'].includes(metric)) return null;
             return <div key={metric}><dt>{label}{metric === 'limit' && snapshot?.limitReset && ` ${periods[snapshot.limitReset]}`}</dt><dd>
-              {metric === 'limit' && !reading && readings.spendTotal && !readings.spendTotal.stale ? 'Не задан' : <Reading reading={reading && { ...reading, stale: reading.stale || failed }} format={metric === 'requestsToday' ? count : rubles} />}
+              {metric === 'limit' && !reading && readings.spendTotal && !readings.spendTotal.stale ? 'Не задан' : <Reading reading={reading && { ...reading, stale: reading.stale || failed }} format={metric === 'requestsToday' ? count : money} />}
             </dd></div>;
           })}
           <div><dt>Последнее обновление данных</dt><dd>{updatedAt ? <time dateTime={new Date(updatedAt).toISOString()}>{timestamp.format(updatedAt)}</time> : 'Нет данных'}</dd></div>
@@ -84,7 +74,7 @@ export function Billing({ connectionRevision, polza }: { connectionRevision: num
           <button className="accent-button" type="button" disabled={refreshing || snapshot?.status === 'no-key'} onClick={() => void refresh()}>Обновить</button>
           <button type="button" onClick={() => setOpen(false)}>Закрыть</button>
         </div>
-        {open && <BillingHistory key={connectionRevision} />}
+        {open && update.hasHistory && <BillingHistory key={update.revision} revision={update.revision} currency={currency} />}
       </Dialog>
     </div>
   );
