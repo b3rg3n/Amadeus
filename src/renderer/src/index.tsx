@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { DEFAULT_SETTINGS, getWindowMaterial, type Settings } from '../../shared/settings';
@@ -137,7 +137,22 @@ function App() {
   useEffect(() => setDocumentPreview(undefined), [project?.id]);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
-  const attachments = useAttachments(session?.id);
+  const attachments = useAttachments(session && project ? `${project.id}:${session.id}` : undefined);
+  const currentAttach = useRef(attachFromCurrentSession);
+  useLayoutEffect(() => { currentAttach.current = attachFromCurrentSession; });
+  const attachSelection = useCallback((...args: Parameters<typeof attachFromCurrentSession>) => currentAttach.current(...args), []);
+  function attachFromCurrentSession(file: import('../../shared/attachment').Attachment, sourceProject?: string) {
+    if (switchingProject.current || !editorOpen || !session || !project || (sourceProject && sourceProject !== project.id)) {
+      throw new Error('Откройте сессию текущего проекта.');
+    }
+    attachments.attachCode(file);
+    if (!ai) panels.toggleAI();
+    showMobileChat(true);
+    setCompactSidebar(false);
+    requestAnimationFrame(() => {
+      if (messageInput.current?.dataset.sessionId === session.id) messageInput.current.focus();
+    });
+  }
   const dictation = useDictation();
   const fileInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
@@ -416,7 +431,7 @@ function App() {
         </header>
 
         <div data-hide-ai={!ai || undefined} data-mobile-chat={panels.mobileChat || undefined} className={editorOpen ? 'workspace-body with-editor' : 'workspace-body'}>
-          {editorState !== 'initial' && <EditorPanel visible={editorOpen} projectId={project?.id} controller={documents} doc={documentPreview} onDocument={setActiveDocument} />}
+          {editorState !== 'initial' && <EditorPanel onAttach={attachSelection} visible={editorOpen} projectId={project?.id} controller={documents} doc={documentPreview} onDocument={setActiveDocument} />}
           {editorOpen && ai && <Divider axis="chat" panels={panels} />}
           <div id="workspace-ai" className="workspace-chat"
         onDragOver={(event) => {

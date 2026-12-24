@@ -2,12 +2,13 @@ import type { EditorDocument } from '../../../shared/editor';
 import { memo, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import type { openScratch } from './monaco';
 
-export const EditorPanel = memo(function EditorPanel({ visible, doc: request, onDocument, projectId, controller }: { visible: boolean; doc?: EditorDocument; onDocument(doc?: Pick<EditorDocument, 'path'>): void; projectId?: string; controller: { current: ReturnType<typeof openScratch> | null } }) {
+export const EditorPanel = memo(function EditorPanel({ visible, doc: request, onDocument, projectId, controller, onAttach }: { onAttach: ReturnType<typeof openScratch>['attach']; visible: boolean; doc?: EditorDocument; onDocument(doc?: Pick<EditorDocument, 'path'>): void; projectId?: string; controller: { current: ReturnType<typeof openScratch> | null } }) {
   const host = useRef<HTMLDivElement>(null);
   const scratch = controller;
   const [, redraw] = useState(0);
   const docs = controller.current;
   const doc = docs?.active;
+  useLayoutEffect(() => { if (docs) docs.attach = onAttach; }, [docs, onAttach]);
   useLayoutEffect(() => { scratch.current?.reset(); }, [projectId]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, retry] = useState(0);
@@ -50,6 +51,7 @@ export const EditorPanel = memo(function EditorPanel({ visible, doc: request, on
         <button disabled={docs.busy} aria-label={`Закрыть ${tab.path}`} onClick={() => void docs.close(tab)}>×</button>
       </div>)}
     </div>
+    {docs?.selectionError && <div role="alert" className="document-error">{docs.selectionError}</div>}
     {docs?.error && <div role="alert" className="document-error">{docs.error}</div>}
     {docs && doc?.warning && <div role="alert" className="document-error">{doc.warning}{' '}
       <button disabled={docs.busy} onClick={() => void docs.copy(doc)}>Сохранить копию…</button>

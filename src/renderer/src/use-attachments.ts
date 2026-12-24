@@ -34,9 +34,15 @@ export function useAttachments(sessionId?: string) {
   const loading = useRef(new Set<string>());
   const draft = sessionId ? drafts[sessionId] : undefined;
 
-  async function add(files?: File[]) {
+  function attachCode(file: Attachment) {
+    if (!sessionId || loading.current.has(sessionId)) throw new Error('Дождитесь загрузки вложений.');
+    void add(undefined, file);
+  }
+
+  async function add(files?: File[], selection?: Attachment) {
     if (!sessionId || loading.current.has(sessionId)) return;
-    const read = files ? () => readFiles(files) : window.amadeus.pasteAttachments;
+    const read = selection ? async (): Promise<AttachmentBatch> => ({ files: [selection], errors: [] })
+      : files ? () => readFiles(files) : window.amadeus.pasteAttachments;
     loading.current.add(sessionId);
     setDrafts((current) => ({ ...current, [sessionId]: { files: current[sessionId]?.files ?? empty, loading: true } }));
     try {
@@ -85,5 +91,5 @@ export function useAttachments(sessionId?: string) {
     });
   }
 
-  return { files: draft?.files ?? empty, error: draft?.error, loading: draft?.loading, add, remove, clear };
+  return { files: draft?.files ?? empty, error: draft?.error, loading: draft?.loading, add, attachCode, remove, clear };
 }

@@ -1,5 +1,6 @@
 import { editor, Uri, KeyMod, KeyCode } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type { EditorDocument } from '../../../shared/editor';
+import { codeSelection } from './code-selection';
 
 type Tab = Omit<EditorDocument, 'text'> & {
   model: editor.ITextModel; saved: number; dirty: boolean;
@@ -66,7 +67,33 @@ export class Documents {
       return true;
     });
   }
+  attach?: (file: ReturnType<typeof codeSelection>, projectId?: string) => void;
+  selectionError = '';
+  attachSelection() {
+    try {
+      const ranges = this.view.getSelections();
+      const model = this.view.getModel();
+      if (!model || !ranges?.length || ranges[0].isEmpty()) throw new Error('Сначала выделите код в редакторе.');
+      if (ranges.length !== 1) throw new Error('Прикрепляйте по одному выделению.');
+      if (!this.attach) throw new Error('Откройте сессию чата.');
+      const file = codeSelection(model.getValueInRange(ranges[0]), ranges[0], model.getLanguageId(), this.active);
+      this.attach(file, this.active?.projectId);
+      this.selectionError = '';
+    } catch (e) {
+      this.selectionError = e instanceof Error ? e.message : 'Не удалось прикрепить код.';
+    }
+    this.changed();
+  }
   constructor(private view: editor.IStandaloneCodeEditor, private draft: editor.ITextModel) {
+    view.addAction({
+      id: 'amadeus.attachSelection', label: 'Прикрепить выделение к чату',
+      keybindings: [KeyMod.CtrlCmd | KeyCode.KeyL], keybindingContext: 'editorTextFocus',
+      contextMenuGroupId: 'navigation', contextMenuOrder: 0,
+      run: () => this.attachSelection(),
+    });
+    view.onDidChangeCursorSelection(() => {
+      if (this.selectionError) { this.selectionError = ''; this.changed(); }
+    });
     window.addEventListener('focus', this.focus);
     view.addCommand(KeyMod.CtrlCmd | KeyCode.KeyS, () => void this.save());
   }
