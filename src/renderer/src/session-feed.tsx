@@ -48,7 +48,10 @@ function ActivityLog({ entries, running, reviewing }: { entries: ChatActivity[];
     {entries.length > 0 && <ol ref={listRef} aria-label="Этапы запроса">
       {entries.map((entry, index) => <li key={index}>
         <time dateTime={entry.time}>{activityTime.format(new Date(entry.time))}</time>
-        <span>{entry.text}</span>
+        {entry.tool ? <details className="tool-result">
+          <summary className={entry.tool.failed ? 'tool-error' : undefined}>{entry.text}</summary>
+          <pre>{entry.tool.details}</pre>
+        </details> : <span>{entry.text}</span>}
       </li>)}
     </ol>}
   </details>;

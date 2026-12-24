@@ -574,8 +574,21 @@ code {
   to { opacity: 1; }
 }
 
+.activity-log .tool-result { min-width: 0; }
+.activity-log .tool-result summary { padding: 0; cursor: pointer; overflow-wrap: anywhere; }
+.activity-log .tool-error { color: var(--accent); }
+.activity-log .tool-result pre {
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .activity-log ol {
-  max-height: 180px;
+  max-height: clamp(180px, 35vh, 420px);
   overflow: auto;
   list-style: none;
   padding: 2px 8px;

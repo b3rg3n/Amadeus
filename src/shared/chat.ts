@@ -22,6 +22,7 @@ export const MAX_TOOL_CALLS = 1000;
 export type ChatError = 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' | 'agent-limit';
 
 export const chatActivitySchema = z.object({
+  tool: z.object({ details: z.string().max(6000), failed: z.boolean() }).optional(),
   text: z.string().max(1024),
   time: z.iso.datetime(),
   // UTF-16 position in the accumulated answer. Older logs precede the whole answer.

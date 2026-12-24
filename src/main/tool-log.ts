@@ -1,0 +1,45 @@
+import type { ChatActivity } from '../shared/chat';
+
+// Only the display copy is shortened. Never modify the response sent to the model.
+function preview(value: string, key: string | null, limit: number): string {
+  if (/BEGIN .*PRIVATE KEY/i.test(value)) return '[вывод скрыт]';
+  const text = (key ? value.replaceAll(key, '[скрыто]') : value)
+    .replace(/https?:\/\/[^\s'"<>]+/gi, '[URL]')
+    .replace(/^.*(?:authorization|cookie|api[_-]?key|token|secret|password|passwd|пароль|bearer\s|sk-[\w-]{10}|gh[pousr]_|github_pat_).*$/gim, '[строка скрыта]')
+    .replace(/[\w+/=-]{40,}/g, '[скрыто]')
+    .trim();
+  return text.length > limit ? text.slice(0, limit - 14) + '\n… [сокращено]' : text;
+}
+
+export function toolLog(name: string, raw: string, result: Record<string, unknown>, key: string | null): Pick<ChatActivity, 'text' | 'tool'> {
+  const lines: string[] = [];
+  const terminal = name === 'run_terminal' || name === 'run_command';
+  const exit = terminal && typeof result.exitCode === 'number' ? result.exitCode : undefined;
+  const failed = Boolean(result.error) || result.status === 'failed' || (exit !== undefined && exit !== 0);
+  const status = result.status === 'rejected' ? 'Отклонено' : result.status === 'conflict' ? 'Конфликт версий'
+    : failed ? 'Ошибка' : result.alreadyExists ? 'Уже существует' : result.created ? 'Создано'
+    : result.applied ? 'Применено' : exit !== undefined ? 'Команда завершена' : 'Результат получен';
+  if (terminal) {
+    let command: unknown;
+    try { command = JSON.parse(raw)?.command; } catch { /* Invalid arguments are reported by the tool. */ }
+    if (typeof command === 'string') lines.push(`Команда:\n${preview(command, key, 2000)}`);
+    if (exit !== undefined) lines.push(`Код выхода: ${exit}`);
+    for (const field of ['stdout', 'stderr']) {
+      const value = result[field];
+      if (typeof value === 'string' && value.trim()) lines.push(`${field}:\n${preview(value, key, 1500)}`);
+    }
+  } else {
+    if (typeof result.path === 'string') lines.push(`Путь: ${preview(result.path, key, 800)}`);
+    if (typeof result.text === 'string') lines.push(`Получено символов: ${result.text.length}`);
+    if (Array.isArray(result.files)) lines.push(`Файлов: ${result.files.length}`);
+    if (Array.isArray(result.matches)) lines.push(`Совпадений: ${result.matches.length}`);
+    if (Array.isArray(result.results)) lines.push(`Результатов поиска: ${result.results.length}`);
+    if (result.truncated) lines.push('Инструмент вернул неполный результат.');
+  }
+  if (typeof result.error === 'string') lines.push(preview(result.error, key, 600));
+  const label = /^[a-z_]{1,64}$/.test(name) ? name : 'Инструмент';
+  return {
+    text: `${label} · ${status}${exit === undefined ? '' : ` (код ${exit})`}`,
+    tool: { details: lines.join('\n\n') || status, failed: failed || result.status === 'conflict' },
+  };
+}

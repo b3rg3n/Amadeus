@@ -1,4 +1,5 @@
-import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatEvent, type ChatRequest, type RunIdentity } from '../shared/chat';
+import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatActivity, type ChatEvent, type ChatRequest, type RunIdentity } from '../shared/chat';
+import { toolLog } from './tool-log';
 import { AgentLimitError, streamPlusVibeChat, toCompletionMessage } from './plusvibe-chat';
 import { plusVibeErrorReason } from './plusvibe-client';
 import { usesProjectTools, type AutoApproval, type ChatMode } from '../shared/chat-mode';
@@ -183,7 +184,8 @@ export class ChatRunner {
           signal.throwIfAborted();
           const content = await this.toolResult(run, call, key);
           signal.throwIfAborted();
-          this.activity(run.ids, JSON.parse(content).error ? 'Инструмент вернул ошибку' : 'Результат инструмента получен');
+          const log = toolLog(call.function.name, call.function.arguments, JSON.parse(content), key);
+          this.activity(run.ids, log.text, log.tool);
           messages.push({ role: 'tool', tool_call_id: call.id, content });
         }
       }
@@ -194,9 +196,9 @@ export class ChatRunner {
     }
   }
 
-  private activity(ids: RunIdentity, text: string): void {
+  private activity(ids: RunIdentity, text: string, tool?: ChatActivity['tool']): void {
     const offset = this.active?.ids === ids ? this.active.logOffset : 0;
-    this.emit({ ...ids, type: 'activity', activity: { text, time: new Date().toISOString(), ...(offset && { offset }) } });
+    this.emit({ ...ids, type: 'activity', activity: { text, ...(tool && { tool }), time: new Date().toISOString(), ...(offset && { offset }) } });
   }
 
   private async toolResult(run: NonNullable<ChatRunner['active']>, call: ChatCompletionMessageFunctionToolCall, key: string | null): Promise<string> {
@@ -220,7 +222,7 @@ export class ChatRunner {
             const cwd = await run.projectTools.workingDirectory();
             runSignal.throwIfAborted();
             if (run.autoApproval === 'commands' || run.autoApproval === 'all') {
-              this.activity(ids, `Команда одобрена автоматически: ${command.slice(0, 800)}`);
+              this.activity(ids, 'Команда одобрена автоматически');
             } else {
               this.activity(ids, 'Запрошено разрешение на запуск в терминале');
               if (!await this.confirmCommand(command, runSignal, cwd)) return { status: 'rejected', error: 'Пользователь отклонил запуск.' };
