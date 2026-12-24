@@ -74,7 +74,7 @@ import { listPlusVibeGenerations } from './plusvibe-generations';
 import { listPlusVibePricing } from './plusvibe-pricing';
 import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import type { PlusVibeBilling } from '../shared/plusvibe-billing';
-import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
+import { allowsProjectTools, PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import type { PlusVibeModelsResult } from '../shared/plusvibe';
 import { loadPolzaBilling, listPolzaGenerations } from './polza-billing';
 import { PolzaStore } from './polza-store';
@@ -470,20 +470,20 @@ app.whenReady().then(async () => {
       const mode = request.data.mode ?? 'chat';
       if (mode === 'commands' && process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
       const pending = modelCatalogs.get(providerId);
-      const catalog = await pending;
-      const capability = catalog?.ok ? catalog.toolCalling : undefined;
-      const plainChat = mode === 'chat' && Boolean(capability?.unsupported.includes(request.data.modelId));
-      if (pending !== modelCatalogs.get(providerId) || (!plainChat && capability?.unsupported.includes(request.data.modelId))
-        || (usesProjectTools(mode) && !capability?.supported.includes(request.data.modelId))) {
-        throw new Error('Поддержка инструментов для этой модели не подтверждена');
-      }
       const isPlusVibe = providerId === PLUSVIBE_PROFILE.id;
       const connection = isPlusVibe ? undefined : await credentials(providerId);
-      if (connection?.apiType === 'lm-studio') {
-        const catalog = await listLMStudioModels(connection.baseURL, connection.key);
-        if (!catalog.ok || !catalog.modelIds.includes(request.data.modelId)) {
+      const local = connection?.apiType === 'lm-studio';
+      const catalog = local ? await listLMStudioModels(connection.baseURL, connection.key) : await pending;
+      const { modelId } = request.data;
+      if (local && (!catalog?.ok || !catalog.modelIds.includes(modelId))) {
           throw new Error('Модель не загружена в LM Studio. Обновите список моделей.');
-        }
+      }
+      const capability = catalog?.ok ? catalog.toolCalling : undefined;
+      const unsupported = Boolean(capability?.unsupported.includes(modelId));
+      const plainChat = mode === 'chat' && unsupported;
+      if (pending !== modelCatalogs.get(providerId) || (!plainChat && unsupported)
+        || (usesProjectTools(mode) && !allowsProjectTools(capability, modelId, local))) {
+        throw new Error('Поддержка инструментов для этой модели не подтверждена');
       }
       let projectTools: ProjectTools | undefined;
       if (usesProjectTools(mode)) {

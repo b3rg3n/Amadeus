@@ -5,7 +5,7 @@ import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
 import { Billing } from './billing';
 import { CompatibleSettings } from './compatible-settings';
-import { PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
+import { allowsProjectTools, PLUSVIBE_PROFILE, type PlusVibeModelsResult } from '../../shared/plusvibe';
 import { autoApprovalSchema, usesProjectTools } from '../../shared/chat-mode';
 import { PolzaSettings } from './polza-settings';
 import { POLZA_PROFILE, type CompatibleProfile } from '../../shared/compatible-provider';
@@ -86,9 +86,8 @@ function App() {
   const toolCalling = modelCatalog?.ok ? modelCatalog.toolCalling : undefined;
   const webUnavailable = !session ? 'Откройте сессию.' : !modelId ? 'Выберите модель.'
     : toolCalling?.unsupported.includes(modelId) ? 'Модель не поддерживает вызов инструментов.' : '';
-  const projectModeUnavailable = local ? 'В LM Studio доступен только чат без инструментов проекта.'
-    : !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
-    : webUnavailable || (!toolCalling?.supported.includes(modelId) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
+  const projectModeUnavailable = !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
+    : webUnavailable || (!allowsProjectTools(toolCalling, modelId, local) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
   const lastTurn = session?.turns.at(-1);
   const savedMode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined) ?? 'chat';
   const mode = savedMode === 'web' || savedMode === 'commands' ? 'chat' : savedMode;
@@ -101,7 +100,9 @@ function App() {
   const autoApproval = mode === 'agent' ? preferences?.autoApproval ?? 'ask' : 'ask';
   const modeError = usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
-  const modeNotice = mode === 'chat' ? webUnavailable : modeError;
+  const modeNotice = mode === 'chat' ? webUnavailable : modeError || (
+    local && toolCalling?.untrained?.includes(modelId)
+      ? 'Модель не обучалась вызову инструментов. В LM Studio они могут работать нестабильно.' : '');
   const canEnableSearch = mode === 'chat' && !webUnavailable && providerId === PLUSVIBE_PROFILE.id;
   const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'

@@ -15,6 +15,16 @@ export interface PlusVibeConnection {
   keyStorage: 'none' | 'encrypted' | 'memory' | 'unavailable';
 }
 
+export interface ModelTools {
+  supported: string[];
+  unsupported: string[];
+  untrained?: string[];
+}
+
+export function allowsProjectTools(tools: ModelTools | undefined, id: string, lmStudio: boolean): boolean {
+  return Boolean(id && !tools?.unsupported.includes(id) && (lmStudio || tools?.supported.includes(id)));
+}
+
 export type PlusVibeModelsResult =
-  | { ok: true; modelIds: string[]; contextLimits?: Record<string, number>; toolCalling?: { supported: string[]; unsupported: string[] } }
+  | { ok: true; modelIds: string[]; contextLimits?: Record<string, number>; toolCalling?: ModelTools }
   | { ok: false; reason: 'no-key' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'network' | 'unavailable' };

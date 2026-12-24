@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { listOpenAIModels, listPlusVibeModels } from './plusvibe-models';
 import { listLMStudioModels } from './lm-studio-models';
+import { allowsProjectTools } from '../shared/plusvibe';
 
 const key = 'fake-key-for-local-tests';
 
@@ -52,6 +53,17 @@ it('LM Studio получает только метаданные и предла
   expect(String(url)).toBe('http://127.0.0.1:1234/api/v1/models');
   expect(new Headers(init?.headers).has('Authorization')).toBe(false);
   expect(init?.body).toBeUndefined();
+});
+
+it('LM Studio связывает поддержку инструментов с загруженными экземплярами', async () => {
+  const models = [
+    { trained_for_tool_use: true }, undefined, { trained_for_tool_use: false }, { tool_calling: false },
+  ].map((capabilities, i) => ({ type: 'llm', capabilities, loaded_instances: [{ id: `instance-${i}` }] }));
+  const result = await listLMStudioModels('http://127.0.0.1:1234/v1', null, async () => json({ models }));
+  if (!result.ok) throw new Error(result.reason);
+  expect(result.toolCalling).toEqual({ supported: ['instance-0'], untrained: ['instance-2'], unsupported: ['instance-3'] });
+  expect(result.modelIds.map(id => allowsProjectTools(result.toolCalling, id, true))).toEqual([true, true, true, false]);
+  expect(result.modelIds.map(id => allowsProjectTools(result.toolCalling, id, false))).toEqual([true, false, false, false]);
 });
 
 it('LM Studio не обращается к внешнему адресу и не требует генерации при пустом списке', async () => {
