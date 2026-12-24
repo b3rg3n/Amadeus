@@ -69,6 +69,25 @@ it('reports only acknowledgements for the latest activity and handles rejection'
   rpc.setEnabled(false);
 });
 
+it('shows only the active folder name and clears it outside projects', () => {
+  const { rpc, frames, ready } = fixture();
+  rpc.setProject('/private/Amadeus');
+  rpc.setEnabled(true);
+  ready();
+  expect(frames[1].args.activity.state).toBe('Проект: Amadeus');
+  rpc.track('run', 'start');
+  rpc.setProject('/private/Тест');
+  expect(frames[3].args.activity).toMatchObject({ state: 'Проект: Тест', details: 'Ожидает ответа ИИ' });
+  rpc.setProject('/private/Тест');
+  expect(frames).toHaveLength(4);
+  rpc.setProject('/private/' + 'Я'.repeat(150));
+  expect(Buffer.byteLength(frames[4].args.activity.state)).toBeLessThanOrEqual(128);
+  rpc.setProject(null);
+  expect(frames[5].args.activity).not.toHaveProperty('state');
+  expect(JSON.stringify(frames)).not.toContain('private');
+  rpc.setEnabled(false);
+});
+
 it('reconnects and stops even during handshake', () => {
   vi.useFakeTimers();
   try {

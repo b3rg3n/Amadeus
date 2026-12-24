@@ -53,6 +53,10 @@ export class WorkspaceStore {
     this.sessionsDir = join(directory, 'sessions');
   }
 
+  get selectedProjectPath() {
+    return this.projects.find(project => project.id === this.selection.projectId)?.path;
+  }
+
   load(): Promise<Workspace> {
     return this.enqueue(() => structuredClone({
       projects: this.projects, sessions: [...this.sessions.values()], selection: this.selection, skippedSessions: this.skippedSessions,

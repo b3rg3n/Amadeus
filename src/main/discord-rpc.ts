@@ -1,6 +1,6 @@
 ﻿import { Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const applicationId = '1585591621230137416';
@@ -71,10 +71,26 @@ export class DiscordRpc {
     this.publish();
   }
 
+  private projectState?: string;
+
+  setProject(folder: string | null | undefined) {
+    const name = folder ? basename(folder).replace(/\s+/g, ' ').trim() : '';
+    let state = 'Проект: ';
+    for (const char of name) {
+      if (Buffer.byteLength(state + char) > 128) break;
+      state += char;
+    }
+    const next = name ? state : undefined;
+    if (next === this.projectState) return;
+    this.projectState = next;
+    this.publish();
+  }
+
   private publish() {
     if (!this.ready || !this.socket?.writable) return;
     const activity = this.started === undefined ? null : {
       details: this.runs.size ? 'Ожидает ответа ИИ' : 'В чате',
+      state: this.projectState,
       assets: { large_image: 'kurisu1', large_text: 'Amadeus' },
       timestamps: { start: this.started },
     };

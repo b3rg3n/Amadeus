@@ -163,7 +163,7 @@ export function AppearanceSettings({
               onChange={event => onPreview({ ...preview, discordRpcEnabled: event.currentTarget.checked })} />
             {' '}Показывать активность в Discord
           </label>
-          <p>Amadeus · В чате / Ожидает ответа ИИ · Время с момента включения. Без сообщений и названий проектов.</p>
+          <p>Discord показывает статус, время активности и название выбранной папки проекта. Полный путь и сообщения не передаются.</p>
 
           {preview.discordRpcEnabled && <DiscordStatus />}
           <div className="appearance-actions">

@@ -320,18 +320,23 @@ app.whenReady().then(async () => {
       if (--nativeDialogs === 0 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, false);
     }
   }
+  async function syncProject<T>(operation: Promise<T>) {
+    const result = await operation;
+    discord.setProject(workspace.selectedProjectPath);
+    return result;
+  }
   ipcMain.handle(LOAD_WORKSPACE_CHANNEL, (event) => {
     assertTrustedSender(event);
-    return workspace.load();
+    return syncProject(workspace.load());
   });
   ipcMain.handle(OPEN_PROJECT_CHANNEL, async (event) => {
     assertTrustedSender(event);
     const result = await withNativeDialog(() => dialog.showOpenDialog(window, { title: 'Открыть папку проекта', properties: ['openDirectory'] }));
-    if (!result.canceled && result.filePaths[0]) return workspace.openProject(result.filePaths[0]);
+    if (!result.canceled && result.filePaths[0]) return syncProject(workspace.openProject(result.filePaths[0]));
   });
   ipcMain.handle(SELECT_WORKSPACE_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
-    return workspace.select(selectionSchema.parse(input));
+    return syncProject(workspace.select(selectionSchema.parse(input)));
   });
   ipcMain.handle(CREATE_SESSION_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
@@ -348,7 +353,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle(DELETE_SESSION_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
-    return workspace.deleteSession(sessionIdSchema.parse(input));
+    return syncProject(workspace.deleteSession(sessionIdSchema.parse(input)));
   });
 
   let polzaRun = false;
