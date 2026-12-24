@@ -36,7 +36,8 @@ export class EditReview {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
         this.pendingEdit = { name: 'deletion' in edit ? 'delete_file' : 'source' in edit ? 'move_file' : 'original' in edit ? 'propose_edit' : edit.preview.directories ? 'create_directory' : 'create_file', ids, proposalId, resolve };
-        this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...edit.preview } });
+        const versions = 'original' in edit ? { before: edit.original.text, after: edit.replacement } : undefined;
+        this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...edit.preview, versions } });
       });
       signal.throwIfAborted();
       let outcome: EditOutcome = 'rejected';

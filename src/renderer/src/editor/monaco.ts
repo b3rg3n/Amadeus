@@ -46,6 +46,42 @@ editor.defineTheme('amadeus', {
   ],
 });
 
+export function openDiff(host: HTMLElement, path: string, before: string, after: string, failed: () => void) {
+  const id = crypto.randomUUID();
+  const uri = (side: string) => Uri.from({ scheme: 'amadeus-diff', authority: id, path: `/${side}/${path}` });
+  const original = editor.createModel(before, undefined, uri('before'));
+  let modified: editor.ITextModel | undefined;
+  let view: editor.IStandaloneDiffEditor | undefined;
+  function dispose() {
+    view?.dispose();
+    modified?.dispose();
+    original.dispose();
+  }
+  try {
+    modified = editor.createModel(after, undefined, uri('after'));
+    view = editor.createDiffEditor(host, {
+      theme: 'amadeus', automaticLayout: true, readOnly: true, originalEditable: false,
+      renderSideBySide: true, useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: 780,
+      renderMarginRevertIcon: false, ignoreTrimWhitespace: false, renderIndicators: true,
+      minimap: { enabled: false }, scrollBeyondLastLine: false, links: false,
+      wordWrap: 'on', diffWordWrap: 'on', renderValidationDecorations: 'off',
+      scrollbar: { alwaysConsumeMouseWheel: false }, fontFamily: 'Consolas, monospace', fontSize: 13,
+    });
+    const listener = view.onDidUpdateDiff(() => {
+      const changes = view?.getLineChanges();
+      if (!changes) return;
+      listener.dispose();
+      if (!changes.length && before !== after) failed();
+      else view?.revealFirstDiff();
+    });
+    view.setModel({ original, modified });
+    return () => { listener.dispose(); dispose(); };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
+
 export function openScratch(host: HTMLElement) {
   const model = editor.createModel('', 'typescript', Uri.parse('inmemory://amadeus/scratch.ts'));
   try {

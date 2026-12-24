@@ -1093,6 +1093,13 @@ code {
   border-radius: 8px;
 }
 
+.diff-host { height: clamp(210px, 39vh, 500px); width: 100%; min-width: 0; overflow: hidden; position: relative; }
+.diff-block { min-width: 0; margin-block: 8px; }
+.diff-block > button { margin-top: 6px; }
+#disk-diff { width: min(1450px, 94vw); }
+#disk-diff .diff-host { height: 65vh; }
+#disk-diff pre { max-height: 30vh; overflow: auto; }
+
 .edit-preview pre {
   max-height: 260px;
   overflow: auto;

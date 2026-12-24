@@ -12,6 +12,7 @@ export interface EditPreview {
   create?: boolean;
   destination?: string;
   directories?: string[];
+  versions?: { before: string; after: string };
   oldText: string;
   newText: string;
 }
