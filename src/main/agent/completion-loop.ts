@@ -13,7 +13,7 @@ import { executeTool } from './tool-executor';
 export async function complete(ctx: AgentContext, stream: typeof streamPlusVibeChat, key: string | null, request: ChatRequest, baseURL?: string): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
-    : run.mode === 'chat' || run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
+    : run.mode === 'chat' || run.mode === 'web' ? (run.search === 'plusvibe' && !run.searched ? [webFetchTool, webSearchTool] : [webFetchTool])
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
@@ -28,7 +28,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamPlusVibeC
     activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
     let continuation = false;
     let receiving = false;
-    for await (const event of stream(key, request, signal, undefined, baseURL, tools && { messages, tools })) {
+    for await (const event of stream(key, request, signal, undefined, baseURL, tools && { messages, tools: run.searched ? tools.filter(tool => tool !== webSearchTool) : tools, polzaSearch: run.search === 'polza' && round === 1 })) {
       signal.throwIfAborted();
       if (event.type === 'toolWarning') {
         activity(run.ids, event.text);
@@ -53,7 +53,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamPlusVibeC
       messages.push({ role: 'assistant', content: event.content || null, tool_calls: event.calls });
       for (const call of event.calls) {
         signal.throwIfAborted();
-        const content = await executeTool(ctx, call, key);
+        const content = await executeTool(ctx, call);
         signal.throwIfAborted();
         const log = toolLog(call.function.name, call.function.arguments, JSON.parse(content), key);
         activity(run.ids, log.text, log.tool);

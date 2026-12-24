@@ -13,7 +13,7 @@ export type ActiveRun = {
   mode: ChatMode;
   plainChat: boolean;
   projectTools?: ProjectTools;
-  searchAllowed: boolean;
+  search: false | 'plusvibe' | 'polza';
   searched: boolean;
   autoApproval: AutoApproval;
 };
@@ -25,7 +25,7 @@ export interface AgentContext {
   invokeTool<T>(ids: RunIdentity, name: unknown, invoke: (signal: AbortSignal) => T): T;
   edits: EditReview;
   fetchPage: typeof webFetch;
-  searchWeb: typeof webSearch;
+  searchWeb: (query: string, signal: AbortSignal) => ReturnType<typeof webSearch>;
   confirmCommand: (command: string, signal: AbortSignal, cwd?: string) => Promise<boolean>;
   executeCommand: typeof runSystemCommand;
   executeProjectCommand: typeof runProjectCommand;

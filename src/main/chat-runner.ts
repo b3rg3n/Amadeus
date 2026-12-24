@@ -35,11 +35,11 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, allowSearch = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void, plainChat = false): void {
+  start(request: ChatRequest, connection?: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, search: ActiveRun['search'] = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void, plainChat = false): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
-    const run = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
-      searchAllowed: allowSearch && (mode === 'web' || mode === 'chat') && !connection, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
+    const run: ActiveRun = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
+      search: !plainChat && (mode === 'web' || mode === 'chat') && search, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
     this.active = run;
     void this.run(request, run, connection, onDone);
   }
@@ -82,7 +82,12 @@ export class ChatRunner {
       if (key !== undefined) {
         await complete({
           run, edits: this.edits, emit: this.emit, activity: this.activity.bind(this),
-          invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage, searchWeb: this.searchWeb,
+          invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage, searchWeb: async (query, signal) => {
+            const searchKey = connection ? await this.loadKey() : key;
+            signal.throwIfAborted();
+            if (!searchKey) return { error: 'PlusVibeAPI search requires a PlusVibeAPI key.' };
+            return this.searchWeb(query, searchKey, signal);
+          },
           confirmCommand: this.confirmCommand, executeCommand: this.executeCommand,
           executeProjectCommand: this.executeProjectCommand,
         }, this.stream, key, request, connection?.baseURL);

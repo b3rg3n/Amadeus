@@ -8,6 +8,7 @@ export class AgentLimitError extends Error {}
 interface ToolRound {
   messages: ChatCompletionMessageParam[];
   tools: ChatCompletionTool[];
+  polzaSearch?: boolean;
 }
 
 type StreamEvent = Extract<ChatEvent, { type: 'text' | 'usage' }>
@@ -48,8 +49,13 @@ export async function* streamPlusVibeChat(
   const { data: stream, response } = await client.chat.completions.create({
     model: modelId,
     messages: round?.messages ?? messages.map(toCompletionMessage),
-    stream: true, stream_options: { include_usage: true },
+    stream: true, stream_options: { include_usage: true, ...(round?.polzaSearch && { include_server_tool_events: true }) },
     ...(round && { tools: round.tools, tool_choice: 'auto' }),
+    // Polza extensions are not part of the OpenAI SDK tool types.
+    ...(round?.polzaSearch && {
+      tools: [...round.tools, { type: 'polza:web_search', parameters: { max_results: 5, max_uses: 1 } }] as ChatCompletionTool[],
+      max_tool_calls: 1,
+    }),
   }, { signal }).withResponse();
   const warnings = response.headers.get('x-plusvibe-warnings');
   if (round && warnings && /param_dropped:tools(?:[.\s,;]|$)/i.test(warnings)) {
@@ -60,6 +66,13 @@ export async function* streamPlusVibeChat(
   let content = '';
   const calls = new Map<number, ChatCompletionMessageFunctionToolCall>();
   for await (const chunk of stream) {
+    const server = (chunk as { polza?: { event?: string; type?: string; status?: string } }).polza;
+    if (round?.polzaSearch && server?.type === 'polza:web_search') {
+      if (server.event === 'tool_call') yield { type: 'toolWarning', text: 'Поиск в интернете через Polza.ai' };
+      if (server.event === 'tool_result' && server.status !== 'completed') {
+        yield { type: 'toolWarning', text: 'Поиск Polza.ai не завершён' };
+      }
+    }
     const choice = chunk.choices?.find((item) => item.index === 0);
     if (typeof choice?.delta?.content === 'string' && choice.delta.content) {
       if (round) content += choice.delta.content;

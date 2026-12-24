@@ -957,19 +957,6 @@ code {
   font-size: 12px;
 }
 
-.web-search-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-top: 4px;
-  font-size: 13px;
-}
-
-.web-search-option small {
-  display: block;
-  color: var(--muted);
-}
-
 .composer-toolbar select {
   height: 36px;
   min-width: 0;

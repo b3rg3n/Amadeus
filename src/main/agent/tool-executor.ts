@@ -6,7 +6,7 @@ import { handleTerminal } from './terminal-handler';
 import { handleProject } from './project-handler';
 import { handleWeb } from './web-handler';
 
-export async function executeTool(ctx: AgentContext, call: ChatCompletionMessageFunctionToolCall, key: string | null): Promise<string> {
+export async function executeTool(ctx: AgentContext, call: ChatCompletionMessageFunctionToolCall): Promise<string> {
   const { name, arguments: raw } = call.function;
   const terminal = name === 'run_terminal' || name === 'run_command';
   const web = name === 'web_fetch' || name === webSearchTool.function.name;
@@ -20,6 +20,6 @@ export async function executeTool(ctx: AgentContext, call: ChatCompletionMessage
     return JSON.stringify({ error: 'Аргументы должны быть корректным JSON' });
   }
   if (terminal) return handleTerminal(ctx, name, input);
-  if (web) return handleWeb(ctx, name, input, key);
+  if (web) return handleWeb(ctx, name, input);
   return handleProject(ctx, name, input);
 }

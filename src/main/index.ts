@@ -547,7 +547,11 @@ app.whenReady().then(async () => {
         }
         discord.track(runId, 'start');
         try {
-          chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch, request.data.autoApproval,
+          chat.start(storedRequest, connection, mode, projectTools, request.data.webSearch
+            ? providerId === POLZA_PROFILE.id
+              ? capability?.supported.includes(modelId) ? 'polza' : false
+              : isPlusVibe || local ? 'plusvibe' : false
+            : false, request.data.autoApproval,
             key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
         } catch (error) {
           discord.track(runId, 'error');

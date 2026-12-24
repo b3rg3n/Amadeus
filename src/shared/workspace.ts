@@ -26,7 +26,7 @@ export const startSessionChatSchema = z.object({
   mode: chatModeSchema.optional(), webSearch: z.boolean().optional(), autoApproval: autoApprovalSchema.optional(),
   modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
 }).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length))
-  .refine(({ mode, providerId, webSearch }) => !webSearch || ((mode === 'web' || mode === 'chat') && (providerId ?? PLUSVIBE_PROFILE.id) === PLUSVIBE_PROFILE.id));
+  .refine(({ mode, webSearch }) => !webSearch || mode === 'web' || mode === 'chat');
 
 const chatErrorSchema = z.enum(['no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable', 'agent-limit'] satisfies ChatError[]);
 export const sessionSchema = z.object({

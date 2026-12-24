@@ -92,7 +92,6 @@ function App() {
   const [providerError, setProviderError] = useState('');
   const [modelCatalog, setCatalog] = useState<PlusVibeModelsResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
-  const [searchSessionId, setSearchSessionId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string }>();
   const history = useWorkspace();
@@ -111,6 +110,11 @@ function App() {
   const preferences = session?.preferences?.[providerId];
   const rememberedModel = session ? preferences?.modelId ?? (session.providerId === providerId ? session.modelId : '') : '';
   const catalog = modelCatalog?.ok ? modelCatalog.modelIds : [];
+  const [searchSettings, setSearchSettings] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem('amadeus.search') ?? '{}') ?? {}; }
+    catch { return {}; }
+  });
+  const searchSetting = searchSettings[providerId] ?? (provider === 'compatible' ? 'off' : 'auto');
   const local = activeProfile?.apiType === 'lm-studio';
   const modelId = (activeProfile && !local && !catalog.length) || catalog.includes(rememberedModel) ? rememberedModel : local && catalog.length === 1 ? catalog[0] : '';
   const toolCalling = modelCatalog?.ok ? modelCatalog.toolCalling : undefined;
@@ -124,7 +128,6 @@ function App() {
   const modeDisabled = !session || Boolean(history.runningId) || history.busy || providerSwitching;
   function switchMode(next: 'chat' | 'agent' | 'plan') {
     if (!session || modeDisabled || mode === next) return;
-    setSearchSessionId(undefined);
     history.updatePreferences(session.id, providerId, { mode: next });
   }
   const autoApproval = mode === 'agent' ? preferences?.autoApproval ?? 'ask' : 'ask';
@@ -133,8 +136,6 @@ function App() {
   const modeNotice = mode === 'chat' ? webUnavailable : modeError || (
     local && toolCalling?.untrained?.includes(modelId)
       ? 'Модель не обучалась вызову инструментов. В LM Studio они могут работать нестабильно.' : '');
-  const canEnableSearch = mode === 'chat' && !webUnavailable && providerId === PLUSVIBE_PROFILE.id;
-  const searchEnabled = canEnableSearch && Boolean(session && searchSessionId === session.id);
   const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
     && !history.runningId && !history.busy && !providerSwitching && !modeError
     && (!activeProfile?.useKey || activeProfile.hasKey));
@@ -142,7 +143,6 @@ function App() {
   const apiDisabled = settingsBusy || Boolean(history.runningId);
 
   async function selectProvider(next: typeof provider) {
-    setSearchSessionId(undefined);
     setProviderError('');
     setProviderSwitching(true);
     try {
@@ -176,9 +176,8 @@ function App() {
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
-      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, searchEnabled, autoApproval).then((sent) => {
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' && searchSetting !== 'off', autoApproval).then((sent) => {
         if (!sent) return;
-        if (searchEnabled) setSearchSessionId((current) => current === session.id ? undefined : current);
         setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
         attachments.remove(files);
       });
@@ -475,7 +474,6 @@ function App() {
                 profile={activeProfile}
                 selectedId={modelId}
                 onSelect={(id) => {
-                  setSearchSessionId(undefined);
                   if (session) history.updatePreferences(session.id, providerId, { modelId: id });
                 }}
                 onCatalogChange={setCatalog}
@@ -491,11 +489,6 @@ function App() {
             </div>
             <div className="composer-hints">
             {modeNotice && <p id="chat-mode-description" className="chat-mode-description" role="status">{modeNotice}</p>}
-            {canEnableSearch && <label className="web-search-option">
-              <input type="checkbox" checked={searchEnabled} disabled={Boolean(modeError || history.runningId || providerSwitching)}
-                aria-describedby="web-search-description" onChange={(event) => setSearchSessionId(event.currentTarget.checked ? session?.id : undefined)} />
-              <span>Веб-поиск для сообщения<small id="web-search-description">До одного платного запроса через PlusVibeAPI.</small></span>
-            </label>}
             {history.runningId && history.runningId !== session?.id && <p role="status">Ответ генерируется в другой сессии.</p>}
             </div>
           </form>
@@ -565,6 +558,19 @@ function App() {
               <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
                 : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.modelIds.length}`
                 : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
+              <label>Веб-поиск в чате
+                <select value={searchSetting} disabled={apiDisabled} onChange={event => {
+                  const next = { ...searchSettings, [providerId]: event.currentTarget.value };
+                  setSearchSettings(next);
+                  try { localStorage.setItem('amadeus.search', JSON.stringify(next)); }
+                  catch { setProviderError('Настройка поиска действует только до перезапуска.'); }
+                }}>
+                  <option value="off">Отключён</option>
+                  <option value="auto">Автоматически через {provider === 'polza' ? polza.name : PLUSVIBE_PROFILE.name}</option>
+                </select>
+              </label>
+              <p>До одного платного поиска на сообщение. {provider === 'compatible' && 'Поисковая фраза уйдёт во внешний сервис PlusVibeAPI. Нужен его ключ.'}
+                {provider === 'polza' && 'Только для моделей с подтверждённой поддержкой инструментов.'}</p>
               {providerError && <p role="alert">{providerError}</p>}
             </div>
             {settingsTab === 'api' && <div className="settings-api-connections">

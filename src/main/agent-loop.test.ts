@@ -179,6 +179,30 @@ it('отклоняет локальные адреса и DNS-ответы до 
   expect(resolve).toHaveBeenCalledExactlyOnceWith('example.com');
 });
 
+it.each(['polza', 'plusvibe'] as const)('поиск в чате: изоляция ключей и один поиск — %s', async search => {
+  const polza = search === 'polza';
+  const searchWeb = vi.fn<typeof webSearch>().mockResolvedValue({ query: 'test', results: [] });
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+      id: 'one', index: 0, type: 'function', function: { name: 'search_public_web', arguments: '{"query":"test"}' },
+    }] } }))
+    .mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
+  const { runner, input, events } = fixture(fetchRequest, undefined, searchWeb);
+  runner.start(input, { baseURL: polza ? 'https://polza.ai/api/v1' : 'http://localhost:1234/v1', key: polza ? 'polza-key' : null }, 'chat', undefined, search);
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  const [first, second] = fetchRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  if (polza) {
+    expect(first.tools).toContainEqual({ type: 'polza:web_search', parameters: { max_results: 5, max_uses: 1 } });
+    expect(first.max_tool_calls).toBe(1);
+    expect(first.stream_options.include_server_tool_events).toBe(true);
+    expect(searchWeb).not.toHaveBeenCalled();
+  } else {
+    expect(searchWeb).toHaveBeenCalledExactlyOnceWith('test', 'fixture-key', expect.any(AbortSignal));
+    expect(JSON.stringify(first)).not.toContain('fixture-key');
+  }
+  expect(JSON.stringify(second.tools)).not.toMatch(/polza:web_search|search_public_web/);
+});
+
 it.each([true, false])('поиск требует согласия и выполняется не более одного раза: %s', async (enabled) => {
   const result = { query: 'Electron', results: [{ title: 'Docs', url: 'https://www.electronjs.org/docs/', snippet: 'Documentation' }] };
   const searchWeb = vi.fn<typeof webSearch>().mockResolvedValue(result);
@@ -188,7 +212,7 @@ it.each([true, false])('поиск требует согласия и выпол
     })) } }))
     .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
   const { runner, input, events } = fixture(fetchRequest, undefined, searchWeb);
-  runner.start(input, undefined, 'web', undefined, enabled);
+  runner.start(input, undefined, 'web', undefined, enabled && 'plusvibe');
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
   expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(enabled ? ['web_fetch', 'search_public_web'] : ['web_fetch']);

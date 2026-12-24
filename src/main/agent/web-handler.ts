@@ -2,11 +2,11 @@ import type { AgentContext } from './types';
 import { webFetchSchema } from '../web-fetch';
 import { webSearchSchema, webSearchTool } from '../web-search';
 
-export async function handleWeb(ctx: AgentContext, name: string, input: unknown, key: string | null): Promise<string> {
+export async function handleWeb(ctx: AgentContext, name: string, input: unknown): Promise<string> {
   const { run } = ctx;
   const { ids, controller: { signal } } = run;
   if (name === webSearchTool.function.name) {
-    if (!run.searchAllowed || key === null) return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
+    if (run.search !== 'plusvibe') return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
     if (run.searched) return JSON.stringify({ error: 'Один веб-поиск на сообщение. Используй уже полученные результаты.' });
     const parsed = webSearchSchema.safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
@@ -14,7 +14,7 @@ export async function handleWeb(ctx: AgentContext, name: string, input: unknown,
       const result = await ctx.invokeTool(ids, name, (runSignal) => {
         run.searched = true;
         ctx.activity(ids, 'Поиск в интернете через PlusVibeAPI');
-        return ctx.searchWeb(parsed.data.query, key, runSignal);
+        return ctx.searchWeb(parsed.data.query, runSignal);
       });
       return JSON.stringify(result);
     } catch {
