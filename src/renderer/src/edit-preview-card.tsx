@@ -17,7 +17,12 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
   }
 
   return <section className="edit-preview" aria-label="Предпросмотр правки">
-    {preview.destination ? <>
+    {preview.trash ? <>
+      <h3>Переместить файл в корзину?</h3>
+      <p><code>{preview.path}</code></p>
+      <pre tabIndex={0}><code>{preview.oldText || 'Пустой файл'}</code></pre>
+      <p>Подтверждение требуется даже при автоматическом одобрении правок.</p>
+    </> : preview.destination ? <>
       <h3>Перемещение или переименование файла</h3>
       <pre tabIndex={0}><code><del>− {preview.path}</del>{'\n'}<ins>+ {preview.destination}</ins></code></pre>
       <p>«Применить» перенесёт файл, только если он не изменился и новый путь свободен.</p>
@@ -37,7 +42,7 @@ export function EditPreviewCard({ preview, onDecision }: { preview: EditPreview;
     {failed && <p role="alert">Не удалось отправить решение.</p>}
     <div className="appearance-actions">
       <button type="button" disabled={busy} onClick={() => void decide('reject')}>Отклонить</button>
-      <button type="button" className="accent-button" disabled={busy} onClick={() => void decide('approve')}>Применить</button>
+      <button type="button" className="accent-button" disabled={busy} onClick={() => void decide('approve')}>{preview.trash ? 'В корзину' : 'Применить'}</button>
     </div>
   </section>;
 }

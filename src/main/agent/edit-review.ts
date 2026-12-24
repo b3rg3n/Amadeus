@@ -5,7 +5,7 @@ import { EditConflictError, type ProjectTools, type PreparedEdit } from '../proj
 import type { AgentContext } from './types';
 
 export class EditReview {
-  private pendingEdit?: { name: 'move_file' | 'create_directory' | 'create_file' | 'propose_edit'; ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
+  private pendingEdit?: { name: 'delete_file' | 'move_file' | 'create_directory' | 'create_file' | 'propose_edit'; ids: RunIdentity; proposalId: string; resolve: (decision: EditDecision['decision']) => void };
 
   constructor(
     private readonly emit: AgentContext['emit'],
@@ -26,6 +26,7 @@ export class EditReview {
 
   async review(ids: RunIdentity, edit: PreparedEdit, tools: ProjectTools, signal: AbortSignal, autoApprove: boolean) {
     signal.throwIfAborted();
+    if ('deletion' in edit) autoApprove = false;
     const proposalId = randomUUID();
     let abort: () => void = () => {};
     try {
@@ -33,7 +34,7 @@ export class EditReview {
       const decision = autoApprove ? 'approve' : await new Promise<EditDecision['decision']>((resolve, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
-        this.pendingEdit = { name: 'source' in edit ? 'move_file' : 'original' in edit ? 'propose_edit' : edit.preview.directories ? 'create_directory' : 'create_file', ids, proposalId, resolve };
+        this.pendingEdit = { name: 'deletion' in edit ? 'delete_file' : 'source' in edit ? 'move_file' : 'original' in edit ? 'propose_edit' : edit.preview.directories ? 'create_directory' : 'create_file', ids, proposalId, resolve };
         this.emit({ ...ids, type: 'editPreview', preview: { proposalId, ...edit.preview } });
       });
       signal.throwIfAborted();
@@ -48,6 +49,7 @@ export class EditReview {
         }
       }
       this.emit({ ...ids, type: 'editOutcome', path: edit.preview.path, outcome });
+      if ('deletion' in edit) return { status: outcome, deleted: outcome === 'applied', path: edit.preview.path };
       if ('source' in edit) return { status: outcome, moved: outcome === 'applied', path: edit.preview.path, destination: edit.preview.destination };
       if ('parent' in edit) return { status: outcome, created: outcome === 'applied', path: edit.preview.path };
       return { status: outcome, applied: outcome === 'applied',

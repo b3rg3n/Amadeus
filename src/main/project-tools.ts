@@ -20,7 +20,11 @@ interface PreparedMove {
   source: PreparedReplacement['original'];
   destinationParent: PreparedCreation['parent'];
 }
-export type PreparedEdit = PreparedCreation | PreparedReplacement | PreparedMove;
+interface PreparedDeletion {
+  deletion: PreparedReplacement['original'];
+  preview: { trash: true; path: string; line: number; oldText: string; newText: string };
+}
+export type PreparedEdit = PreparedDeletion | PreparedCreation | PreparedReplacement | PreparedMove;
 interface PreparedReplacement {
   preview: { path: string; line: number; oldText: string; newText: string };
   original: { target: string; text: string; info: Stats };
@@ -37,6 +41,7 @@ export const projectToolSchemas = {
   list_files: z.strictObject({ path: pathSchema.optional() }),
   search_text: z.strictObject({ query: z.string().min(1).max(256), path: pathSchema.optional() }),
   read_file: z.strictObject({ path: pathSchema.min(1) }),
+  delete_file: z.strictObject({ path: pathSchema.min(1) }),
   move_file: z.strictObject({ path: pathSchema.min(1), destination: pathSchema.min(1) }),
   create_directory: z.strictObject({ path: pathSchema.min(1) }),
   create_file: z.strictObject({ path: pathSchema.min(1), content: z.string().max(8000) }),
@@ -48,6 +53,7 @@ const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
   read_file: 'Read a text file by its project-relative path.',
+  delete_file: 'Send one project-relative UTF-8 file (max 64 KiB) to the recycle bin. Always requires manual confirmation. Check deleted before reporting success. Never retry via terminal.',
   move_file: 'Rename or move a UTF-8 text file (max 64 KiB). Use project-relative path and destination including filename in an existing directory. Never overwrites. Subject to edit approval. Check moved before reporting success.',
   create_directory: 'Create a project-relative directory including missing parents, subject to edit approval. Check created or alreadyExists before using the directory.',
   create_file: 'Create a new UTF-8 text file in an existing project directory. Use a project-relative path and full content. Never overwrites. Subject to edit approval. Check created before reporting success.',
@@ -82,7 +88,7 @@ function parts(path: string): string[] {
 }
 
 export class ProjectTools {
-  constructor(private readonly root: string) {}
+  constructor(private readonly root: string, private readonly trashItem?: (target: string) => Promise<void>) {}
 
   async workingDirectory(): Promise<string> {
     return (await this.resolve('')).target;
@@ -96,6 +102,7 @@ export class ProjectTools {
         const text = await this.read(path, signal);
         return { path, text: text.slice(0, MAX_RESULT_CHARS), truncated: text.length > MAX_RESULT_CHARS };
       }
+      case 'delete_file': return (await this.previewDeletion(input, signal)).preview;
       case 'move_file': return (await this.previewMove(input, signal)).preview;
       case 'create_directory': return (await this.previewDirectory(input, signal)).preview;
       case 'create_file': return (await this.previewCreation(input, signal)).preview;
@@ -241,6 +248,13 @@ export class ProjectTools {
     }
   }
 
+  async previewDeletion(input: unknown, signal: AbortSignal): Promise<PreparedDeletion> {
+    signal.throwIfAborted();
+    const { path } = projectToolSchemas.delete_file.parse(input);
+    const deletion = await this.readSnapshot(path, signal);
+    return { deletion, preview: { trash: true, path, line: 1, oldText: deletion.text, newText: '' } };
+  }
+
   async previewMove(input: unknown, signal: AbortSignal): Promise<PreparedMove> {
     signal.throwIfAborted();
     const { path, destination } = projectToolSchemas.move_file.parse(input);
@@ -287,9 +301,18 @@ export class ProjectTools {
     if ('source' in edit) return this.applyMove(edit, signal);
     if ('parent' in edit) return this.applyCreation(edit, signal);
     const current = await this.readSnapshot(edit.preview.path, signal).catch(() => { throw new EditConflictError(); });
-    const { original, replacement } = edit;
+    const original = 'deletion' in edit ? edit.deletion : edit.original;
     const { target, info } = current;
     if (target !== original.target || current.text !== original.text || !sameFile(info, original.info)) throw new EditConflictError();
+    if ('deletion' in edit) {
+      if (!this.trashItem) throw new Error('Recycle bin unavailable');
+      try {
+        if (!matchesSnapshot(original)) throw new EditConflictError();
+      } catch { throw new EditConflictError(); }
+      signal.throwIfAborted();
+      return this.trashItem(target);
+    }
+    const { replacement } = edit;
     const temporary = join(dirname(target), `.amadeus-edit-${randomUUID()}.tmp`);
     signal.throwIfAborted();
     const staged = openSync(temporary, 'wx', info.mode & 0o777);

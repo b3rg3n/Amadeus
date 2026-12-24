@@ -509,7 +509,7 @@ app.whenReady().then(async () => {
         if (!provider || provider.id !== providerId || !project.path) {
           return false;
         }
-        projectTools = new ProjectTools(project.path);
+        projectTools = new ProjectTools(project.path, target => shell.trashItem(target));
       }
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const storedRequest = await workspace.beginChat(request.data);

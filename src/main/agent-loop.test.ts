@@ -492,3 +492,48 @@ it.each(['approve', 'reject', 'conflict', 'edits', 'exists', 'outside'] as const
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.each(['applied', 'rejected', 'conflict', 'failed', 'protected', 'folder'] as const)('delete_file: %s', async scenario => {
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-trash-'));
+  try {
+    const path = scenario === 'protected' ? '.env' : 'example.txt';
+    const cwd = await realpath(root);
+    const file = join(cwd, path);
+    if (scenario === 'folder') await mkdir(file);
+    else await writeFile(file, 'content');
+    const trash = vi.fn(async (target: string) => {
+      if (scenario === 'failed') throw new Error('unavailable');
+      if (target !== file) throw new Error('Unexpected path');
+      await rm(target);
+    });
+    const fetchRequest = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{
+        index: 0, type: 'function', id: 'trash', function: { name: 'delete_file', arguments: JSON.stringify({ path }) },
+      }] } }))
+      .mockResolvedValueOnce(stream({ delta: { content: 'Result.' }, finish_reason: 'stop' }));
+    const { input, events, runner } = fixture(fetchRequest);
+    runner.start(input, undefined, 'agent', new ProjectTools(cwd, trash), false, 'all');
+    const blocked = scenario === 'folder' || scenario === 'protected';
+    if (!blocked) {
+      await vi.waitFor(() => expect(events.at(-1)?.type).toBe('editPreview'));
+      const event = events.at(-1);
+      if (event?.type !== 'editPreview') throw new Error('Missing preview');
+      expect(event.preview).toMatchObject({ trash: true, path, oldText: 'content' });
+      expect(trash).not.toHaveBeenCalled();
+      if (scenario === 'conflict') await writeFile(file, 'changed');
+      runner.decideEdit({ sessionId: input.sessionId, runId: input.runId, proposalId: event.preview.proposalId,
+        decision: scenario === 'rejected' ? 'reject' : 'approve' });
+    }
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+    const tool = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages.at(-1);
+    const result = JSON.parse(tool.content);
+    expect(result.deleted).toBe(scenario === 'applied');
+    if (!blocked) expect(result.status).toBe(scenario);
+    else expect(events.some(event => event.type === 'editPreview')).toBe(false);
+    expect(trash).toHaveBeenCalledTimes(scenario === 'applied' || scenario === 'failed' ? 1 : 0);
+    if (scenario === 'applied') await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    else if (scenario !== 'folder') expect(await readFile(file, 'utf8')).toBe(scenario === 'conflict' ? 'changed' : 'content');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

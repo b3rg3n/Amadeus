@@ -18,7 +18,7 @@ export function toolLog(name: string, raw: string, result: Record<string, unknow
   const failed = Boolean(result.error) || result.status === 'failed' || (exit !== undefined && exit !== 0);
   const status = result.status === 'rejected' ? 'Отклонено' : result.status === 'conflict' ? 'Конфликт версий'
     : failed ? 'Ошибка' : result.alreadyExists ? 'Уже существует' : result.created ? 'Создано'
-    : result.moved ? 'Перемещено' : result.applied ? 'Применено' : exit !== undefined ? 'Команда завершена' : 'Результат получен';
+    : result.deleted ? 'В корзине' : result.moved ? 'Перемещено' : result.applied ? 'Применено' : exit !== undefined ? 'Команда завершена' : 'Результат получен';
   if (terminal) {
     let command: unknown;
     try { command = JSON.parse(raw)?.command; } catch { /* Invalid arguments are reported by the tool. */ }

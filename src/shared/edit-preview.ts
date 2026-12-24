@@ -8,6 +8,7 @@ export interface EditPreview {
   proposalId: string;
   path: string;
   line: number;
+  trash?: boolean;
   create?: boolean;
   destination?: string;
   directories?: string[];
