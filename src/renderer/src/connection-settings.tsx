@@ -1,0 +1,57 @@
+import { useState } from 'react';
+import type { ConnectionProfile } from '../../shared/connections';
+import { LM_STUDIO_BASE_URL, saveCompatibleSchema } from '../../shared/compatible-provider';
+import { ApiKeyRow } from './api-key-row';
+
+const labels = {
+  none: 'Ключ не сохранён.', encrypted: 'Ключ хранится на устройстве в зашифрованном виде.',
+  memory: 'Ключ хранится только до закрытия приложения.', unavailable: 'Ключ недоступен. Его можно заменить или удалить.',
+};
+
+export function ConnectionSettings({ row, disabled, setBusy, onSaved }: {
+  row: ConnectionProfile; disabled: boolean; setBusy: (busy: boolean) => void;
+  onSaved: (profile: ConnectionProfile, removed: boolean) => Promise<void>;
+}) {
+  const [busy, pending] = useState(false);
+  const [error, report] = useState('');
+  const local = row.fields === 'local';
+  const title = local ? 'LM Studio' : row.name;
+  const hasKey = !row.replace && row.storage !== 'none';
+  async function save(form: HTMLFormElement, remove = false) {
+    if (disabled || busy || row.unavailable) return;
+    const data = new FormData(form);
+    const key = remove ? null : String(data.get('key') ?? '').trim();
+    const fields = local ? { previousId: row.id, name: String(data.get('name')), baseURL: String(data.get('baseURL')) } : {};
+    if (local && !remove) {
+      const parsed = saveCompatibleSchema.safeParse({ name: fields.name, baseURL: fields.baseURL,
+        apiType: 'lm-studio', useKey: hasKey || !!key, key: key || undefined });
+      if (!parsed.success) return report(parsed.error.issues.find(i => i.path[0] === 'baseURL')?.message ?? 'Проверьте название и ключ.');
+      if (hasKey && !key && (row.storage === 'unavailable' || parsed.data.baseURL !== row.baseURL)) return report('Введите ключ для этого адреса.');
+    }
+    pending(true);
+    setBusy(true);
+    report('');
+    try {
+      const next = await window.amadeus.saveConnection({ slot: row.slot, key, ...fields });
+      form.reset();
+      await onSaved(next, remove);
+    } catch { report('Не удалось изменить подключение. Проверьте настройки и ключ.'); }
+    finally { pending(false); setBusy(false); }
+  }
+  return <section className="settings-api-card">
+    <form className="session-dialog-form" onSubmit={event => { event.preventDefault(); void save(event.currentTarget); }}>
+      <fieldset className="compatible-fields" disabled={disabled || busy || row.unavailable}>
+        <ApiKeyRow name={title} optional={local} busy={busy} hasKey={hasKey} onRemove={form => void save(form, true)} />
+        {local ? <>
+          <label>Название<input name="name" required maxLength={80} defaultValue={row.replace ? title : row.name} /></label>
+          <label>Базовый URL<input name="baseURL" required maxLength={2048} defaultValue={row.replace ? LM_STUDIO_BASE_URL : row.baseURL} /></label>
+          {row.replace && <label><input type="checkbox" required /> Заменить профиль «{row.replace}» и его ключ на LM Studio</label>}
+          <p>Запустите сервер LM Studio. Появятся только загруженные чат-модели.</p>
+          {hasKey && <p>Оставьте поле пустым, чтобы сохранить ключ для прежнего адреса.</p>}
+        </> : <p>Адрес API: <code>{row.baseURL}</code></p>}
+        {row.unavailable ? <p role="alert">Не удалось прочитать настройки подключения.</p> : !row.replace && <p role="status">{labels[row.storage]}</p>}
+        {error && <p role="alert">{error}</p>}
+      </fieldset>
+    </form>
+  </section>;
+}

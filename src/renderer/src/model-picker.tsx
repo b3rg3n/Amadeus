@@ -1,14 +1,14 @@
 import { providerMessages } from '../../shared/provider-errors';
 import { useEffect, useState } from 'react';
 import { type ModelCatalogResult } from '../../shared/model-catalog';
-import type { CompatibleProfile } from '../../shared/compatible-provider';
+import type { ConnectionProfile } from '../../shared/connections';
 
 interface ModelPickerProps {
   selectedId: string;
   onSelect: (id: string) => void;
   onCatalogChange: (catalog?: ModelCatalogResult) => void;
   disabled: boolean;
-  profile?: CompatibleProfile;
+  profile: ConnectionProfile;
 }
 
 export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
@@ -21,18 +21,18 @@ export function ModelPicker({ selectedId, onSelect, onCatalogChange, disabled, p
       setResult(next);
       onCatalogChange(next);
     }
-    const request = profile ? window.amadeus.listCompatibleModels(profile.id) : window.amadeus.listPlusVibeModels();
-    void request.then(finish, () => finish({ ok: false, reason: 'unavailable' }));
+    if (!profile.id) return;
+    void window.amadeus.providerModels(profile.id).then(finish, () => finish({ ok: false, reason: 'unavailable' }));
     return () => { ignore = true; };
   }, []);
 
   const models = result?.ok ? result.models : [];
-  const local = profile?.apiType === 'lm-studio';
-  const manual = profile && !local && !models.length;
+  const local = profile.fields === 'local' && !profile.replace;
+  const manual = profile.manualModel && !models.length;
   let status = '';
   if (!result) status = 'Загружаем модели…';
   else if (!result.ok) status = providerMessages[result.reason] + (manual && result.reason === 'unavailable' ? ' Введите ID модели вручную.' : '');
-  else if (!models.length) status = local ? 'Нет загруженных чат-моделей. Загрузите модель в LM Studio и обновите список.' : profile ? 'Список пуст. Введите ID модели вручную.' : 'Нет доступных чат-моделей.';
+  else if (!models.length) status = local ? 'Нет загруженных чат-моделей. Загрузите модель в LM Studio и обновите список.' : manual ? 'Список пуст. Введите ID модели вручную.' : 'Нет доступных чат-моделей.';
 
   return (
     <div className="model-picker">

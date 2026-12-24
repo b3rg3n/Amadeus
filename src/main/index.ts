@@ -23,17 +23,11 @@ import {
   COPY_TEXT_CHANNEL,
   STOP_CHAT_CHANNEL,
   DECIDE_EDIT_CHANNEL,
-  LIST_PLUSVIBE_MODELS_CHANNEL,
-  LIST_PLUSVIBE_PRICING_CHANNEL,
-  POLZA_PROFILE_CHANNEL,
-  LOAD_COMPATIBLE_PROFILE_CHANNEL,
-  SAVE_COMPATIBLE_PROFILE_CHANNEL,
-  LIST_COMPATIBLE_MODELS_CHANNEL,
+  CONNECTIONS_CHANNEL, SAVE_CONNECTION_CHANNEL, PROVIDER_MODELS_CHANNEL, LIST_PLUSVIBE_PRICING_CHANNEL,
   SET_BILLING_PROVIDER_CHANNEL,
   REFRESH_BILLING_CHANNEL,
   BILLING_CHANNEL,
   LIST_BILLING_HISTORY_CHANNEL,
-  LOAD_PLUSVIBE_CONNECTION_CHANNEL,
   DISCORD_STATUS_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
@@ -47,8 +41,6 @@ import {
   SESSION_TITLE_CHANNEL,
   HISTORY_ERROR_CHANNEL,
   NATIVE_DIALOG_CHANNEL,
-  REMOVE_PLUSVIBE_KEY_CHANNEL,
-  SAVE_PLUSVIBE_KEY_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
@@ -77,7 +69,7 @@ import { generationsQuerySchema } from '../shared/plusvibe-generations';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { allowsProjectTools } from '../shared/model-catalog';
 import { PolzaStore } from './polza-store';
-import { POLZA_PROFILE, compatibleProfileIdSchema } from '../shared/compatible-provider';
+import { connectionSettings } from './providers/connections';
 import { CompatibleProfileStore } from './compatible-profile-store';
 
 const SOLID_BACKGROUND = '#101114';
@@ -192,51 +184,22 @@ app.whenReady().then(async () => {
     }
     return saved;
   });
-  ipcMain.handle(LOAD_PLUSVIBE_CONNECTION_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return plusVibe.loadConnection();
+  const connections = connectionSettings(plusVibe, polza, compatible, id => {
+    if (!id) return providers.invalidateProfile();
+    providers.invalidate(id);
+    keyChanged(id);
   });
-  ipcMain.handle(SAVE_PLUSVIBE_KEY_CHANNEL, async (event, input: unknown) => {
+  ipcMain.handle(CONNECTIONS_CHANNEL, event => {
     assertTrustedSender(event);
-    const connection = await plusVibe.saveKey(input);
-    providers.invalidate(PLUSVIBE_PROFILE.id);
-    keyChanged(PLUSVIBE_PROFILE.id);
-    return connection;
+    return connections.list();
   });
-  ipcMain.handle(REMOVE_PLUSVIBE_KEY_CHANNEL, async (event) => {
+  ipcMain.handle(SAVE_CONNECTION_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
-    const connection = await plusVibe.removeKey();
-    providers.invalidate(PLUSVIBE_PROFILE.id);
-    keyChanged(PLUSVIBE_PROFILE.id);
-    return connection;
+    return connections.save(input);
   });
-  ipcMain.handle(LIST_PLUSVIBE_MODELS_CHANNEL, (event) => {
+  ipcMain.handle(PROVIDER_MODELS_CHANNEL, (event, id: unknown) => {
     assertTrustedSender(event);
-    return providers.refresh(PLUSVIBE_PROFILE.id);
-  });
-  ipcMain.handle(POLZA_PROFILE_CHANNEL, async (event, key: unknown) => {
-    assertTrustedSender(event);
-    if (key !== undefined) {
-      if (key === null) await polza.remove();
-      else await polza.save(key);
-      providers.invalidate(POLZA_PROFILE.id);
-      keyChanged(POLZA_PROFILE.id);
-    }
-    return polza.profile();
-  });
-  ipcMain.handle(LOAD_COMPATIBLE_PROFILE_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return compatible.load();
-  });
-  ipcMain.handle(SAVE_COMPATIBLE_PROFILE_CHANNEL, async (event, input: unknown) => {
-    assertTrustedSender(event);
-    const profile = await compatible.save(input);
-    providers.invalidateProfile();
-    return profile;
-  });
-  ipcMain.handle(LIST_COMPATIBLE_MODELS_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    const id = compatibleProfileIdSchema.parse(input);
+    if (typeof id !== 'string' || !id || id.length > 128) throw new Error('Некорректный ID');
     return providers.refresh(id);
   });
 

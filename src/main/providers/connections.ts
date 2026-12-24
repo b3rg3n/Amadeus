@@ -1,0 +1,83 @@
+import { z } from 'zod';
+import { PLUSVIBE_PROFILE, apiKeySchema } from '../../shared/plusvibe';
+import { POLZA_PROFILE, LM_STUDIO_BASE_URL, saveCompatibleSchema, type CompatibleProfile } from '../../shared/compatible-provider';
+import type { ConnectionProfile } from '../../shared/connections';
+import type { CompatibleProfileStore } from '../compatible-profile-store';
+import type { PolzaStore } from '../polza-store';
+import type { PlusVibeKeyStore } from '../plusvibe-key-store';
+
+const change = z.strictObject({
+  slot: z.string(), key: apiKeySchema.nullable().or(z.literal('')),
+  previousId: z.uuid().optional(), name: z.string().optional(), baseURL: z.string().optional(),
+});
+
+export function localRow(profile?: CompatibleProfile): ConnectionProfile {
+  const local = !profile || profile.apiType === 'lm-studio';
+  return {
+    slot: 'compatible', id: profile?.id, name: profile?.name ?? 'LM Studio',
+    baseURL: profile?.baseURL ?? LM_STUDIO_BASE_URL, fields: 'local',
+    storage: !profile?.useKey ? 'none' : profile.temporaryKey ? 'memory' : profile.hasKey ? 'encrypted' : 'unavailable',
+    billing: false, manualModel: !local, activateOnSave: true,
+    replace: local ? undefined : profile.name,
+    search: local ? { name: PLUSVIBE_PROFILE.name, defaultMode: 'off',
+      hint: 'Поисковая фраза уйдёт во внешний сервис PlusVibeAPI. Нужен его ключ.' } : undefined,
+  };
+}
+
+export function connectionSettings(
+  plus: Pick<PlusVibeKeyStore, 'loadConnection' | 'saveKey' | 'removeKey'>,
+  polza: Pick<PolzaStore, 'loadStorage' | 'save' | 'remove'>,
+  compatible: Pick<CompatibleProfileStore, 'load' | 'save'>,
+  changed: (id?: string) => void,
+) {
+  const fixed = [
+    {
+      slot: 'plusvibe', profile: PLUSVIBE_PROFILE, manualModel: false, activateOnSave: false,
+      storage: async () => (await plus.loadConnection()).keyStorage,
+      write: (key: string | null) => key === null ? plus.removeKey() : plus.saveKey(key),
+    },
+    {
+      slot: 'polza', profile: POLZA_PROFILE, manualModel: true, activateOnSave: true,
+      hint: 'Только для моделей с подтверждённой поддержкой инструментов.',
+      storage: () => polza.loadStorage(),
+      write: (key: string | null) => key === null ? polza.remove() : polza.save(key),
+    },
+  ];
+  async function cloudRow(adapter: typeof fixed[number]): Promise<ConnectionProfile> {
+    const { id, name, baseURL } = adapter.profile;
+    const storage = await adapter.storage().catch(() => undefined);
+    return {
+      slot: adapter.slot, id, name, baseURL, fields: 'key', billing: true,
+      storage: storage ?? 'unavailable', unavailable: !storage,
+      manualModel: adapter.manualModel, activateOnSave: adapter.activateOnSave,
+      search: { name, defaultMode: 'auto', hint: adapter.hint },
+    };
+  }
+  return {
+    list: () => Promise.all([...fixed.map(cloudRow), compatible.load().then(localRow, () => ({ ...localRow(), unavailable: true }))]),
+    async save(input: unknown): Promise<ConnectionProfile> {
+      const result = change.safeParse(input);
+      if (!result.success) throw new Error('Некорректные настройки подключения');
+      const { slot, key, previousId, name, baseURL } = result.data;
+      const adapter = fixed.find(item => item.slot === slot);
+      if (adapter) {
+        if (key === '' || name !== undefined || baseURL !== undefined || previousId !== undefined) throw new Error('Ожидался только ключ');
+        await adapter.write(key);
+        changed(adapter.profile.id);
+        return cloudRow(adapter);
+      }
+      if (slot !== 'compatible') throw new Error('Неизвестное подключение');
+      const old = await compatible.load();
+      if (old?.id !== previousId || (key === null && old?.apiType !== 'lm-studio')) throw new Error('Профиль изменился');
+      const parsed = saveCompatibleSchema.safeParse({
+        name: key === null ? old?.name : name, baseURL: key === null ? old?.baseURL : baseURL,
+        apiType: 'lm-studio', key: key || undefined,
+        useKey: key !== null && Boolean(key || (old?.apiType === 'lm-studio' && old.useKey)),
+      });
+      if (!parsed.success) throw new Error('Некорректный локальный профиль');
+      const profile = await compatible.save(parsed.data);
+      changed();
+      return localRow(profile);
+    },
+  };
+}
