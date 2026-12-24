@@ -383,7 +383,7 @@ app.whenReady().then(async () => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
     }
-  }, undefined, undefined, undefined, async (command, signal, cwd) => {
+  }, undefined, undefined, async (command, signal, cwd) => {
     const result = await withNativeDialog(() => dialog.showMessageBox(window, {
       type: 'question', title: 'Разрешение на запуск команды',
       message: cwd ? 'Модель запрашивает запуск команды PowerShell' : `Модель запрашивает запуск ${command}.exe`,

@@ -6,20 +6,21 @@ export async function handleWeb(ctx: AgentContext, name: string, input: unknown)
   const { run } = ctx;
   const { ids, controller: { signal } } = run;
   if (name === webSearchTool.function.name) {
-    if (run.search !== 'plusvibe') return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
+    const search = run.search;
+    if (!search || search.kind !== 'external') return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
     if (run.searched) return JSON.stringify({ error: 'Один веб-поиск на сообщение. Используй уже полученные результаты.' });
     const parsed = webSearchSchema.safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
     try {
       const result = await ctx.invokeTool(ids, name, (runSignal) => {
         run.searched = true;
-        ctx.activity(ids, 'Поиск в интернете через PlusVibeAPI');
-        return ctx.searchWeb(parsed.data.query, runSignal);
+        ctx.activity(ids, `Поиск в интернете через ${search.name}`);
+        return search.execute(parsed.data.query, runSignal);
       });
       return JSON.stringify(result);
     } catch {
       signal.throwIfAborted();
-      return JSON.stringify({ error: 'Не удалось выполнить поиск через PlusVibeAPI.' });
+      return JSON.stringify({ error: `Не удалось выполнить поиск через ${search.name}.` });
     }
   }
   const parsed = webFetchSchema.safeParse(input);

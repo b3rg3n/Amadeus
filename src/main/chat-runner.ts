@@ -8,7 +8,6 @@ import { AgentLimitError, streamOpenAIChat } from './openai-chat';
 import { classifyProviderError } from './openai-client';
 import { assertToolAllowed } from './tool-permissions';
 import { webFetch } from './web-fetch';
-import { webSearch } from './web-search';
 import { runProjectCommand, runSystemCommand } from './system-command';
 import { complete } from './agent/completion-loop';
 import { EditReview } from './agent/edit-review';
@@ -25,7 +24,6 @@ export class ChatRunner {
     private readonly emit: (event: ChatEvent) => void,
     private readonly stream = streamOpenAIChat,
     private readonly fetchPage = webFetch,
-    private readonly searchWeb = webSearch,
     private readonly confirmCommand: (command: string, signal: AbortSignal, cwd?: string) => Promise<boolean> = async () => false,
     private readonly executeCommand = runSystemCommand,
     private readonly executeProjectCommand = runProjectCommand,
@@ -84,12 +82,7 @@ export class ChatRunner {
       if (key !== undefined) {
         await complete({
           run, edits: this.edits, emit: this.emit, activity: this.activity.bind(this),
-          invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage, searchWeb: async (query, signal) => {
-            const searchKey = connection ? await this.loadKey() : key;
-            signal.throwIfAborted();
-            if (!searchKey) return { error: 'PlusVibeAPI search requires a PlusVibeAPI key.' };
-            return this.searchWeb(query, searchKey, signal);
-          },
+          invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage,
           confirmCommand: this.confirmCommand, executeCommand: this.executeCommand,
           executeProjectCommand: this.executeProjectCommand,
         }, this.stream, key, request, connection?.baseURL ?? PLUSVIBE_PROFILE.baseURL, connection ? connection.generation : plusVibeGeneration);

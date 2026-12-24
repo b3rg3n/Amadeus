@@ -2,7 +2,7 @@ import type { ChatActivity, ChatEvent, RunIdentity } from '../../shared/chat';
 import type { AutoApproval, ChatMode } from '../../shared/chat-mode';
 import type { ProjectTools } from '../project-tools';
 import type { webFetch } from '../web-fetch';
-import type { webSearch } from '../web-search';
+import type { SearchStrategy } from '../providers/search';
 import type { runProjectCommand, runSystemCommand } from '../system-command';
 import type { EditReview } from './edit-review';
 
@@ -13,7 +13,7 @@ export type ActiveRun = {
   mode: ChatMode;
   plainChat: boolean;
   projectTools?: ProjectTools;
-  search: false | 'plusvibe' | 'polza';
+  search: SearchStrategy;
   searched: boolean;
   autoApproval: AutoApproval;
 };
@@ -25,7 +25,6 @@ export interface AgentContext {
   invokeTool<T>(ids: RunIdentity, name: unknown, invoke: (signal: AbortSignal) => T): T;
   edits: EditReview;
   fetchPage: typeof webFetch;
-  searchWeb: (query: string, signal: AbortSignal) => ReturnType<typeof webSearch>;
   confirmCommand: (command: string, signal: AbortSignal, cwd?: string) => Promise<boolean>;
   executeCommand: typeof runSystemCommand;
   executeProjectCommand: typeof runProjectCommand;

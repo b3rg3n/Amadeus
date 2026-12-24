@@ -14,7 +14,7 @@ import { executeTool } from './tool-executor';
 export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
-    : run.mode === 'chat' || run.mode === 'web' ? (run.search === 'plusvibe' && !run.searched ? [webFetchTool, webSearchTool] : [webFetchTool])
+    : run.mode === 'chat' || run.mode === 'web' ? (run.search && run.search.kind === 'external' && !run.searched ? [webFetchTool, webSearchTool] : [webFetchTool])
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
@@ -29,7 +29,12 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
     let continuation = false;
     let receiving = false;
-    for await (const event of stream(key, request, signal, undefined, baseURL, tools && { messages, tools: run.searched ? tools.filter(tool => tool !== webSearchTool) : tools, adapter, serverSearch: run.search === 'polza' && round === 1 })) {
+    const options = tools && {
+      messages, adapter,
+      tools: run.searched ? tools.filter(tool => tool !== webSearchTool) : tools,
+      serverSearch: run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
+    };
+    for await (const event of stream(key, request, signal, undefined, baseURL, options)) {
       signal.throwIfAborted();
       if (event.type === 'toolWarning') {
         activity(run.ids, event.text);

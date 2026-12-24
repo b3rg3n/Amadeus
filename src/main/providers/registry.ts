@@ -1,6 +1,6 @@
 import type { GenerationAdapter } from './generation';
 import { type ModelCatalogResult } from '../../shared/model-catalog';
-import type { ActiveRun } from '../agent/types';
+import type { SearchStrategy } from './search';
 
 export interface ProviderConnection {
   baseURL: string;
@@ -12,7 +12,7 @@ export interface AIProvider {
   readonly generation?: GenerationAdapter;
   readonly local?: boolean;
   readonly billing?: 'plusvibe' | 'polza';
-  search(toolsConfirmed: boolean): ActiveRun['search'];
+  search(toolsConfirmed: boolean): SearchStrategy;
   connect(): Promise<ProviderConnection>;
   listModels(connection: ProviderConnection): Promise<ModelCatalogResult>;
 }

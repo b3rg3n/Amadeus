@@ -19,12 +19,12 @@ it('keeps cloud connections and search policies separate', async () => {
   const { providers, plus, polza, compatible } = fixture();
   const first = await providers.prepare(PLUSVIBE_PROFILE.id, 'm');
   expect(first.connection).toEqual({ baseURL: PLUSVIBE_PROFILE.baseURL, key: 'first' });
-  expect(first.provider.search(false)).toBe('plusvibe');
+  expect(first.provider.search(false)).toMatchObject({ kind: 'external' });
   expect(polza.credentials).not.toHaveBeenCalled();
   const second = await providers.prepare(POLZA_PROFILE.id, 'm');
   expect(second.connection.key).toBe('second');
   expect(second.provider.search(false)).toBe(false);
-  expect(second.provider.search(true)).toBe('polza');
+  expect(second.provider.search(true)).toMatchObject({ kind: 'server' });
   expect(plus.loadKey).toHaveBeenCalledTimes(1);
   expect(compatible.load).not.toHaveBeenCalled();
 });

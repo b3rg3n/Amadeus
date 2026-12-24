@@ -1,4 +1,4 @@
-import { polzaGeneration } from './providers/generation';
+import { polzaSearch } from './providers/polza-search';
 import { randomUUID } from 'node:crypto';
 import { mkdir, stat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,14 +9,14 @@ import { ChatRunner } from './chat-runner';
 import { streamOpenAIChat } from './openai-chat';
 import { ProjectTools } from './project-tools';
 import { webFetch } from './web-fetch';
-import { webSearch } from './web-search';
+import { plusVibeSearch, requestPlusVibeSearch as webSearch } from './providers/plusvibe-search';
 import { runProjectCommand, runSystemCommand } from './system-command';
 
-function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch, searchWeb?: typeof webSearch) {
+function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch) {
   const input: ChatRequest = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'fixture/model', messages: [{ role: 'user', content: 'Read the project file' }] };
   const events: ChatEvent[] = [];
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
-    (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round), fetchPage, searchWeb);
+    (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round), fetchPage);
   return { input, events, runner };
 }
 
@@ -66,7 +66,7 @@ it.each([true, false])('winver запускается только после п
   const execute = vi.fn<typeof runSystemCommand>().mockResolvedValue(result);
   const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
     (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round),
-    undefined, undefined, confirmCommand, execute);
+    undefined, confirmCommand, execute);
   runner.start(input, undefined, 'commands');
   await vi.waitFor(() => expect(confirmCommand).toHaveBeenCalledExactlyOnceWith('winver', expect.any(AbortSignal)));
   expect(execute).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled
     const execute = vi.fn<typeof runProjectCommand>().mockResolvedValue(result);
     const runner = new ChatRunner(async () => 'fixture-key', (event) => events.push(event),
       (key, request, signal, _, baseURL, round) => streamOpenAIChat(key, request, signal, fetchRequest, baseURL, round),
-      undefined, undefined, confirmCommand, undefined, execute);
+      undefined, confirmCommand, undefined, execute);
     const autoApproval = decision === 'edits' || decision === 'commands' || decision === 'all' ? decision : 'ask';
     runner.start(input, undefined, decision === 'plan' ? 'plan' : 'agent', new ProjectTools(cwd), false, decision === 'plan' ? 'all' : autoApproval);
     await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalled());
@@ -188,8 +188,9 @@ it.each(['polza', 'plusvibe'] as const)('поиск в чате: изоляци�
       id: 'one', index: 0, type: 'function', function: { name: 'search_public_web', arguments: '{"query":"test"}' },
     }] } }))
     .mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
-  const { runner, input, events } = fixture(fetchRequest, undefined, searchWeb);
-  runner.start(input, { generation: polza ? polzaGeneration : undefined, baseURL: polza ? 'https://polza.ai/api/v1' : 'http://localhost:1234/v1', key: polza ? 'polza-key' : null }, 'chat', undefined, search);
+  const { runner, input, events } = fixture(fetchRequest);
+  runner.start(input, { baseURL: polza ? 'https://polza.ai/api/v1' : 'http://localhost:1234/v1', key: polza ? 'polza-key' : null }, 'chat', undefined,
+    polza ? polzaSearch : plusVibeSearch(async () => 'fixture-key', searchWeb));
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const [first, second] = fetchRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
   if (polza) {
@@ -212,8 +213,8 @@ it.each([true, false])('поиск требует согласия и выпол
       id, index, type: 'function', function: { name: 'search_public_web', arguments: '{"query":" Electron "}' },
     })) } }))
     .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
-  const { runner, input, events } = fixture(fetchRequest, undefined, searchWeb);
-  runner.start(input, undefined, 'web', undefined, enabled && 'plusvibe');
+  const { runner, input, events } = fixture(fetchRequest);
+  runner.start(input, undefined, 'web', undefined, enabled && plusVibeSearch(async () => 'fixture-key', searchWeb));
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const first = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
   expect(first.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(enabled ? ['web_fetch', 'search_public_web'] : ['web_fetch']);

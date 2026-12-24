@@ -1,3 +1,4 @@
+import type { ServerSearch } from './providers/search';
 import { MAX_TOOL_CALLS, type ChatEvent, type ChatMessage, type ChatRequest } from '../shared/chat';
 import type { GenerationAdapter } from './providers/generation';
 import { createOpenAIClient } from './openai-client';
@@ -9,7 +10,7 @@ interface ToolRound {
   messages: ChatCompletionMessageParam[];
   tools: ChatCompletionTool[];
   adapter?: GenerationAdapter;
-  serverSearch: boolean;
+  serverSearch?: ServerSearch;
 }
 
 type StreamEvent = Extract<ChatEvent, { type: 'text' | 'usage' }>
@@ -52,7 +53,7 @@ export async function* streamOpenAIChat(
     messages: round?.messages ?? messages.map(toCompletionMessage),
     stream: true, stream_options: { include_usage: true },
     ...(round && { tools: round.tools, tool_choice: 'auto' }),
-    ...(round?.serverSearch && round.adapter?.serverSearch?.(round.tools)),
+    ...(round?.serverSearch?.configure(round.tools)),
   }, { signal }).withResponse();
   const warning = round?.adapter?.warning?.(response.headers);
   if (warning) yield { type: 'toolWarning', text: warning };
@@ -62,7 +63,7 @@ export async function* streamOpenAIChat(
   const calls = new Map<number, ChatCompletionMessageFunctionToolCall>();
   for await (const chunk of stream) {
     signal.throwIfAborted();
-    const notice = round?.serverSearch && round.adapter?.searchEvent?.(chunk);
+    const notice = round?.serverSearch?.searchEvent?.(chunk);
     if (notice) yield { type: 'toolWarning', text: notice };
     const choice = chunk.choices?.find((item) => item.index === 0);
     if (typeof choice?.delta?.content === 'string' && choice.delta.content) {
