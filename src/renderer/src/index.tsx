@@ -28,7 +28,11 @@ const settingsTabs = [
   { id: 'dictation', label: 'Диктовка' },
 ] as const;
 
+import { EditorPanel } from './editor/editor-panel';
+
 function App() {
+  const [editorState, setEditorState] = useState<'initial' | 'hidden' | 'open'>('initial');
+  const editorOpen = editorState === 'open';
   const [dialogLayer, setDialogLayer] = useState<HTMLDivElement | null>(null);
   const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -357,9 +361,14 @@ function App() {
             <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
             <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
           </div>
+          <button type="button" className="editor-toggle" aria-pressed={editorOpen}
+            onClick={() => setEditorState(editorOpen ? 'hidden' : 'open')}>Редактор</button>
           {!compatibleLoading && provider !== 'compatible' && <Billing key={provider} polza={provider === 'polza'} connectionRevision={provider === 'polza' ? compatibleRevision : connectionRevision} />}
         </header>
 
+        <div className={editorOpen ? 'workspace-body with-editor' : 'workspace-body'}>
+          {editorState !== 'initial' && <EditorPanel visible={editorOpen} />}
+          <div className="workspace-chat">
         <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
@@ -469,6 +478,8 @@ function App() {
             </div>
           </form>
         </footer>
+          </div>
+        </div>
       </main>
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />
