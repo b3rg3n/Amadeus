@@ -173,9 +173,24 @@ code {
   background: var(--panel-fill);
 }
 
-/* Switch layouts once, without resizing Monaco on every animation frame. */
+/* Release the space immediately. Only the visual slide is animated. */
+.sidebar {
+  transition: transform var(--panel-motion) cubic-bezier(.2,.75,.25,1),
+              visibility 0s;
+}
 .sidebar[inert] {
-  display: none;
+  transition-delay: 0s, var(--panel-motion);
+  transform: translateX(calc(-100% - 8px));
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (min-width: 760px) {
+  .app-content > .sidebar[inert] {
+    margin-right: calc(-1 * var(--sidebar-width));
+  }
+  .app-shell[data-interface-style='liquid-glass'] .app-content > .sidebar[inert] {
+    margin-right: calc(-1 * var(--sidebar-width) - 8px);
+  }
 }
 
 .brand {
@@ -1482,7 +1497,7 @@ select option:disabled {
   box-shadow: var(--glass-shadow);
 }
 
-.app-shell[data-interface-style='liquid-glass'] .sidebar:not([inert]) {
+.app-shell[data-interface-style='liquid-glass'] .sidebar {
   margin: 8px;
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -1601,7 +1616,7 @@ select option:disabled {
 }
 
 @media (max-width: 759px) {
-  .app-content > .sidebar:not([inert]) {
+  .app-content > .sidebar {
     position: absolute;
     inset: 0 auto 0 0;
     z-index: 2;
@@ -1610,7 +1625,7 @@ select option:disabled {
     background-color: var(--panel);
     box-shadow: 8px 0 24px #0006;
   }
-  .app-content-with-titlebar > .sidebar:not([inert]) { top: 36px; }
+  .app-content-with-titlebar > .sidebar { top: 36px; }
   .workspace { margin-left: 8px; }
   .sidebar-close { margin-left: auto; flex: none; }
 }

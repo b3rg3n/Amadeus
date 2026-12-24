@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { DEFAULT_SETTINGS, getWindowMaterial, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AppearanceSettings } from './appearance-settings';
@@ -41,6 +42,25 @@ function App() {
   const [compactSidebar, setCompactSidebar] = useState(false);
   const [compactLayout, setCompactLayout] = useState(() => window.matchMedia('(max-width: 759px)').matches);
   const visibleSidebar = compactLayout ? compactSidebar : sidebarOpen;
+  const workspaceRef = useRef<HTMLElement>(null);
+  const slide = useRef<Animation | null>(null);
+  function toggleSidebar() {
+    if (compactLayout) return setCompactSidebar(!compactSidebar);
+    const pane = workspaceRef.current;
+    if (!pane || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return setSidebarOpen(!sidebarOpen);
+    }
+    // FLIP: measure the current visual bounds even if a previous slide is in progress.
+    const before = pane.getBoundingClientRect();
+    slide.current?.cancel();
+    flushSync(() => setSidebarOpen(!sidebarOpen));
+    const after = pane.getBoundingClientRect();
+    if (!after.width) return;
+    slide.current = pane.animate([
+      { transformOrigin: 'left center', transform: `translateX(${before.left - after.left}px) scaleX(${before.width / after.width})` },
+      { transformOrigin: 'left center', transform: 'translateX(0) scaleX(1)' }
+    ], { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)' });
+  }
   useEffect(() => {
     const media = window.matchMedia('(max-width: 759px)');
     const update = () => { setCompactLayout(media.matches); setCompactSidebar(false); };
@@ -354,7 +374,7 @@ function App() {
         </footer>
       </aside>
 
-      <main className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
+      <main ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files') || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
@@ -392,7 +412,7 @@ function App() {
             aria-controls="session-sidebar"
             aria-expanded={visibleSidebar}
             aria-label={visibleSidebar ? 'Свернуть боковую панель' : 'Развернуть боковую панель'}
-            onClick={() => compactLayout ? setCompactSidebar(!compactSidebar) : setSidebarOpen(!sidebarOpen)}
+            onClick={toggleSidebar}
           >
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
               <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
