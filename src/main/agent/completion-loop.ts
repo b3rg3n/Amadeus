@@ -1,0 +1,68 @@
+import { MAX_MODEL_REQUESTS, MAX_TOOL_CALLS, type ChatRequest } from '../../shared/chat';
+import { usesProjectTools } from '../../shared/chat-mode';
+import { AgentLimitError, toCompletionMessage, type streamPlusVibeChat } from '../plusvibe-chat';
+import { toolLog } from '../tool-log';
+import { projectToolDefinitions } from '../project-tools';
+import { webFetchTool } from '../web-fetch';
+import { webSearchTool } from '../web-search';
+import { projectCommandTool, systemCommandTool } from '../system-command';
+import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import type { AgentContext } from './types';
+import { executeTool } from './tool-executor';
+
+export async function complete(ctx: AgentContext, stream: typeof streamPlusVibeChat, key: string | null, request: ChatRequest, baseURL?: string): Promise<void> {
+  const { run, activity, emit } = ctx;
+  const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
+    : run.mode === 'chat' || run.mode === 'web' ? (run.searchAllowed ? [webFetchTool, webSearchTool] : [webFetchTool])
+    : run.mode === 'commands' ? [systemCommandTool]
+    : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+  if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
+  if (tools && run.mode === 'agent' && process.platform === 'win32') tools.push(projectCommandTool);
+  const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
+  const { signal } = run.controller;
+  let used = 0;
+  if ((run.mode === 'web' || run.mode === 'commands') && tools) activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
+
+  for (let round = 1; round <= MAX_MODEL_REQUESTS; round++) {
+    signal.throwIfAborted();
+    activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
+    let continuation = false;
+    let receiving = false;
+    for await (const event of stream(key, request, signal, undefined, baseURL, tools && { messages, tools })) {
+      signal.throwIfAborted();
+      if (event.type === 'toolWarning') {
+        activity(run.ids, event.text);
+        continue;
+      }
+      if (event.type !== 'toolCalls') {
+        if (event.type === 'text' && !receiving) {
+          receiving = true;
+          activity(run.ids, 'Получаем ответ');
+        }
+        if (event.type === 'usage') activity(run.ids, `Токены: вход ${event.inputTokens}, выход ${event.outputTokens}`);
+        emit(event);
+        continue;
+      }
+      if (!tools || continuation) throw new Error('Неожиданный вызов инструмента');
+      if (round === MAX_MODEL_REQUESTS || used + event.calls.length > MAX_TOOL_CALLS) throw new AgentLimitError();
+      used += event.calls.length;
+      continuation = true;
+      // Only tool continuations split the feed. Usage events belong to the preceding round.
+      run.logOffset += event.content.length;
+
+      messages.push({ role: 'assistant', content: event.content || null, tool_calls: event.calls });
+      for (const call of event.calls) {
+        signal.throwIfAborted();
+        const content = await executeTool(ctx, call, key);
+        signal.throwIfAborted();
+        const log = toolLog(call.function.name, call.function.arguments, JSON.parse(content), key);
+        activity(run.ids, log.text, log.tool);
+        messages.push({ role: 'tool', tool_call_id: call.id, content });
+      }
+    }
+    if (!continuation) {
+      if (run.mode === 'web' && used === 0) activity(run.ids, 'Модель ответила без вызова веб-инструментов');
+      return;
+    }
+  }
+}

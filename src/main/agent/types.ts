@@ -1,0 +1,32 @@
+import type { ChatActivity, ChatEvent, RunIdentity } from '../../shared/chat';
+import type { AutoApproval, ChatMode } from '../../shared/chat-mode';
+import type { ProjectTools } from '../project-tools';
+import type { webFetch } from '../web-fetch';
+import type { webSearch } from '../web-search';
+import type { runProjectCommand, runSystemCommand } from '../system-command';
+import type { EditReview } from './edit-review';
+
+export type ActiveRun = {
+  logOffset: number;
+  ids: RunIdentity;
+  controller: AbortController;
+  mode: ChatMode;
+  plainChat: boolean;
+  projectTools?: ProjectTools;
+  searchAllowed: boolean;
+  searched: boolean;
+  autoApproval: AutoApproval;
+};
+
+export interface AgentContext {
+  run: ActiveRun;
+  emit: (event: ChatEvent) => void;
+  activity: (ids: RunIdentity, text: string, tool?: ChatActivity['tool']) => void;
+  invokeTool<T>(ids: RunIdentity, name: unknown, invoke: (signal: AbortSignal) => T): T;
+  edits: EditReview;
+  fetchPage: typeof webFetch;
+  searchWeb: typeof webSearch;
+  confirmCommand: (command: string, signal: AbortSignal, cwd?: string) => Promise<boolean>;
+  executeCommand: typeof runSystemCommand;
+  executeProjectCommand: typeof runProjectCommand;
+}
