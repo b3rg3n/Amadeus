@@ -88,6 +88,12 @@ function App() {
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
   const [accountView, setAccountView] = useState<'profile' | 'chats'>();
   const [account, setAccount] = useState<AccountState>();
+  const [systemName, setSystemName] = useState('Вы');
+  useEffect(() => {
+    void window.amadeus.getSystemName().then(name => {
+      if (name.trim()) setSystemName(name.trim());
+    }).catch(() => {});
+  }, []);
   const accountUser = account?.user;
   const smartOwner = account?.memory?.smart ? account.sync?.owner : undefined;
   useEffect(() => {
@@ -470,7 +476,7 @@ function App() {
           {activeProfile?.billing && <Billing key={providerId} providerId={providerId} />}
         </header>
 
-        <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
+        <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
           {smartOwner && <MemoryCards key={smartOwner} owner={smartOwner} sessionId={mode === 'chat' ? session?.id : undefined} />}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AccountState } from '../../shared/account';
 
 const size = 128;
-export function Avatar({ user }: Pick<AccountState, 'user'>) {
+export function Avatar({ user }: { user?: Pick<NonNullable<AccountState['user']>, 'name' | 'pixels'> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pixels = user?.pixels;
   useEffect(() => {

@@ -1,3 +1,6 @@
+import { Avatar } from './avatar';
+import kurisu from './kurisu.png?inline';
+import type { AccountState } from '../../shared/account';
 import { providerMessages } from '../../shared/provider-errors';
 import type { AnswerStream } from './answer-stream';
 import { memo, useSyncExternalStore, useLayoutEffect, useRef } from 'react';
@@ -89,11 +92,13 @@ const TurnTimeline = memo(function TurnTimeline({ turn, reviewing, stream }: { s
   });
 });
 
-export function SessionFeed({ session, stream, ready, pendingEdit, editOutcome, onEditDecision }: {
+export function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision }: {
+  user?: AccountState['user']; systemName: string;
   session?: Session; stream?: AnswerStream; ready: boolean; pendingEdit?: PendingEdit;
   editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
   onEditDecision: (edit: PendingEdit, decision: EditDecision['decision']) => Promise<void>;
 }) {
+  const author = user ?? { name: systemName };
   const { feedRef, contentRef, atEnd, jumpToEnd } = useFeedScroll();
 
   return (
@@ -105,13 +110,17 @@ export function SessionFeed({ session, stream, ready, pendingEdit, editOutcome, 
           </p>}
           {session?.turns.map((turn) => (
             <div className="chat-turn" key={turn.runId}>
-              <article className="message message-user">
-                <h2 className="visually-hidden">Вы</h2>
-                {turn.prompt.trim() && <p className="chat-text">{turn.prompt}</p>}
-                {!!turn.attachments?.length && <AttachmentList files={turn.attachments} />}
+              <article className="message">
+                <h2 className="message-author user-author">
+                  <bdi>{author.name}</bdi><Avatar user={author} />
+                </h2>
+                <div className="message-user">
+                  {turn.prompt.trim() && <p className="chat-text">{turn.prompt}</p>}
+                  {!!turn.attachments?.length && <AttachmentList files={turn.attachments} />}
+                </div>
               </article>
               <article className="message message-assistant">
-                <h2 className="message-author"><span className="brand-mark message-mark" aria-hidden="true">A</span> Amadeus</h2>
+                <h2 className="message-author"><img className="message-mark" src={kurisu} alt="" /> Amadeus</h2>
                 <TurnTimeline turn={turn} stream={stream?.runId === turn.runId ? stream : undefined} reviewing={pendingEdit?.runId === turn.runId} />
                 {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId

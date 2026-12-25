@@ -4,12 +4,14 @@ import { duckDuckGoSearch } from './providers/duckduckgo-search';
 import { selectSearch } from './providers/search';
 import { plusVibeSearch } from './providers/plusvibe-search';
 import { BillingSession } from './providers/billing';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAccount } from './account';
 import { withFacts } from './fact-memory';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
 import {
+  GET_SYSTEM_NAME_CHANNEL,
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
@@ -115,6 +117,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
   const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
   const window = new BrowserWindow({
+    icon: join(app.getAppPath(), 'build/icon.ico'),
     title: 'Amadeus',
     width: Math.min(1024, screenWidth),
     height: Math.min(700, screenHeight),
@@ -183,6 +186,10 @@ app.whenReady().then(async () => {
       if (!memory.current() || generation !== rendererGeneration) throw new Error('Память изменилась');
       return { signedIn: true, candidates };
     });
+  });
+  ipcMain.handle(GET_SYSTEM_NAME_CHANNEL, (event): string => {
+    assertTrustedSender(event);
+    return userInfo().username;
   });
   ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
     assertTrustedSender(event);

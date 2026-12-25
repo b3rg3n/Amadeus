@@ -10,6 +10,7 @@ import type { EditDecision } from './edit-preview';
 import type { AttachmentBatch } from './attachment';
 import type { DictationHardware, DictationResult, DictationSettings, ModelDownload, WhisperModelId, WhisperModelStatus, WhisperRuntimeStatus } from './dictation';
 
+export const GET_SYSTEM_NAME_CHANNEL = 'amadeus:getSystemName';
 export const GET_VERSION_CHANNEL = 'amadeus:getVersion';
 export const DISCORD_STATUS_CHANNEL = 'amadeus:discordStatus';
 export const LOAD_SETTINGS_CHANNEL = 'amadeus:loadSettings';
@@ -55,6 +56,7 @@ export const NATIVE_DIALOG_CHANNEL = 'amadeus:nativeDialog';
 
 export interface AmadeusApi {
   account(input: import('./account').AccountCommand): Promise<import('./account').AccountState>;
+  getSystemName(): Promise<string>;
   getVersion(): Promise<string>;
   discordStatus(): Promise<string>;
   loadSettings(): Promise<Settings>;

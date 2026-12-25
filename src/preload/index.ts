@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
+  GET_SYSTEM_NAME_CHANNEL,
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
@@ -47,6 +48,7 @@ import type { BillingUpdate } from '../shared/billing';
 
 const amadeus: AmadeusApi = {
   account: input => ipcRenderer.invoke('amadeus:account', input),
+  getSystemName: () => ipcRenderer.invoke(GET_SYSTEM_NAME_CHANNEL),
   getVersion: () => ipcRenderer.invoke(GET_VERSION_CHANNEL),
   discordStatus: () => ipcRenderer.invoke(DISCORD_STATUS_CHANNEL),
   loadSettings: () => ipcRenderer.invoke(LOAD_SETTINGS_CHANNEL),
