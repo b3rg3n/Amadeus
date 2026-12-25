@@ -1,3 +1,5 @@
+import { selectSearch } from './providers/search';
+import { plusVibeSearch } from './providers/plusvibe-search';
 import { BillingSession } from './providers/billing';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -90,6 +92,7 @@ app.whenReady().then(async () => {
   const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
   const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
   const polza = new PolzaStore(app.getPath('userData'), encryption);
+  const searchEngines = { plusvibe: plusVibeSearch(() => plusVibe.loadKey()) };
   const providers = createProviders(plusVibe, polza, compatible);
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
@@ -489,7 +492,7 @@ app.whenReady().then(async () => {
         }
         discord.track(runId, 'start');
         try {
-          const search = request.data.webSearch && provider.search(model?.capabilities.tools === true);
+          const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, searchEngines);
           chat.start(storedRequest, { ...connection, limits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
         } catch (error) {

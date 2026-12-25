@@ -1,3 +1,4 @@
+import type { SearchEngine } from '../../shared/search-settings';
 import type { ChatCompletionTool } from 'openai/resources/chat/completions';
 
 export interface ExternalSearch {
@@ -21,3 +22,10 @@ export interface ServerSearch {
 }
 
 export type SearchStrategy = false | ExternalSearch | ServerSearch;
+
+export function selectSearch(engine: SearchEngine | undefined, tools: boolean | undefined,
+  provider: { search(confirmed: boolean): SearchStrategy }, external: Record<Exclude<SearchEngine, 'provider'>, ExternalSearch>): SearchStrategy {
+  if (!engine || tools === false) return false;
+  if (engine === 'provider') return provider.search(tools === true);
+  return external[engine] ?? false;
+}

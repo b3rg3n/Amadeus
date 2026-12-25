@@ -1,3 +1,5 @@
+import { SearchSettings } from './search-settings';
+import { allowedSearch, readSearchPreferences } from '../../shared/search-settings';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
@@ -29,6 +31,7 @@ const settingsTabs = [
   { id: 'appearance', label: 'Внешний вид' },
   { id: 'api', label: 'API и модели' },
   { id: 'dictation', label: 'Диктовка' },
+  { id: 'search', label: 'Веб-поиск' },
   { id: 'advanced', label: 'Дополнительно' },
 ] as const;
 
@@ -126,12 +129,7 @@ function App() {
       setSaving(false);
     }
   }
-  const [searchSettings, setSearchSettings] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem('amadeus.search') ?? '{}') ?? {}; }
-    catch { return {}; }
-  });
-  const search = activeProfile?.search;
-  const searchSetting = search ? searchSettings[providerId] ?? search.defaultMode : 'off';
+  const [searchSettings, setSearchSettings] = useState(() => readSearchPreferences(localStorage));
   const local = activeProfile?.fields === 'local' && !activeProfile.replace;
   const [defaultRevision, refreshDefault] = useState(0);
   const defaultId = useMemo(() => local ? '' : readDefault(providerId), [providerId, local, defaultRevision]);
@@ -206,7 +204,7 @@ function App() {
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
-      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' && searchSetting === 'auto', autoApproval, settings?.sharedHistory).then((sent) => {
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory).then((sent) => {
         if (!sent) return;
         setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
         attachments.remove(files);
@@ -572,6 +570,9 @@ function App() {
             {settings ? <AdvancedSettings shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
               save={(limits, sharedHistory) => saveSettings({ ...settings, limits, sharedHistory })} /> : 'Настройки недоступны'}
           </section>
+          <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>
+            <SearchSettings rows={connections} value={searchSettings} change={setSearchSettings} disabled={apiDisabled} />
+          </section>
           <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
             <div className="settings-api-card">
               <h3>Активное подключение</h3>
@@ -604,18 +605,6 @@ function App() {
                 </label>
                 <p>Названия новых сессий создаются отдельным запросом в этом подключении. Если модель недоступна, останется название из первого сообщения.</p>
               </>}
-              {search && <><label>Веб-поиск в чате
-                <select value={searchSetting} disabled={apiDisabled} onChange={event => {
-                  const next = { ...searchSettings, [providerId]: event.currentTarget.value };
-                  setSearchSettings(next);
-                  try { localStorage.setItem('amadeus.search', JSON.stringify(next)); }
-                  catch { setProviderError('Настройка поиска действует только до перезапуска.'); }
-                }}>
-                  <option value="off">Отключён</option>
-                  <option value="auto">Автоматически через {search.name}</option>
-                </select>
-              </label>
-              <p>До одного платного поиска на сообщение. {search.hint}</p></>}
               {providerError && <p role="alert">{providerError}</p>}
             </div>
             {settingsTab === 'api' && <div className="settings-api-connections">

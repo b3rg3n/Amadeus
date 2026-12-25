@@ -1,0 +1,49 @@
+import { useState } from 'react';
+import type { ConnectionProfile } from '../../shared/connections';
+import { allowedSearch, permissionKey, searchEngineSchema, type SearchPreferences } from '../../shared/search-settings';
+
+export function SearchSettings({ rows, value, change, disabled }: {
+  rows: ConnectionProfile[]; value: SearchPreferences; change: (next: SearchPreferences) => void; disabled: boolean;
+}) {
+  const [error, setError] = useState(false);
+  const { engine, permissions } = value;
+  function save(next: SearchPreferences) {
+    try {
+      if (next.engine !== engine) localStorage.setItem('amadeus.search.engine', next.engine);
+      else localStorage.setItem('amadeus.search', JSON.stringify(next.permissions));
+      setError(false);
+    } catch { setError(true); }
+    change(next);
+  }
+  const keyState = rows.find(row => row.slot === 'plusvibe')?.storage;
+  return <div className="settings-api-card">
+    <h3>Веб-поиск в чате</h3>
+    <label>Поисковый движок
+      <select disabled={disabled} value={engine} onChange={event => save({ permissions,
+        engine: searchEngineSchema.safeParse(event.target.value).data ?? 'off' })}>
+        <option value="off">Отключён для всех подключений</option>
+        <option value="provider">По настройкам провайдера</option>
+        <option value="plusvibe">PlusVibeAPI — внешний поиск</option>
+      </select>
+    </label>
+    {engine !== 'off' && <>
+      <p>До одного платного поиска на сообщение. Модель решает, когда искать. Разрешения сохраняются отдельно для каждого движка.</p>
+      {engine === 'plusvibe' && <p>Поисковая фраза передаётся в PlusVibeAPI, в том числе из локального чата.
+        {keyState !== 'memory' && keyState !== 'encrypted' && ' Нужен ключ PlusVibeAPI в разделе «API и модели».'}</p>}
+      <h3>Разрешить поиск для подключений</h3>
+      {rows.map(row => {
+        const id = row.id;
+        if (!id || (engine === 'provider' && !row.search)) return null;
+        return <div key={id}>
+          <label><input type="checkbox" disabled={disabled || row.unavailable} checked={!!allowedSearch(value, row)}
+            onChange={event => save({ engine, permissions: { ...permissions,
+              [permissionKey(engine, id)]: event.target.checked ? 'auto' : 'off' } })} />
+            {row.name} → {engine === 'provider' ? row.search?.name : 'PlusVibeAPI'}</label>
+          {engine === 'provider' && row.search?.hint && <p>{row.search.hint}</p>}
+        </div>;
+      })}
+    </>}
+    <p>Чтение прямых ссылок не зависит от поиска.</p>
+    {error && <p role="alert">Не удалось сохранить настройку. Она действует только до перезапуска.</p>}
+  </div>;
+}
