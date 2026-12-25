@@ -13,7 +13,9 @@ function Reading({ reading, format }: { reading?: BillingReading; format: Intl.N
 
 const periods = { daily: 'на день', weekly: 'на неделю', monthly: 'на месяц', never: 'на всё время' };
 
-export function Billing({ providerId }: { providerId: string }) {
+export function Billing({ providerId, owner }: { providerId: string; owner?: string }) {
+  const alertKey = `low:${providerId}:${owner ?? 'guest'}`;
+  const [low, setLow] = useState(() => localStorage.getItem(alertKey) ?? '');
   const [open, setOpen] = useState(false);
   const [update, setUpdate] = useState<BillingUpdate>();
   const [refreshing, setRefreshing] = useState(false);
@@ -54,11 +56,12 @@ export function Billing({ providerId }: { providerId: string }) {
 
   return (
     <div className="billing">
-      <span>{header === 'available' ? 'Доступно' : 'Баланс'} <strong><Reading format={money} reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
+      <span>{balance && !balance.stale && !failed && low && balance.value <= Number(low) && <b style={{color:'#ffad69'}} role="status">Мало средств · </b>}{header === 'available' ? 'Доступно' : 'Баланс'} <strong><Reading format={money} reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
       <button type="button" aria-haspopup="dialog" aria-controls="billing-dialog" onClick={() => setOpen(true)}>Расходы</button>
       <Dialog id="billing-dialog" labelledBy="billing-title" open={open} onCancel={() => setOpen(false)}>
         <h2 id="billing-title">Расходы {name}</h2>
         <p>{description}</p>
+        <label>Предупреждать при остатке ≤ ({currency}) <input type="number" min="0" step="any" placeholder="Выкл." value={low} onChange={e => {setLow(e.target.value);localStorage.setItem(alertKey,e.target.value);}} /></label>
         <dl className="billing-summary">
           {rows.map(([metric, label]) => {
             const reading = readings[metric];
@@ -74,7 +77,7 @@ export function Billing({ providerId }: { providerId: string }) {
           <button className="accent-button" type="button" disabled={refreshing || snapshot?.status === 'no-key'} onClick={() => void refresh()}>Обновить</button>
           <button type="button" onClick={() => setOpen(false)}>Закрыть</button>
         </div>
-        {open && update.hasHistory && <BillingHistory key={update.revision} revision={update.revision} currency={currency} />}
+        {open && update.hasHistory && <BillingHistory owner={owner} provider={providerId} key={update.revision} revision={update.revision} currency={currency} />}
       </Dialog>
     </div>
   );

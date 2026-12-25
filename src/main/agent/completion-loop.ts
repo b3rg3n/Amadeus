@@ -29,10 +29,14 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
 
   for (let round = 1; round <= limits.modelRequests; round++) {
     signal.throwIfAborted();
-    const budget = run.mode === 'agent' && (limits.contextTokens || limits.taskTokens);
+    const budget = run.mode === 'agent' && (limits.contextTokens || limits.taskTokens || limits.rateRub);
     const estimate = budget ? Math.ceil(Buffer.byteLength(JSON.stringify({ ...request, messages: tools ? messages : request.messages, tools })) / 3) : 0;
     if (budget && ((limits.contextTokens && estimate > limits.contextTokens) || (limits.taskTokens && total + estimate > limits.taskTokens))) {
       activity(run.ids, `Запрос №${round} остановлен до отправки. Оценка входа: ${estimate}, ранее потрачено ≈${total} токенов.`);
+      throw new AgentLimitError();
+    }
+    if (budget && limits.rateRub && limits.budgetRub && (total + estimate) * limits.rateRub >= limits.budgetRub * 1e6) {
+      activity(run.ids, `Остановка до запроса №${round}: с учётом входа ≈${((total+estimate)*limits.rateRub/1e6).toFixed(2)} ₽ при пороге ${limits.budgetRub} ₽.`);
       throw new AgentLimitError();
     }
     let reported = false;
@@ -56,9 +60,11 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
           activity(run.ids, 'Получаем ответ');
         }
         if (event.type === 'usage') activity(run.ids, `Токены: вход ${event.inputTokens}, выход ${event.outputTokens}`);
+        if (event.type === 'usage' && event.cachedTokens != null) activity(run.ids, `Из входных токенов в кеше: ${event.cachedTokens}`);
         if (event.type === 'usage' && run.mode === 'agent') {
           reported = true;
           total += event.inputTokens + event.outputTokens;
+          if (limits.rateRub) activity(run.ids, `По заданной ставке ≈${(total*limits.rateRub/1e6).toFixed(3)} ₽ за задачу`);
           activity(run.ids, `Раунд ${round} · всего токенов за задачу: ${estimated ? '≈' : ''}${total}`);
         }
         emit(event);

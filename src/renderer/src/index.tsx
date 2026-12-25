@@ -537,7 +537,7 @@ function App() {
             <span title={project?.path ?? undefined}>{project?.path ? `Проект / ${project.name}` : 'Локальный чат'}</span>
           </div>
           {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
-          {activeProfile?.billing && <Billing key={providerId} providerId={providerId} />}
+          {activeProfile?.billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
         </header>
 
         <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}

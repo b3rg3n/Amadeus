@@ -97,7 +97,9 @@ export async function* streamOpenAIChat(
     const usage = chunk.usage;
     if (usage && Number.isSafeInteger(usage.prompt_tokens) && usage.prompt_tokens >= 0
       && Number.isSafeInteger(usage.completion_tokens) && usage.completion_tokens >= 0) {
-      yield { sessionId, runId, type: 'usage', inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens };
+      const cached = usage.prompt_tokens_details?.cached_tokens;
+      const details = typeof cached === 'number' && Number.isSafeInteger(cached) && cached >= 0 && cached <= usage.prompt_tokens ? { cachedTokens: cached } : {};
+      yield { sessionId, runId, type: 'usage', ...details, inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens };
     }
   }
   if (!finishReason) throw new Error('Поток завершился без результата');

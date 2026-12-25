@@ -1,34 +1,37 @@
+import { ExpenseReport, ExpenseSync } from './expense-report';
 import { useEffect, useState } from 'react';
 import type { Generation, GenerationsResult } from '../../shared/generations';
 
-const periods = [7, 30, 90];
+const periods = [1, 7, 30, 90];
 const day = 24 * 60 * 60 * 1000;
 const timestamp = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 const tokens = new Intl.NumberFormat('ru-RU');
-type Props = { revision: number; currency: string };
+type Props = { owner?: string; provider: string; revision: number; currency: string };
 const unavailable: GenerationsResult = { ok: false, reason: 'unavailable' };
 
 function format(value: number | undefined, formatter: Intl.NumberFormat) {
   return value === undefined ? 'Нет данных' : formatter.format(value);
 }
 
-function mergeEntries(previous: Generation[], incoming: Generation[]): Generation[] {
+export function mergeEntries(previous: Generation[], incoming: Generation[]): Generation[] {
   const byId = new Map(previous.map((entry) => [entry.id, entry]));
-  for (const entry of incoming) if (!byId.has(entry.id)) byId.set(entry.id, entry);
+  for (const entry of incoming) if (!byId.has(entry.id) || byId.get(entry.id)?.cost == null) byId.set(entry.id, entry);
   return [...byId.values()];
 }
 
-function HistoryPages({ days, revision, currency }: Props & { days: number }) {
+function HistoryPages({ owner, provider, days, revision, currency }: Props & { days: number }) {
   const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 20 });
   const [range] = useState(() => {
     const end = Date.now();
     return { dateFrom: new Date(end - days * day).toISOString(), dateTo: new Date(end).toISOString() };
   });
+  const [model, choose] = useState('');
   const [page, setPage] = useState(1);
   const [entries, setEntries] = useState<Generation[]>([]);
   const [result, setResult] = useState<GenerationsResult>();
   const [retry, setRetry] = useState(0);
 
+  const shown = entries.filter(row => !model || row.model === model);
   useEffect(() => {
     let ignore = false;
     void window.amadeus.listBillingHistory(revision, { ...range, page }).catch(() => unavailable).then((next) => {
@@ -41,6 +44,10 @@ function HistoryPages({ days, revision, currency }: Props & { days: number }) {
 
   return (
     <>
+      {owner && <ExpenseSync {...{owner,provider,currency,range,entries}} merge={rows => setEntries(old => mergeEntries(old, rows).sort((a,b) => Date.parse(b.createdAt)-Date.parse(a.createdAt)))} />}
+      {!!entries.length && <><label>Модель <select value={model} onChange={e => choose(e.target.value)}><option value="">Все модели</option>
+        {[...new Set(entries.map(x => x.model))].sort().map(name => <option key={name}>{name}</option>)}</select></label>
+        <ExpenseReport rows={shown} money={money} /></>}
       {entries.length > 0 && <div className="billing-history-table" tabIndex={0} role="region" aria-label="Таблица списаний">
         <table>
           <thead><tr>
@@ -48,7 +55,7 @@ function HistoryPages({ days, revision, currency }: Props & { days: number }) {
             <th scope="col">Выход</th><th scope="col">Всего</th><th scope="col">Списано</th>
           </tr></thead>
           <tbody>
-            {entries.map((entry) => <tr key={entry.id}>
+            {shown.map((entry) => <tr key={entry.id}>
               <td><time dateTime={entry.createdAt}>{timestamp.format(new Date(entry.createdAt))}</time></td>
               <td>{entry.model}</td>
               <td>{format(entry.inputTokens, tokens)}</td><td>{format(entry.outputTokens, tokens)}</td>
@@ -78,7 +85,7 @@ export function BillingHistory(props: Props) {
       <h3 id="billing-history-title">История списаний</h3>
       <p>Запросы по подключённому ключу во всех приложениях и сессиях. Вход, выход и всего — в токенах.</p>
       <label>Период <select value={days} onChange={(event) => setDays(Number(event.currentTarget.value))}>
-        {periods.map((period) => <option key={period} value={period}>Последние {period} дней</option>)}
+        {periods.map((period) => <option key={period} value={period}>{period === 1 ? 'За 24 часа' : `За ${period} дней`}</option>)}
       </select></label>
       <HistoryPages {...props} key={days} days={days} />
     </section>

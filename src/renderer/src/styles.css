@@ -1731,3 +1731,7 @@ select option:disabled {
   padding: 8px; border-radius: 6px; max-width: 100%; min-width: 0;
 }
 .settings-api-connections > h4 { margin: 10px 14px 0; }
+.expense-report { display:grid; gap:6px; padding:14px; margin:10px 0; border-radius:14px; background:color-mix(in srgb,var(--accent) 7%,#191b20); }
+.expense-report strong { font-size:22px; }
+.expense-day { display:grid; grid-template-columns:82px 1fr auto; align-items:center; gap:10px; font-size:12px; line-height:24px; font-variant-numeric:tabular-nums; }
+.expense-day i { display:block; height:7px; border-radius:8px; background:var(--accent); }

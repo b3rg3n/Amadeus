@@ -641,11 +641,11 @@ it('sends the account prompt first without changing stored messages', async () =
   expect(input.messages).toHaveLength(1);
 });
 
-it.each(['contextTokens','taskTokens'] as const)('останавливает агента до запроса при лимите %s', async key => {
+it.each(['contextTokens','taskTokens','budgetRub'] as const)('останавливает агента до запроса при лимите %s', async key => {
   const fetchRequest = vi.fn<typeof fetch>();
   const { input, events, runner } = fixture(fetchRequest);
   runner.start(input, { key: 'test', baseURL: 'https://example.invalid/v1',
-    limits: { modelRequests: 10, toolCalls: 10, responseSeconds: 30, backgroundSeconds: 10, [key]: 1 } }, 'agent', new ProjectTools('unused'));
+    limits: { modelRequests: 10, toolCalls: 10, responseSeconds: 30, backgroundSeconds: 10, rateRub: 100000000, [key]: 1 } }, 'agent', new ProjectTools('unused'));
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'agent-limit' }));
   expect(fetchRequest).not.toHaveBeenCalled();
 });

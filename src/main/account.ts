@@ -1,4 +1,4 @@
-import { projectList, cloudProject, DEFAULT_MEDIA_CONSENT, mediaConsentSchema, mediaItemSchema, mediaQuotaSchema, type MediaConsent } from '../shared/account-data';
+import { expenseRows, projectList, cloudProject, DEFAULT_MEDIA_CONSENT, mediaConsentSchema, mediaItemSchema, mediaQuotaSchema, type MediaConsent } from '../shared/account-data';
 import { attachmentKind, decodeAttachment, type Attachment } from '../shared/attachment';
 import { createHash } from 'node:crypto';
 import { app, net, safeStorage } from 'electron';
@@ -278,6 +278,18 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       });
       sync.track(imported.id, copy);
       return { imported };
+    }
+    if (input.op === 'expenses') {
+      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      const { provider, currency, entries, dateFrom, dateTo, offset } = input;
+      if (entries) {
+        await authorized('/expenses', { provider, currency, entries }, 'POST');
+        return { expenses: [] };
+      }
+      const query = new URLSearchParams({ provider, currency, dateFrom, dateTo, offset: String(offset) });
+      const rows = await authorized(`/expenses?${query}`);
+      if (owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      return { expenses: expenseRows.parse(rows) };
     }
     if (input.op === 'media-quota') {
       if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');

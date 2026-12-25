@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DEFAULT_LIMITS, maximum, runLimitsSchema, type RunLimits } from '../../shared/run-limits';
 
 const labels = {
+  budgetRub: 'Агент: порог задачи, ₽', rateRub: 'Агент: ₽ за миллион токенов',
   contextTokens: 'Агент: оценка входа на запрос', taskTokens: 'Агент: токены за задачу',
   responseSeconds: 'Ожидание ответа модели, сек',
   backgroundSeconds: 'Генерация названия сессии, сек',
@@ -18,14 +19,14 @@ export function AdvancedSettings({ shared, value, busy, save }: {
   function field(key: keyof RunLimits) {
     return <label className="limit-field">
       <span>{labels[key]} <small>(1–{maximum[key]})</small></span>
-      <input type="number" min={1} max={maximum[key]} step={1} required={key !== 'contextTokens' && key !== 'taskTokens'} placeholder="Без лимита" disabled={busy} value={draft[key] ?? ''}
+      <input type="number" min={1} max={maximum[key]} step={1} required={key !== 'contextTokens' && key !== 'taskTokens' && key !== 'budgetRub' && key !== 'rateRub'} placeholder="Без лимита" disabled={busy} value={draft[key] ?? ''}
         onChange={e => setDraft({ ...draft, [key]: e.target.value })} />
     </label>;
   }
   return <form className="limit-settings" onSubmit={async event => {
     event.preventDefault();
     const parsed = runLimitsSchema.safeParse(Object.fromEntries(Object.entries(draft).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])));
-    if (!parsed.success) return setError('Введите целые числа в указанных пределах.');
+    if (!parsed.success) return setError('Введите целые числа в указанных пределах. Для бюджета укажи ставку.');
     setError('');
     try { await save(parsed.data, sharing); } catch { setError('Не удалось сохранить настройки.'); }
   }}>
@@ -35,6 +36,9 @@ export function AdvancedSettings({ shared, value, busy, save }: {
     {field('modelRequests')}{field('toolCalls')}
     {field('contextTokens')}{field('taskTokens')}
     <small>Пусто — без ограничения. Перед следующим запросом проверяется примерный вход и сумма с предыдущими раундами. Ответ может превысить порог. Это не денежный лимит. Изображения и файлы в оценке могут сильно завышать расход.</small>
+    <strong>Оценка бюджета агента</strong>
+    {field('rateRub')}{field('budgetRub')}
+    <small>Одна ставка для всех моделей, входа и выхода без скидок. Для порога нужна ставка. Проверка перед каждым запросом, не гарантия максимального списания. Пусто — выключено.</small>
     <small>Для продолжения после вызова инструментов нужен ещё один запрос к модели. При лимите 1 инструменты агента не выполняются.</small>
     <label className="limit-field">
       История между провайдерами

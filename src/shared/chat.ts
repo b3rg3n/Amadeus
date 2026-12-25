@@ -31,7 +31,7 @@ export type ChatActivity = z.infer<typeof chatActivitySchema>;
 
 export type ChatEvent = RunIdentity & (
   | { type: 'text'; text: string }
-  | { type: 'usage'; inputTokens: number; outputTokens: number }
+  | { type: 'usage'; cachedTokens?: number; inputTokens: number; outputTokens: number }
   | { type: 'activity'; activity: ChatActivity }
   | { type: 'editPreview'; preview: EditPreview }
   | { type: 'editOutcome'; path: string; outcome: EditOutcome }

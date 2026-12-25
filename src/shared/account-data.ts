@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { mediaKindSchema } from './attachment';
 
 const id = z.uuid();
+const amount = z.int().nonnegative().nullish().transform(v => v ?? undefined).optional();
+export const expenseRows = z.array(z.object({
+  id: z.string().min(1).max(160), model: z.string().min(1).max(256), createdAt: z.iso.datetime({ offset: true }),
+  cost: z.number().nullish().transform(v => v ?? undefined).optional(), inputTokens: amount, outputTokens: amount, totalTokens: amount,
+})).max(100);
 const required = (max: number) => z.string().max(max).refine(s => !!s.trim());
 export const mediaConsentSchema = z.object({
   images: z.boolean(),
@@ -102,6 +107,7 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('download'), id }),
   z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional() }),
   z.object({ op: z.literal('profile'), body: fields.optional() }),
+  z.object({ op: z.literal('expenses'), owner: id, provider: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), currency: z.string().regex(/^[A-Z]{3}$/), dateFrom: z.iso.datetime(), dateTo: z.iso.datetime(), offset: z.int().nonnegative(), entries: expenseRows.optional() }),
   z.object({ op: z.literal('media-quota'), owner: id }),
   z.object({ op: z.literal('media-list'), owner: id, offset: z.int().min(0).max(2147483647) }),
   z.object({ op: z.literal('media-delete'), owner: id, id }),
@@ -127,6 +133,7 @@ export type AccountData = {
   profile?: ProfileFields;
   items?: Row[];
   saved?: Row;
+  expenses?: import('./generations').Generation[];
   mediaQuota?: MediaQuota;
   mediaItems?: MediaItem[];
 };
