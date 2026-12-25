@@ -118,20 +118,66 @@ export class WorkspaceStore {
   exportChat(id: string) {
     return this.enqueue(() => {
       const session = this.getSession(id);
-      const turns = session.turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim())
-        .map(({ runId, prompt, answer, modelId, providerId }) => ({
+      const turns = session.turns.filter(t => t.status === 'done' && t.answer.trim())
+        .map(({ runId, prompt, answer, modelId, providerId, attachments }) => ({
           runId, prompt, answer, modelId, providerId: providerId ?? PLUSVIBE_PROFILE.id,
+          ...(attachments?.length ? { localAttachments: structuredClone(attachments) } : {}),
         }));
       return { ...(session.cacheOwner && { cacheOwner: session.cacheOwner }), syncKey: session.syncKey ?? id, title: session.title, turns, skipped: session.turns.length - turns.length };
     });
   }
 
+  hydrateAttachment(sessionId: string, runId: string, mediaId: string, attachment: import('../shared/attachment').Attachment): Promise<Session> {
+    return this.enqueue(async () => {
+      const session = this.getSession(sessionId);
+      const turn = session.turns.find(t => t.runId === runId);
+      if (!turn || !turn.attachments) throw new Error('Вложение не найдено');
+      const index = turn.attachments.findIndex(a => a.mediaId === mediaId);
+      if (index === -1) throw new Error('Вложение не найдено');
+      const updatedAttachments = [...turn.attachments];
+      updatedAttachments[index] = attachment;
+      const updated: Session = {
+        ...session,
+        turns: session.turns.map(t => t.runId === runId ? { ...t, attachments: updatedAttachments } : t),
+      };
+      await this.saveSession(sessionSchema.parse(updated));
+      return structuredClone(updated);
+    });
+  }
+
+  recordAttachmentIds(sessionId: string, assignments: { runId: string; index: number; mediaOwner: string; mediaId: string; size: number; sha256: string }[]): Promise<void> {
+    if (!assignments.length) return Promise.resolve();
+    return this.enqueue(async () => {
+      const session = this.sessions.get(sessionId);
+      if (!session) return;
+      let changed = false;
+      const turns = session.turns.map(turn => {
+        const forTurn = assignments.filter(a => a.runId === turn.runId);
+        if (!forTurn.length || !turn.attachments) return turn;
+        const nextAttachments = [...turn.attachments];
+        for (const item of forTurn) {
+          const existing = nextAttachments[item.index];
+          if (!existing || existing.type === 'cloud' || existing.mediaId === item.mediaId) continue;
+          nextAttachments[item.index] = { ...existing, mediaOwner: item.mediaOwner, mediaId: item.mediaId, size: item.size, sha256: item.sha256 };
+          changed = true;
+        }
+        return { ...turn, attachments: nextAttachments };
+      });
+      if (changed) await this.saveSession({ ...session, turns });
+    });
+  }
+
   importChat(copy: import('../shared/account-data').Snapshot, pull?: { localId?: string; last?: string }, cacheOwner?: string): Promise<Session> {
+    const toCloudAttachments = (items?: import('../shared/account-data').SyncAttachment[]) =>
+      items?.length ? items.map(a => ({
+        name: a.name, type: 'cloud' as const, mediaId: a.id, kind: a.kind,
+        contentType: a.contentType, size: a.size, sha256: a.sha256,
+      })) : undefined;
     return this.enqueue(async () => {
       if (pull?.localId) {
         const local = this.getSession(pull.localId);
         if (local.cacheOwner && local.cacheOwner !== cacheOwner) throw new Error("Account changed");
-        const done = local.turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim());
+        const done = local.turns.filter(t => t.status === 'done' && t.answer.trim());
         if ((local.syncKey ?? local.id) !== copy.syncKey || !pull.last || done.at(-1)?.runId !== pull.last ||
             local.turns.some(t => t.status === 'running') || done.some((t, i) => {
               const other = copy.turns[i];
@@ -139,11 +185,24 @@ export class WorkspaceStore {
                 (t.providerId ?? PLUSVIBE_PROFILE.id) !== other.providerId || t.modelId !== (other.modelId ?? undefined);
             })) throw new Error('History mismatch');
         const extra = copy.turns.slice(done.length);
-        if (!extra.length) return structuredClone(local);
+        // Reconcile remote placeholders without discarding downloaded or local files.
+        const remoteFiles = new Map(copy.turns.map(t => [t.runId, toCloudAttachments(t.attachments) ?? []]));
+        const existing = local.turns.map(turn => {
+          const remote = remoteFiles.get(turn.runId);
+          if (!remote) return turn;
+          const kept = turn.attachments?.filter(a => a.type !== 'cloud') ?? [];
+          const missing = remote.filter(f => !kept.some(a => a.mediaId === f.mediaId));
+          const attachments = [...kept, ...missing];
+          return { ...turn, attachments: attachments.length ? attachments : undefined };
+        });
         const ids = new Set(local.turns.map(t => t.runId));
         if (extra.some(t => ids.has(t.runId))) throw new Error('Duplicate run');
         const merged = sessionSchema.parse({ ...local, updatedAt: new Date().toISOString(), turns: [
-          ...local.turns, ...extra.map(t => ({ ...t, modelId: t.modelId ?? undefined, status: 'done' })),
+          ...existing, ...extra.map(({ runId, prompt, answer, providerId, modelId, attachments }) => ({
+            runId, prompt, answer, providerId, modelId: modelId ?? undefined,
+            ...(attachments?.length ? { attachments: toCloudAttachments(attachments) } : {}),
+            status: 'done',
+          })),
         ] });
         await this.saveSession(merged);
         return structuredClone(merged);
@@ -155,8 +214,10 @@ export class WorkspaceStore {
         id: randomUUID(), cacheOwner, syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,
         providerId: PLUSVIBE_PROFILE.id, modelId: '', title: copy.title, titleSource: 'manual',
         updatedAt: new Date().toISOString(),
-        turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId }) => ({
-          runId, prompt, answer, providerId, modelId: modelId ?? undefined, status: 'done',
+        turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId, attachments }) => ({
+          runId, prompt, answer, providerId, modelId: modelId ?? undefined,
+          ...(attachments?.length ? { attachments: toCloudAttachments(attachments) } : {}),
+          status: 'done',
         })),
       });
       await this.saveSession(session);
@@ -239,7 +300,7 @@ export class WorkspaceStore {
       const providerId = input.providerId ?? PLUSVIBE_PROFILE.id;
       for (const turn of historyTurns(session.turns, providerId, sharedHistory)) {
         if (turn.answer) {
-          messages.push({ role: 'user', content: turn.prompt, attachments: turn.attachments }, { role: 'assistant', content: turn.answer });
+          messages.push({ role: 'user', content: turn.prompt.trim() || turn.attachments?.length ? turn.prompt : '[Вложение недоступно]', attachments: turn.attachments }, { role: 'assistant', content: turn.answer });
         }
       }
       messages.push({ role: 'user', content: input.prompt, attachments: input.attachments });

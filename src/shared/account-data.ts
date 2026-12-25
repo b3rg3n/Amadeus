@@ -1,7 +1,43 @@
 import { z } from 'zod';
+import { mediaKindSchema } from './attachment';
 
 const id = z.uuid();
 const required = (max: number) => z.string().max(max).refine(s => !!s.trim());
+export const mediaConsentSchema = z.object({
+  images: z.boolean(),
+  documents: z.boolean(),
+  audio: z.boolean(),
+});
+export type MediaConsent = z.infer<typeof mediaConsentSchema>;
+export const DEFAULT_MEDIA_CONSENT: MediaConsent = { images: false, documents: false, audio: false };
+export const mediaQuotaSchema = z.object({
+  usedBytes: z.number().int().nonnegative(),
+  quotaBytes: z.number().int().positive(),
+  fileLimitBytes: z.number().int().positive(),
+  count: z.number().int().nonnegative(),
+});
+export type MediaQuota = z.infer<typeof mediaQuotaSchema>;
+export const mediaItemSchema = z.object({
+  id,
+  name: z.string().min(1).max(255),
+  kind: mediaKindSchema,
+  contentType: z.string().min(1).max(128),
+  size: z.number().int().nonnegative(),
+  sha256: z.string().regex(/^[0-9A-F]{64}$/),
+  createdAt: z.string(),
+  messageId: id.nullish(),
+  sessionId: id.nullish(),
+});
+export type MediaItem = z.infer<typeof mediaItemSchema>;
+export const syncAttachmentSchema = z.object({
+  id,
+  name: z.string().min(1).max(255),
+  kind: mediaKindSchema,
+  contentType: z.string().min(1).max(128),
+  size: z.number().int().nonnegative(),
+  sha256: z.string().regex(/^[0-9A-F]{64}$/),
+});
+export type SyncAttachment = z.infer<typeof syncAttachmentSchema>;
 export const fields = z.object({
   name: required(80), avatar: z.string().max(2048), systemPrompt: z.string().max(65536),
   facts: z.record(required(256), z.string().max(8192)).refine(f => Object.keys(f).length <= 500),
@@ -37,8 +73,10 @@ export const snapshot = z.object({
   syncKey: id, title: required(120),
   turns: z.array(z.object({
     runId: id, providerId: z.union([id, z.literal('plusvibe')]), modelId: z.string().max(1024).nullish(),
-    prompt: required(524288), answer: required(524288),
-  })).min(1).max(500).refine(turns => new Set(turns.map(t => t.runId)).size === turns.length),
+    prompt: z.string().max(524288), answer: required(524288),
+    attachments: z.array(syncAttachmentSchema).max(20).optional(),
+  })).min(1).max(500)
+    .refine(turns => new Set(turns.map(t => t.runId)).size === turns.length),
 });
 export type Snapshot = z.infer<typeof snapshot>;
 const revision = z.string().regex(/^[1-9]\d{0,18}$/);
@@ -64,6 +102,10 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('download'), id }),
   z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional() }),
   z.object({ op: z.literal('profile'), body: fields.optional() }),
+  z.object({ op: z.literal('media-quota'), owner: id }),
+  z.object({ op: z.literal('media-list'), owner: id, offset: z.int().min(0).max(2147483647) }),
+  z.object({ op: z.literal('media-delete'), owner: id, id }),
+  z.object({ op: z.literal('media-download'), owner: id, sessionId: id, runId: id, mediaId: id }),
   z.object({ op: z.literal('list'), target, offset: z.int().min(0).max(2147483647) }),
   z.object({ op: z.literal('delete'), target, id }),
   z.object({ op: z.literal('save'), target: write, id: id.optional() }),
@@ -73,4 +115,18 @@ export type DataCommand = z.infer<typeof dataCommand>;
 export type Target = z.infer<typeof target>;
 export type Row = z.infer<(typeof rows)[keyof typeof rows]>;
 export type ProfileFields = z.infer<typeof fields>;
-export type AccountData = { projects?: z.infer<typeof projectList>; project?: CloudProject; comparison?: Snapshot; changes?: ChatChange[]; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
+export type AccountData = {
+  projects?: z.infer<typeof projectList>;
+  project?: CloudProject;
+  comparison?: Snapshot;
+  changes?: ChatChange[];
+  imported?: import('./workspace').Session;
+  uploaded?: number;
+  skipped?: number;
+  uploadedMedia?: number;
+  profile?: ProfileFields;
+  items?: Row[];
+  saved?: Row;
+  mediaQuota?: MediaQuota;
+  mediaItems?: MediaItem[];
+};

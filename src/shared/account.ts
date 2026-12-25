@@ -1,6 +1,6 @@
 import { summaryRequest, type Notes } from './project-summary';
-﻿import { z } from 'zod';
-import { dataCommand, type AccountData } from './account-data';
+import { z } from 'zod';
+import { dataCommand, mediaConsentSchema, type AccountData, type MediaConsent } from './account-data';
 
 export type Suggestion = { owner: string; sessionId: string; key: string; value: string; previous?: string };
 const password = z.string().min(12).max(256);
@@ -11,10 +11,12 @@ export type HistoryFact = z.infer<typeof fact>;
 export const historyRequest = z.object({ action: z.literal('history-facts'), owner: z.uuid(), providerId: z.string().min(1), modelId: z.string().min(1), target: z.string().min(1), messages: z.array(z.string().min(1).max(4096)).min(1).max(40).refine(items => JSON.stringify(items).length <= 6000) });
 export const command = z.discriminatedUnion('action', [
   historyRequest, summaryRequest,
+  z.object({action:z.literal('media-progress'), owner:z.uuid()}),
   z.object({ action: z.literal('remember-history'), owner: z.uuid(), items: z.array(fact).min(1).max(500) }),
   z.object({ action: z.literal('remember'), owner: z.uuid(), key: z.string().min(1).max(256), value: z.string().min(1).max(240), previous: z.string().max(8192).optional() }),
   z.object({ action: z.literal('prompt'), owner: z.uuid(), enabled: z.boolean() }),
   z.object({ action: z.literal('memory'), smart: z.boolean().optional(), owner: z.uuid(), enabled: z.boolean() }),
+  z.object({ action: z.literal('media-consent'), owner: z.uuid(), consent: mediaConsentSchema }),
   z.object({ action: z.literal('auto-sync'), enabled: z.boolean() }),
   z.object({ action: z.literal('batch-upload'), owner: z.uuid(), id: z.uuid(), last: z.uuid() }),
   z.object({ action: z.literal('avatar'), pixels: avatarPixels.nullable() }),
@@ -35,6 +37,8 @@ export type AccountState = {
   memory?: { promptEnabled?: boolean; smart: boolean; enabled: boolean; error?: string };
   batchResult?: 'saved' | 'changed' | 'conflict' | 'invalid';
   sync?: { owner: string; enabled: boolean; pending: number; error?: string; tracked: Record<string, string> };
+  mediaProgress?: { current: number; total: number };
+  mediaConsent?: MediaConsent;
   data?: AccountData;
   user?: z.infer<typeof profile> & { pixels?: string };
   sessions?: z.infer<typeof sessions>;

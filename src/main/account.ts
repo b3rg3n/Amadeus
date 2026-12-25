@@ -1,4 +1,6 @@
-import { projectList, cloudProject } from '../shared/account-data';
+import { projectList, cloudProject, DEFAULT_MEDIA_CONSENT, mediaConsentSchema, mediaItemSchema, mediaQuotaSchema, type MediaConsent } from '../shared/account-data';
+import { attachmentKind, decodeAttachment, type Attachment } from '../shared/attachment';
+import { createHash } from 'node:crypto';
 import { app, net, safeStorage } from 'electron';
 import { join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
@@ -26,7 +28,7 @@ import type { WorkspaceStore } from './workspace-store';
 import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
-  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'>,
+  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds'>>,
   confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string) => Promise<string | undefined>,
   restore?: (service: 'polza' | 'plusvibe', email: string, key: string) => Promise<boolean>) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
@@ -50,6 +52,23 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   let context = '';
   let memoryError: string | undefined;
   const marker = () => `${file}.${owner}.memory-enabled`;
+  let mediaConsent: MediaConsent = { ...DEFAULT_MEDIA_CONSENT };
+  const mediaConsentFile = () => `${file}.${owner}.media-consent.json`;
+
+  function loadMediaConsent(): MediaConsent {
+    if (!owner || !existsSync(mediaConsentFile())) return { ...DEFAULT_MEDIA_CONSENT };
+    try { return mediaConsentSchema.parse(JSON.parse(readFileSync(mediaConsentFile(), 'utf8'))); }
+    catch { return { ...DEFAULT_MEDIA_CONSENT }; }
+  }
+
+  function mediaAllowed(file: Attachment): boolean {
+    const kind = attachmentKind(file);
+    return kind === 'image' ? mediaConsent.images : kind === 'audio' ? mediaConsent.audio : mediaConsent.documents;
+  }
+
+  function attachmentBytes(file: Exclude<Attachment, { type: 'cloud' }>): Buffer {
+    return file.type === 'text' ? Buffer.from(file.content, 'utf8') : Buffer.from(file.content, 'base64');
+  }
 
   function applyProfile({ facts, systemPrompt }: import('../shared/account-data').ProfileFields) {
     prompt = promptEnabled ? systemPrompt.trim() : '';
@@ -80,6 +99,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     memoryEnabled = false;
     context = '';
     memoryError = undefined;
+    mediaConsent = { ...DEFAULT_MEDIA_CONSENT };
     clearTimeout(retry);
     retry = undefined;
     sync = undefined;
@@ -141,6 +161,30 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
           throw new Notice('Неверный текущий пароль.');
         throw retry;
       }
+    }
+  }
+
+  async function requestRaw(path: string, method: 'GET' | 'PUT', bytes?: Buffer, token?: string, signal?: AbortSignal) {
+    const response = await net.fetch(`${origin}/api/v1${path}`, {
+      method, redirect: 'error', credentials: 'omit', cache: 'no-store',
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
+      headers: {
+        ...(bytes !== undefined && { 'Content-Type': 'application/octet-stream' }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: bytes ? new Uint8Array(bytes) : undefined,
+    });
+    if (!response.ok) throw new HttpError(response.status);
+    return response;
+  }
+
+  async function authorizedRaw(path: string, method: 'GET' | 'PUT', bytes?: Buffer, signal?: AbortSignal) {
+    if (!access || Date.now() >= expires) await issue('refresh');
+    try { return await requestRaw(path, method, bytes, access, signal); }
+    catch (error) {
+      if (!(error instanceof HttpError && error.status === 401)) throw error;
+      await issue('refresh');
+      return requestRaw(path, method, bytes, access, signal);
     }
   }
   async function data(input: DataCommand): Promise<AccountData> {
@@ -234,6 +278,42 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       sync.track(imported.id, copy);
       return { imported };
     }
+    if (input.op === 'media-quota') {
+      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      return { mediaQuota: mediaQuotaSchema.parse(await authorized('/media/quota')) };
+    }
+    if (input.op === 'media-list') {
+      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      const page = await authorized(`/media?offset=${input.offset}&limit=${pageSize}`);
+      const [items, quota] = await Promise.all([
+        Promise.resolve(mediaItemSchema.array().parse(page)),
+        authorized('/media/quota').then(q => mediaQuotaSchema.parse(q)),
+      ]);
+      return { mediaItems: items, mediaQuota: quota };
+    }
+    if (input.op === 'media-delete') {
+      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      await authorized(`/media/${input.id}`, undefined, 'DELETE');
+      const quota = mediaQuotaSchema.parse(await authorized('/media/quota'));
+      return { mediaQuota: quota };
+    }
+    if (input.op === 'media-download') {
+      if (!workspace?.hydrateAttachment || !user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      const local = await workspace.exportChat(input.sessionId).catch(() => { throw new Notice('Чат не найден.'); });
+      const turn = local.turns.find(t => t.runId === input.runId);
+      const placeholder = turn?.localAttachments?.find(a => a.mediaId === input.mediaId);
+      if (local.cacheOwner && local.cacheOwner !== owner) throw new Notice('Другой аккаунт.');
+      if (placeholder?.type !== 'cloud') throw new Notice('Вложение не найдено в сообщении.');
+      const response = await authorizedRaw(`/media/${input.mediaId}`, 'GET');
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const sha256 = createHash('sha256').update(bytes).digest('hex').toUpperCase();
+      if (placeholder.size !== bytes.length || placeholder.sha256 !== sha256)
+        throw new Notice('Контрольная сумма файла не совпала. Загрузка отменена.');
+      const decoded = decodeAttachment(placeholder.name, bytes, b => Buffer.from(b).toString('base64'));
+      const hydrated: Attachment = { ...decoded, mediaOwner: owner, mediaId: input.mediaId, size: bytes.length, sha256 };
+      const imported = await workspace.hydrateAttachment(input.sessionId, input.runId, input.mediaId, hydrated);
+      return { imported };
+    }
     if (input.op === 'upload' || input.op === 'download') {
       if (!workspace) throw new Notice('История недоступна.');
       if (input.op === 'download') {
@@ -244,9 +324,9 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         return { imported };
       }
       const local = await workspace.exportChat(input.id).catch(() => { throw new Notice('Не удалось прочитать чат.'); });
-      await upload(local);
+      const mediaResult = await upload(local, input.id);
       sync?.track(input.id, local);
-      return { uploaded: local.turns.length, skipped: local.skipped };
+      return { uploaded: local.turns.length, skipped: local.skipped, ...mediaResult };
     }
     if (input.op === 'profile') {
       if (!input.body) {
@@ -273,15 +353,69 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     return {};
   }
 
-  async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>) {
+  let mediaProgress: AccountState['mediaProgress'];
+  async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId: string) {
+    try { return await sendChat(local, sessionId); }
+    finally { mediaProgress = undefined; }
+  }
+
+  async function sendChat(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId?: string) {
     if (local.cacheOwner && local.cacheOwner !== owner) throw new Notice('Другой аккаунт.');
     if (removedChats.has(`${owner}:${local.syncKey}`)) throw new Notice('Эта копия удалена из аккаунта. История останется на устройстве.');
-    if (!local.turns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
-    const copy = snapshot.safeParse(local);
-    if (!copy.success) throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
-    const { syncKey, ...body } = copy.data;
+    const files = local.turns.flatMap(t => t.localAttachments ?? []);
+    const needsUpload = (file: Attachment) => file.type !== 'cloud' && mediaAllowed(file) && !(file.mediaOwner === owner && file.mediaId);
+    const total = files.filter(needsUpload).length;
+    let current = 0;
+    const assignments: { mediaOwner: string; runId: string; index: number; mediaId: string; size: number; sha256: string }[] = [];
+    let uploadedMedia = 0;
+
+
+    const preparedTurns = [];
+    for (const turn of local.turns) {
+      const attachmentIds: string[] = [];
+      for (const [index, file] of (turn.localAttachments ?? []).entries()) {
+        if (!owner || file.type === 'cloud' || !needsUpload(file)) continue;
+        mediaProgress = { current: ++current, total };
+        const bytes = attachmentBytes(file);
+        const sha256 = createHash('sha256').update(bytes).digest('hex').toUpperCase();
+        // Stable across retries, including a lost response before the local save.
+        const hex = createHash('sha256').update(JSON.stringify([owner, local.syncKey, turn.runId, index, sha256])).digest('hex');
+        const mediaId = `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-8${hex.slice(17,20)}-${hex.slice(20,32)}`;
+        try {
+          if (bytes.length > 32 * 1024 * 1024) throw new HttpError(413);
+          if (attachmentIds.length >= 20) throw new Notice('До 20 файлов на сообщение.');
+          const response = await authorizedRaw(`/media/${mediaId}?name=${encodeURIComponent(file.name)}`, 'PUT', bytes);
+          const saved = mediaItemSchema.parse(await response.json());
+          if (saved.id !== mediaId || saved.sha256 !== sha256 || saved.size !== bytes.length) throw new Notice('Ошибка проверки файла.');
+          assignments.push({ mediaOwner: owner, runId: turn.runId, index, mediaId, size: bytes.length, sha256 });
+          attachmentIds.push(mediaId);
+          uploadedMedia++;
+        } catch (error) {
+          if (!(error instanceof HttpError) || ![400,409,413,507].includes(error.status)) throw error;
+          const why = error.status === 413 ? 'лимит файла 32 МиБ' : error.status === 507 ? 'заполнена квота' : `HTTP ${error.status}`;
+          throw new Notice(`Не сохранено: ${file.name} (${why}). Повтори сохранение чата.`);
+        }
+      }
+      preparedTurns.push({
+        runId: turn.runId,
+        prompt: turn.prompt,
+        ...(!turn.prompt.trim() && { attachmentOnly: true }),
+        answer: turn.answer,
+        ...(turn.modelId !== undefined ? { modelId: turn.modelId } : {}),
+        providerId: turn.providerId,
+        ...(attachmentIds.length ? { attachmentIds } : {}),
+      });
+    }
+
+    if (!preparedTurns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
+    const body = { title: local.title, turns: preparedTurns };
+    if (local.title.trim().length < 1 || local.title.length > 120 || preparedTurns.length > 500 ||
+        preparedTurns.some(t => t.prompt.length > 524288 || t.answer.length > 524288 || !t.answer.trim()))
+      throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
     if (Buffer.byteLength(JSON.stringify(body)) > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
-    await authorized(`/sessions/sync/${syncKey}`, body, 'PUT');
+    await authorized(`/sessions/sync/${local.syncKey}`, body, 'PUT');
+    if (assignments.length && sessionId) await workspace?.recordAttachmentIds?.(sessionId, assignments);
+    return uploadedMedia ? { uploadedMedia } : {};
   }
 
   function scheduleRetry(delay = 30000) {
@@ -309,7 +443,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       }
       source.track(id, local, true);
       try {
-        await upload(local);
+        await upload(local, id);
         source.track(id, local);
         syncError = undefined;
       } catch (error) {
@@ -333,6 +467,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   function state(message?: string): AccountState {
     return { signedIn: existsSync(file), user, message: message ?? syncError,
       memory: owner ? { promptEnabled, smart, enabled: memoryEnabled, error: memoryError } : undefined,
+      mediaConsent: owner ? { ...mediaConsent } : undefined,
       sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } : undefined };
   }
 
@@ -387,17 +522,25 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         smart = memoryEnabled && !!parsed.data.smart;
         await refreshProfile();
         return state();
+      } else if (parsed.data.action === 'media-consent') {
+        if (!owner || owner !== parsed.data.owner) return state('Аккаунт изменился.');
+        try {
+          writeFileSync(mediaConsentFile() + '.tmp', JSON.stringify(parsed.data.consent), { mode: 0o600 });
+          renameSync(mediaConsentFile() + '.tmp', mediaConsentFile());
+        } catch { return state('Не удалось сохранить настройки синхронизации вложений.'); }
+        mediaConsent = { ...parsed.data.consent };
+        return state();
       } else if (parsed.data.action === 'batch-upload') {
         const { id, last } = parsed.data;
         if (!workspace || !sync || parsed.data.owner !== owner) return state('Аккаунт изменился. Проверь профиль.');
         const local = await workspace.exportChat(id).catch(() => undefined);
         if (!local || local.turns.at(-1)?.runId !== last) return { ...state(), batchResult: 'changed' };
         try {
-          await upload(local);
+          await upload(local, id);
         } catch (error) {
           if (error instanceof HttpError && error.status === 409) return { ...state(), batchResult: 'conflict' };
           if (error instanceof Notice || (error instanceof HttpError && [400, 413].includes(error.status)))
-            return { ...state(), batchResult: 'invalid' };
+            return { ...state(error instanceof Notice ? error.message : undefined), batchResult: 'invalid' };
           throw error;
         }
         sync.track(id, local);
@@ -441,6 +584,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const mode = owner && existsSync(marker()) ? readFileSync(marker(), 'utf8') : '';
       smart = mode === 'smart';
       memoryEnabled = smart || mode === '1';
+      mediaConsent = loadMediaConsent();
       await refreshProfile();
       if (me.avatar === `/api/v1${avatarRoute}`) {
         const image = await authorized(avatarRoute);
@@ -458,7 +602,8 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
           case 403: return state(action === 'register' ? 'Регистрация отключена.' : 'Доступ запрещён.');
           case 404: return state('Запись или метод API не найдены. Обнови данные.');
           case 502: case 504: return state('Нет ответа от сервиса или формат ответа не поддерживается.');
-          case 413: return state('Превышен размер запроса.');
+          case 413: return state('Превышен размер запроса или файла.');
+          case 507: return state('Заполнена квота хранилища вложений. Освободи место в настройках аккаунта.');
           case 409: return state(action === 'data' ? 'Истории разошлись или копия защищена от изменений. Открой серверную версию отдельно.' : 'Эта почта уже зарегистрирована.');
           case 400: return state('Проверь данные запроса.');
           case 429: return state('Слишком много запросов. Попробуй позже.');
@@ -470,6 +615,12 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
   // Serialize rotation and logout so late responses cannot revive a closed session.
   function call(input: unknown) {
+    if (mediaProgress && (input as {action?: string} | null)?.action === 'media-progress') {
+      const req = command.safeParse(input);
+      if (req.success && req.data.action === 'media-progress' && req.data.owner === owner)
+        return Promise.resolve<AccountState>({ signedIn: true, mediaProgress });
+    }
+    if ((input as {action?: string} | null)?.action === 'media-progress') return Promise.resolve<AccountState>({ signedIn: false });
     const result = queue.then(() => execute(input)).catch(() => state('Ошибка локального хранилища.'));
     queue = result.then(() => {});
     return result;

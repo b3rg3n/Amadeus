@@ -25,18 +25,20 @@ export function toCompletionMessage(message: ChatMessage): ChatCompletionMessage
 
   const parts: ChatCompletionContentPart[] = content.trim() ? [{ type: 'text', text: content }] : [];
   for (const attachment of message.attachments) {
+    if (attachment.type === 'cloud') continue;
     const { name, type, content: data } = attachment;
     if (type === 'text') {
       const text = `Файл ${JSON.stringify(name)}:\n${data}`;
       const last = parts.at(-1);
       if (last?.type === 'text') last.text += `\n\n${text}`;
       else parts.push({ type: 'text', text });
-    } else if (type === 'application/pdf' || type === 'application/octet-stream') {
+    } else if (type === 'application/pdf' || type === 'application/octet-stream' || type.startsWith('audio/')) {
       parts.push({ type: 'file', file: { filename: name, file_data: `data:${type};base64,${data}` } });
     } else {
       parts.push({ type: 'image_url', image_url: { url: `data:${type};base64,${data}` } });
     }
   }
+  if (!parts.length) return { role, content: '[Вложение не скачано]' };
   return { role, content: parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts };
 }
 

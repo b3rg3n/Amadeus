@@ -524,3 +524,74 @@ it('rejects retired cloud catalog and balance commands before HTTP', async () =>
   }
   expect(fetchApi.mock.calls.length).toBe(before);
 });
+
+async function mediaClient() {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const store = new WorkspaceStore(dir, vi.fn());
+  const call = createAccount(true, store);
+  const owner = randomUUID();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email: 'a@example.org', isAdmin: false }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  fetchApi.mockClear();
+  return { store, call, owner };
+}
+
+it('keeps attachment-only turns, retries with stable IDs and skips committed bytes', async () => {
+  const { store, call, owner } = await mediaClient();
+  const { id } = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId: id, runId: randomUUID() };
+  await store.beginChat({ ...ids, prompt: '', modelId: 'M', attachments: [{ type: 'text', name: 'a.txt', content: 'abc' }] });
+  await store.recordEvent({ ...ids, type: 'text', text: 'Hi' });
+  await store.recordEvent({ ...ids, type: 'done' });
+  const save = () => call({action:'data', owner, request:{op:'upload', id}});
+  const ok = () => new Response(null, {status:204});
+  fetchApi.mockResolvedValueOnce(ok());
+  expect((await save()).data?.uploaded).toBe(1);
+  expect(JSON.parse(fetchApi.mock.calls[0][1].body).turns[0]).toMatchObject({attachmentOnly:true, prompt:''});
+  await call({action:'media-consent', owner, consent:{images:false,documents:true,audio:false}});
+  fetchApi.mockResolvedValueOnce(new Response(null,{status:507}));
+  expect((await save()).message).toContain('квота');
+  const url = fetchApi.mock.calls[1][0];
+  const mediaId = new URL(url).pathname.split('/').at(-1);
+  fetchApi.mockResolvedValueOnce(Response.json({...meta,id:mediaId,createdAt:'2026-01-01'})).mockResolvedValueOnce(ok());
+  expect((await save()).data?.uploadedMedia).toBe(1);
+  expect(fetchApi.mock.calls[2][0]).toBe(url);
+  expect(JSON.parse(fetchApi.mock.calls[3][1].body).turns[0].attachmentIds).toEqual([mediaId]);
+  fetchApi.mockResolvedValueOnce(ok());
+  expect((await save()).data?.uploaded).toBe(1);
+  expect(fetchApi).toHaveBeenCalledTimes(5);
+});
+
+const meta = {name:'a.txt', kind:'document' as const, contentType:'text/plain', size:3,
+  sha256:'BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD'};
+
+it('rejects damaged downloads and hydrates the selected placeholder only on success', async () => {
+  const { store, call, owner } = await mediaClient();
+  const runId = randomUUID(), mediaId = randomUUID();
+  const session = await store.importChat({syncKey:randomUUID(), title:'A', turns:[{
+    runId, prompt:'', answer:'Hi', providerId:'plusvibe', attachments:[{...meta,id:mediaId}]
+  }]}, undefined, owner);
+  const download = () => call({action:'data', owner, request:{op:'media-download', owner, sessionId:session.id, runId, mediaId}});
+  fetchApi.mockResolvedValueOnce(new Response('bad')).mockResolvedValueOnce(new Response('abc'));
+  expect((await download()).message).toContain('сумма');
+  expect((await download()).data?.imported?.turns[0].attachments?.[0]).toMatchObject({content:'abc', type:'text'});
+});
+
+it('refreshes late attachments and removes stale placeholders without duplicating turns', async () => {
+  const { call, owner } = await mediaClient();
+  const syncKey = randomUUID(), id = randomUUID();
+  const turn = {runId:randomUUID(), prompt:'', answer:'Hi', providerId:'plusvibe'};
+  const copy = {syncKey, title:'A', turns:[turn]};
+  const pull = async (localId?:string) => (await call({action:'data',owner,request:{op:'pull',owner,id,syncKey,localId}})).data?.imported;
+  fetchApi.mockResolvedValueOnce(Response.json(copy));
+  const first = await pull();
+  expect(first?.turns).toHaveLength(1);
+  fetchApi.mockResolvedValueOnce(Response.json({...copy, turns:[{...turn,attachments:[{...meta,id:randomUUID()}]}]}));
+  const next = await pull(first!.id);
+  expect(next?.turns).toHaveLength(1);
+  expect(next?.turns[0].attachments?.[0].type).toBe('cloud');
+  fetchApi.mockResolvedValueOnce(Response.json(copy));
+  const last = await pull(first!.id);
+  expect(last?.turns).toHaveLength(1);
+  expect(last?.turns[0].attachments).toBeUndefined();
+});
