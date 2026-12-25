@@ -35,6 +35,31 @@ it('pulls into one session, rejects an unexpected owner or sync key and resumes 
   expect((await store.load()).sessions).toHaveLength(1);
 });
 
+it('checks owner, preserves large feed cursors and blocks re-upload after a tombstone', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const store = new WorkspaceStore(dir, vi.fn());
+  const call = createAccount(true, store);
+  const owner = randomUUID(), id = randomUUID(), syncKey = randomUUID();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email: 'a@example.org', isAdmin: false }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const local = await store.importChat({ syncKey, title: 'T', turns: [{ runId: randomUUID(), prompt: 'Q', answer: 'A', providerId: 'plusvibe' }] });
+  const revision = '9007199254740993';
+  const request = { op: 'delete-everywhere', id, owner, revision };
+  fetchApi.mockClear();
+  await call({ action: 'data', request: { ...request, owner: randomUUID() } });
+  expect(fetchApi).not.toHaveBeenCalled();
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ action: 'data', request })).data).toEqual({});
+  expect(fetchApi.mock.calls[0][1].method).toBe('DELETE');
+  expect(String(fetchApi.mock.calls[0][0])).toContain(`/sessions/${id}/everywhere?revision=${revision}`);
+  const changes = [{ id, syncKey, removed: true, everywhere: true, revision: '9007199254740994' }];
+  fetchApi.mockResolvedValueOnce(Response.json(changes));
+  expect((await call({ action: 'data', request: { op: 'changes', owner, after: revision } })).data).toEqual({ changes });
+  expect(String(fetchApi.mock.calls[1][0])).toContain(`/sessions/changes?after=${revision}`);
+  await call({ action: 'data', request: { op: 'upload', id: local.id } });
+  expect(fetchApi).toHaveBeenCalledTimes(2);
+});
+
 it('renames only for the current owner and sends the previously displayed cloud title', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));

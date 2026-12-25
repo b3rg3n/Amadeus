@@ -34,6 +34,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   let expires = 0;
   let user: AccountState['user'];
   let queue = Promise.resolve();
+  const removedChats = new Set<string>();
   let sync: ChatSync | undefined;
   let owner: string | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -70,6 +71,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   }
 
   function resetSync() {
+    removedChats.clear();
     promptEnabled = false;
     prompt = '';
     smart = false;
@@ -191,6 +193,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       if (!sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
       if (input.op === 'changes') {
         const changes = chatChange.array().max(100).parse(await authorized(`/sessions/changes?after=${input.after}`));
+        for (const row of changes) if (row.removed) removedChats.add(`${input.owner}:${row.syncKey}`);
         return { changes };
       }
       await authorized(`/sessions/${input.id}/everywhere?revision=${input.revision}`, undefined, 'DELETE');
@@ -254,6 +257,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   }
 
   async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>) {
+    if (removedChats.has(`${owner}:${local.syncKey}`)) throw new Notice('Эта копия удалена из аккаунта. История останется на устройстве.');
     if (!local.turns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
     const copy = snapshot.safeParse(local);
     if (!copy.success) throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
