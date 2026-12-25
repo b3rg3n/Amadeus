@@ -17,7 +17,7 @@ import { Billing } from './billing';
 import { ConnectionSettings } from './connection-settings';
 import { restoreConnection, type ConnectionProfile } from '../../shared/connections';
 import { allowsProjectTools, type ModelCatalogResult } from '../../shared/model-catalog';
-import { autoApprovalSchema, usesProjectTools } from '../../shared/chat-mode';
+import { autoApprovalSchema, supportsWebSearch, usesProjectTools } from '../../shared/chat-mode';
 import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
 import { useMemo } from 'react';
@@ -219,7 +219,7 @@ function App() {
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
-      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, supportsWebSearch(mode) ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
         searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine]).then((sent) => {
         if (!sent) return;
         setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);

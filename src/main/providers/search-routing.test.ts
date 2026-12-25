@@ -74,6 +74,7 @@ it('selects exactly one route without reading external credentials upfront', () 
 it('restricts IPC choices to known engines and chat modes', () => {
   const input = { sessionId: crypto.randomUUID(), runId: crypto.randomUUID(), prompt: 'test', modelId: 'm', mode: 'chat', webSearch: 'plusvibe' };
   expect(startSessionChatSchema.safeParse(input).success).toBe(true);
-  expect(startSessionChatSchema.safeParse({ ...input, mode: 'agent' }).success).toBe(false);
+  expect(startSessionChatSchema.safeParse({ ...input, mode: 'agent', webSearch: 'amadeus' }).success).toBe(true);
+  for (const mode of ['plan', 'commands']) expect(startSessionChatSchema.safeParse({ ...input, mode }).success).toBe(false);
   expect(startSessionChatSchema.safeParse({ ...input, webSearch: 'other' }).success).toBe(false);
 });

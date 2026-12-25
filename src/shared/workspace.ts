@@ -5,7 +5,7 @@ import { attachmentsSchema } from './attachment';
 import { chatActivitySchema, type ChatError } from './chat';
 import { modelIdSchema } from './compatible-provider';
 import { PLUSVIBE_PROFILE } from './plusvibe';
-import { autoApprovalSchema, chatModeSchema } from './chat-mode';
+import { autoApprovalSchema, chatModeSchema, supportsWebSearch } from './chat-mode';
 
 export const LOCAL_PROJECT_ID = '00000000-0000-4000-8000-000000000000';
 export const sessionTitleSchema = z.string().trim().min(1).max(120);
@@ -38,7 +38,7 @@ export const startSessionChatSchema = z.object({
   mode: chatModeSchema.optional(), webSearch: searchEngineSchema.optional(), searchLimits: searchLimitsSchema.optional(), autoApproval: autoApprovalSchema.optional(),
   modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
 }).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length))
-  .refine(({ mode, webSearch }) => !webSearch || mode === 'web' || mode === 'chat');
+  .refine(({ mode, webSearch }) => !webSearch || supportsWebSearch(mode));
 
 const chatErrorSchema = z.enum([...providerErrors, 'agent-limit'] satisfies ChatError[]);
 export const sessionSchema = z.object({

@@ -18,7 +18,10 @@ export async function handleWeb(ctx: AgentContext, name: string, input: unknown)
         ctx.activity(ids, `Поиск в интернете через ${search.name} · ${run.searchesUsed}/${run.searchLimits.queries}`);
         return search.execute(parsed.data.query, runSignal, run.searchLimits.results);
       });
-      if ('error' in result) run.searchFailed = true;
+      if ('error' in result) {
+        run.searchFailed = true;
+        ctx.activity(ids, search.name + ' · ошибка поиска');
+      } else ctx.activity(ids, search.name + ' · результатов: ' + result.results.length);
       return JSON.stringify(result);
     } catch {
       signal.throwIfAborted();

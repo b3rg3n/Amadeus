@@ -19,7 +19,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
   }
   const keyState = rows.find(row => row.slot === 'plusvibe')?.storage;
   return <div className="settings-api-card">
-    <h3>Веб-поиск в чате</h3>
+    <h3>Веб-поиск в режимах «Чат» и «Агент»</h3>
     <label>Поисковый движок
       <select disabled={disabled} value={engine} onChange={event => save({ ...value,
         engine: searchEngineSchema.safeParse(event.target.value).data ?? 'off' })}>

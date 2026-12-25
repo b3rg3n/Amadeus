@@ -226,6 +226,28 @@ it.each([true, false])('поиск учитывает бюджет в пакет
   expect(JSON.parse(next.messages.at(-1).content)).toHaveProperty('error');
 });
 
+it.each([true, false])('агент сохраняет инструменты проекта и учитывает разрешение Amadeus Search: %s', async enabled => {
+  const execute = vi.fn(async (query: string) => ({ query, results: [] }));
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [
+      { index: 0, type: 'function', id: 'search', function: { name: 'search_public_web', arguments: '{"query":"Electron"}' } },
+    ] } }))
+    .mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
+  const { runner, input, events } = fixture(fetchRequest);
+  runner.start(input, fixtureConnection, 'agent', new ProjectTools(process.cwd()),
+    enabled && { kind: 'external', name: 'Amadeus Search', execute });
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  const [first, next] = fetchRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  const names = first.tools.map((tool: { function: { name: string } }) => tool.function.name);
+  expect(names).toEqual(expect.arrayContaining(['read_file', 'web_fetch']));
+  expect(names.includes('search_public_web')).toBe(enabled);
+  expect(execute).toHaveBeenCalledTimes(enabled ? 1 : 0);
+  expect(JSON.stringify(next.tools)).not.toContain('search_public_web');
+  if (enabled) expect(events).toContainEqual(expect.objectContaining({ type: 'activity',
+    activity: expect.objectContaining({ text: 'Amadeus Search · результатов: 0' }) }));
+  else expect(JSON.parse(next.messages.at(-1).content)).toHaveProperty('error');
+});
+
 it.each([true, false])('поиск требует согласия и выполняется не более одного раза: %s', async (enabled) => {
   const result = { query: 'Electron', results: [{ title: 'Docs', url: 'https://www.electronjs.org/docs/', snippet: 'Documentation' }] };
   const searchWeb = vi.fn<typeof webSearch>().mockResolvedValue(result);

@@ -15,9 +15,11 @@ import { executeTool } from './tool-executor';
 export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter, limits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
-    : run.mode === 'chat' || run.mode === 'web' ? (run.search && run.search.kind === 'external' ? [webFetchTool, webSearchTool] : [webFetchTool])
+    : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+  if (tools && run.mode === 'agent') tools.push(webFetchTool);
+  if (tools && run.search && run.search.kind === 'external') tools.push(webSearchTool);
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
   if (tools && run.mode === 'agent' && process.platform === 'win32') tools.push(projectCommandTool);
   const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
