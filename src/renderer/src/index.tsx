@@ -5,7 +5,6 @@ import { MemoryCards } from './memory-card';
 import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
-import { CloudChats } from './server-data';
 import { useCloudIndex } from './use-cloud-index';
 import { LOCAL_PROJECT_ID } from '../../shared/workspace';
 import { SearchSettings } from './search-settings';
@@ -91,7 +90,7 @@ function App() {
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
-  const [accountView, setAccountView] = useState<'profile' | 'chats'>();
+  const [accountView, setAccountView] = useState<'profile'>();
   const [account, setAccount] = useState<AccountState>();
   const [systemName, setSystemName] = useState('Вы');
   useEffect(() => {
@@ -126,6 +125,19 @@ function App() {
   const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
   const cloud = useCloudIndex(cloudOwner, data?.sessions ?? [], account?.signedIn ? account.sync?.owner : undefined);
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
+  const binding = cloudOwner && project?.path && localStorage.getItem(`project-link:${cloudOwner}:${project.id}`);
+  const [links, setLinks] = useState<{ owner: string; id: string; chats: string[] }>();
+  useEffect(() => {
+    if (!binding || !cloudOwner) return;
+    let stale = false;
+    void window.amadeus.account({ action: 'data', owner: cloudOwner,
+      request: { op: 'projects', owner: cloudOwner, id: binding } }).then(result => {
+      const linked = result.data?.project;
+      if (!stale && linked?.id === binding && result.sync?.owner === cloudOwner)
+        setLinks({ owner: cloudOwner, id: binding, chats: linked.chats });
+    }).catch(() => { /* Unassigned chats remain accessible from Local chat. */ });
+    return () => { stale = true; };
+  }, [binding, cloudOwner, cloud.checked, projectAction]);
   const [compareId, compare] = useState<string>();
   const compared = data?.sessions.find(s => s.id === compareId);
   const comparedHead = cloud.linked(compared);
@@ -217,13 +229,16 @@ function App() {
       void history.renameSession(session.id, expectedTitle);
       return;
     }
-    const head = cloud.status(session)?.head;
+    const status = cloud.status(session);
+    const head = status?.head ?? (!status?.icon && remoteSession.lastRunId === session.turns.at(-1)?.runId &&
+      (session.appliedFeed?.owner !== cloudOwner || session.appliedFeed.revision !== revision)
+      ? { id, revision, syncKey: session.syncKey ?? session.id } : undefined);
     if (head && attempted.current !== key) {
       attempted.current = key;
       void history.pull(cloudOwner, head, session);
     }
   }, [cloudOwner, session, remoteSession?.revision, sessionAction, history.busy, history.runningId,
-    draft, attachments.files.length, attachments.loading, dictation.phase, cloud.failed]);
+    draft, attachments.files.length, attachments.loading, dictation.phase, cloud.failed, cloud.checked]);
   const modeNotice = mode === 'chat' ? webUnavailable : modeError || (
     local && selectedModel?.capabilities.trainedForTools === false
       ? 'Модель не обучалась вызову инструментов. В LM Studio они могут работать нестабильно.' : '');
@@ -422,21 +437,30 @@ function App() {
               void history.openProject();
             }}>+ Открыть папку…</button>
           </div>
-          <button type="button" disabled={history.busy} onClick={() => setAccountView('chats')}>Облачные чаты</button>
         </div>
         <div className="session-heading">
           <h2>Сессии</h2>
+          {cloudOwner && <button type="button" disabled={cloud.checking} aria-label="Проверить изменения чатов"
+            title={['Проверить изменения чатов', cloud.checked && `Последняя проверка: ${new Date(cloud.checked).toLocaleTimeString()}`,
+              `В очереди: ${cloud.pending ?? '—'}`, cloud.error].filter(Boolean).join('\n')}
+            onClick={() => { attempted.current = ''; cloud.reload(); }}>
+            {cloud.checking ? '↻' : cloud.failed || cloud.error ? '⚠' : cloud.pending ? '↑' : '☁'}
+          </button>}
           <button type="button" title="Новая сессия" aria-label="Новая сессия" disabled={!data || history.busy}
             onClick={() => void history.createSession()}>+</button>
         </div>
         <div className="session-list">
           {!!cloud.pending && <small>В очереди отправки: {cloud.pending}</small>}
           {cloudOwner && cloud.failed && <small role="status">Не удалось обновить список из облака.</small>}
-          {cloudOwner && project?.id === LOCAL_PROJECT_ID && cloud.missing.map(head => (
+          {cloudOwner && project && cloud.missing.filter(head => project.id === LOCAL_PROJECT_ID ||
+            (links?.owner === cloudOwner && links.id === binding && links.chats.includes(head.id))).map(head => (
             <div key={head.syncKey} className="session-row">
               <button type="button" className="session-other" disabled={history.busy}
                 title={`${head.title} · Скачать на устройство. Копия останется после выхода.`}
-                onClick={() => void history.pull(cloudOwner, head)}>☁↓ {head.title}</button>
+                onClick={() => {
+                  if (!project.path || window.confirm(`Открыть историю в проекте «${project.name}»? Проверь сообщения перед работой с агентом.`))
+                    void history.pull(cloudOwner, head, undefined, project.id);
+                }}>↓ {head.title}</button>
             </div>
           ))}
           {archived.length > 0 && <button type="button" onClick={() => setShowArchived(v => !v)}>
@@ -452,12 +476,12 @@ function App() {
                 onClick={() => cloudOwner && status?.head && item.id !== history.runningId
                   ? void history.pull(cloudOwner, status.head, item)
                   : void history.select({ projectId: item.projectId, sessionId: item.id })}
-              >{status && `${status.icon} `}{mismatch && '✎ '}{item.title}{item.id === history.runningId && ' …'}</button>
+              >{status?.icon && `${status.icon} `}{mismatch && '✎ '}{item.title}{item.id === history.runningId && ' …'}</button>
               <button type="button" className="session-more" disabled={history.busy}
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
-                {cloudOwner && remote && status?.icon === '☁' && <button type="button" disabled={history.busy || !!history.runningId}
-                  onClick={() => void history.pull(cloudOwner, { id: remote.id, syncKey: item.syncKey ?? item.id }, item)}>Обновить вложения и журнал из облака</button>}
+                {cloudOwner && remote && !status?.icon && <button type="button" disabled={history.busy || !!history.runningId}
+                  onClick={() => void history.pull(cloudOwner, { id: remote.id, revision: remote.revision, syncKey: item.syncKey ?? item.id }, item)}>Обновить вложения и журнал из облака</button>}
                 <button type="button" disabled={history.busy} onClick={() => compare(item.id)} hidden={!cloud.linked(item)}>Сравнить с облаком…</button>
                 <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename' , item.id)}>Переименовать</button>
                 <button type="button" disabled={history.busy || item.id === history.runningId}
@@ -686,23 +710,18 @@ function App() {
         }}
       />
 
-      <Dialog id="cloud-dialog" className="settings-dialog" labelledBy="cloud-title" open={accountView === 'chats'} onCancel={() => setAccountView(undefined)}>
-        {accountView === 'chats' && <>
-          <header className="settings-header">
-            <h2 id="cloud-title">Облачные чаты</h2>
-            <button type="button" aria-label="Закрыть облачные чаты" onClick={() => setAccountView(undefined)}>×</button>
-          </header>
-          <CloudChats onLogin={() => setAccountView('profile')} onImport={history.openCopy} onClose={() => setAccountView(undefined)} />
-        </>}
-      </Dialog>
-
       <Dialog id="account-dialog" className="settings-dialog" labelledBy="account-title" open={accountView === 'profile'} onCancel={() => setAccountView(undefined)}>
         {accountView === 'profile' && <>
           <header className="settings-header">
             <h2 id="account-title">Аккаунт</h2>
             <button type="button" aria-label="Закрыть аккаунт" onClick={() => setAccountView(undefined)}>×</button>
           </header>
-          <AccountSettings destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions.filter(chat => data.projects.some(p => p.id === chat.projectId)) ?? []} onUser={setAccount} current={session} onImport={history.openCopy} />
+          <AccountSettings recovery={cloudOwner && cloud.hidden.length > 0 ? <details>
+            <summary>Скрытые на устройстве ({cloud.hidden.length})</summary>
+            {cloud.hidden.map(row => <p key={row.syncKey}>{row.title}{' '}
+              <button type="button" onClick={() => cloud.restore(row.syncKey)}>Вернуть в список</button>
+            </p>)}
+          </details> : null} destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions.filter(chat => data.projects.some(p => p.id === chat.projectId)) ?? []} onUser={setAccount} current={session} onImport={history.openCopy} />
         </>}
       </Dialog>
 

@@ -4,10 +4,11 @@ import type { ChatChange } from '../../shared/account-data';
 import type { Session } from '../../shared/workspace';
 
 type Head = ChatChange & { revision: string; id: string; syncKey: string; title: string; lastRunId?: string | null };
-type Index = { pending: number; owner: string; rows: Map<string, Head>; deleted: Map<string, ChatChange>; tracked: Record<string, string> };
+type Index = { checked: number; error?: string; pending: number; owner: string; rows: Map<string, Head>; deleted: Map<string, ChatChange>; tracked: Record<string, string> };
 
 export function useCloudIndex(owner: string | undefined, sessions: Session[], signedInOwner = owner) {
   const [index, setIndex] = useState<Index>();
+  const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState(false);
   const [revision, refresh] = useState(0);
   const reload = () => refresh(n => n + 1);
@@ -19,7 +20,7 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
   useEffect(() => {
     if (!owner) setIndex(undefined);
     setFailed(false);
-    if (!owner) return;
+    if (!owner) { setChecking(false); return; }
     const accountId = owner;
     let disposed = false, active = false, checked = 0;
     let cursor = '0', heads = new Map<string, Head>(), removed = new Map<string, ChatChange>();
@@ -35,6 +36,7 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     async function refresh() {
       if (active || document.hidden || Date.now() - checked < 10000) return;
       active = true;
+      setChecking(true);
       try {
         const rows = new Map(heads), deleted = new Map(removed);
         let after = cursor; while (!disposed) {
@@ -65,13 +67,13 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
             cursor = after;
             heads = rows;
             removed = deleted;
-            setIndex({ pending: result.sync.pending, owner: accountId, rows, deleted, tracked: result.sync.tracked });
+            setIndex({ checked: Date.now(), error: result.sync.error, pending: result.sync.pending, owner: accountId, rows, deleted, tracked: result.sync.tracked });
             setFailed(false);
             break;
           }
         }
       } catch { if (!disposed) setFailed(true); }
-      finally { active = false; checked = Date.now(); }
+      finally { if (!disposed) setChecking(false); active = false; checked = Date.now(); }
     }
     void refresh();
     const timer = window.setInterval(refresh, 60000);
@@ -81,7 +83,13 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
 
   const current = index?.owner === owner ? index : undefined;
   const existing = new Set(sessions.map(s => s.syncKey ?? s.id));
-  const missing = current ? [...current.rows.values()].reverse().filter(row => !existing.has(row.syncKey) && !localStorage.getItem(hiddenKey(row.syncKey))) : [];
+  const available = current ? [...current.rows.values()].reverse().filter(row => !existing.has(row.syncKey)) : [];
+  const hidden = available.filter(row => localStorage.getItem(hiddenKey(row.syncKey)));
+  const missing = available.filter(row => !hidden.includes(row));
+  function restore(key: string) {
+    localStorage.removeItem(hiddenKey(key));
+    reload();
+  }
   function linked(session?: Session) {
     if (!session || !current?.tracked[session.id]) return;
     const head = current.rows.get(session.syncKey ?? session.id);
@@ -97,9 +105,9 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (!head || !current?.tracked[s.id]) return;
     let i = s.turns.length - 1;
     while (i >= 0 && s.turns[i].status === 'running') i--;
-    if (head.lastRunId && s.turns[i]?.runId === head.lastRunId) return { icon: '☁', label: 'Последняя пара совпадает. Вложения проверяются отдельно.' };
+    if (head.lastRunId && s.turns[i]?.runId === head.lastRunId) return { icon: '', label: 'Последний запуск совпадает с облаком.' };
     if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
     return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
   }
-  return { catalog: [...(current?.rows.values() ?? [])], pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
+  return { hidden, restore, checking, checked: current?.checked, error: current?.error, catalog: [...(current?.rows.values() ?? [])], pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
 }

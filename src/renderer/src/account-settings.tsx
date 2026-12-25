@@ -8,7 +8,7 @@ import { AvatarEditor } from './avatar';
 
 import { HistoryMemory, type HistoryTarget } from './history-memory';
 
-export function AccountSettings({ onUser, chats, destination, ...props }: TransferProps & { destination: HistoryTarget; chats: Session[]; onUser: (state: AccountState) => void }) {
+export function AccountSettings({ recovery, onUser, chats, destination, ...props }: TransferProps & { recovery?: React.ReactNode; destination: HistoryTarget; chats: Session[]; onUser: (state: AccountState) => void }) {
   const stop = useRef(false);
   useEffect(() => () => { stop.current = true; }, []);
   const [plan, setPlan] = useState<{ owner: string; items: { id: string; last: string; title: string }[] }>();
@@ -126,6 +126,7 @@ export function AccountSettings({ onUser, chats, destination, ...props }: Transf
             onChange={e => void run({ action: 'auto-sync', enabled: e.currentTarget.checked })} />
             Автосинхронизация чатов на этом устройстве</label>
           <p>При отправке запроса, затем при завершении, отмене или ошибке в облако сохраняются название, текст диалога и ID запуска, модели и провайдера. В ответах могут быть фрагменты файлов. Частичные ответы тоже сохраняются. Сводки журнала и вложения — по разрешениям ниже.</p>
+          {state.sync.enabled && recovery}
           {state.mediaConsent && <MediaSettings key={state.sync.owner} owner={state.sync.owner} consent={state.mediaConsent} run={run} current={props.current?.id} />}
           {plan && plan.owner === state.sync.owner ? <div>
             <p>Отправить в {user.email} чаты из всех проектов ({plan.items.length}), включая переписки без входа, при выключенной синхронизации и под другими аккаунтами на этом устройстве? Сохранятся также ошибки, отменённые и частичные ответы и все разрешённые вложения. Закрытие окна остановит очередь.</p>

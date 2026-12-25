@@ -243,6 +243,7 @@ code {
 }
 
 .session-heading {
+  gap: 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -258,7 +259,7 @@ code {
   line-height: 1;
 }
 .session-heading h2 {
-  margin: 0;
+  margin: 0 auto 0 0;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
