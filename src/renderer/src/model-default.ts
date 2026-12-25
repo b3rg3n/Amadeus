@@ -16,6 +16,28 @@ export function writeDefault(providerId: string, id: string, storage: Pick<Stora
   else storage.removeItem(key(providerId));
 }
 
+const favoritesKey = (providerId: string) => `amadeus.favoriteModels.v1:${providerId}`;
+
+export function readFavorites(providerId: string, storage?: Pick<Storage, 'getItem'>): string[] {
+  if (!providerId) return [];
+  try {
+    const raw = (storage ?? localStorage).getItem(favoritesKey(providerId));
+    if (raw !== null) return [...new Set(modelIdSchema.array().parse(JSON.parse(raw)))];
+  } catch { /* Fall back to the old single star. */ }
+  return [readDefault(providerId, storage)].filter(Boolean);
+}
+
+export function toggleFavorite(providerId: string, ids: string[], id: string, storage: Pick<Storage, 'setItem'> = localStorage) {
+  const next = ids.includes(id) ? ids.filter(item => item !== id) : [...ids, modelIdSchema.parse(id)];
+  storage.setItem(favoritesKey(providerId), JSON.stringify(next));
+  return next;
+}
+
+export function favoritesFirst<T extends { id: string }>(catalog: readonly T[], ids: string[]) {
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  return [...catalog].sort((a, b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length));
+}
+
 export function resolveModel(catalog: readonly { id: string }[], remembered: string | undefined,
   preferred: string, local: boolean, manual: boolean) {
   // An explicitly cleared manual input must stay empty while the user types.

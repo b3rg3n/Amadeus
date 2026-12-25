@@ -21,7 +21,7 @@ import { autoApprovalSchema, supportsWebSearch, usesProjectTools } from '../../s
 import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
 import { useMemo } from 'react';
-import { readDefault, resolveModel, writeDefault } from './model-default';
+import { readFavorites, resolveModel, toggleFavorite } from './model-default';
 import { ContextMeter } from './context-meter';
 import { ProjectDialog } from './project-dialog';
 import { SessionDialog } from './session-dialog';
@@ -153,15 +153,16 @@ function App() {
   const [searchSettings, setSearchSettings] = useState(() => readSearchPreferences(localStorage));
   const local = activeProfile?.fields === 'local' && !activeProfile.replace;
   const [defaultRevision, refreshDefault] = useState(0);
-  const defaultId = useMemo(() => local ? '' : readDefault(providerId), [providerId, local, defaultRevision]);
-  const modelId = resolveModel(catalog, rememberedModel, defaultId, local, !!activeProfile?.manualModel);
-  function toggleDefault() {
-    const id = modelId.trim();
-    if (local || !session || !providerId || !id) return;
-    writeDefault(providerId, defaultId === id ? '' : id);
+  const favorites = useMemo(() => readFavorites(providerId), [providerId, defaultRevision]);
+  const defaultId = catalog.length ? favorites.find(id => catalog.some(m => m.id === id)) : favorites[0];
+  const modelId = resolveModel(catalog, rememberedModel, defaultId ?? '', local, !!activeProfile?.manualModel);
+  function changeFavorite(id: string) {
+    if (!session || !providerId || !id) return;
+    toggleFavorite(providerId, favorites, id);
     refreshDefault(n => n + 1);
-    // Unstarring an inherited choice should not clear the current session.
-    if (rememberedModel !== id) history.updatePreferences(session.id, providerId, { modelId: id });
+    if (!local && modelId && rememberedModel !== modelId) {
+      history.updatePreferences(session.id, providerId, { modelId });
+    }
   }
   const selectedModel = catalog.find(item => item.id === modelId);
   const webUnavailable = !session ? 'Откройте сессию.' : !modelId ? 'Выберите модель.'
@@ -468,9 +469,9 @@ function App() {
               <path d="M8 4v12" />
             </svg>
           </button>
-          <div className="session-heading">
-            <span title={project?.path ?? undefined}>{project?.name ?? 'Amadeus'} / Сессия</span>
+          <div className="workspace-heading">
             <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
+            <span title={project?.path ?? undefined}>{project?.path ? `Проект / ${project.name}` : 'Локальный чат'}</span>
           </div>
           {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
           {activeProfile?.billing && <Billing key={providerId} providerId={providerId} />}
@@ -560,8 +561,8 @@ function App() {
                 key={`${providerId}:${modelRefresh}`}
                 profile={activeProfile}
                 selectedId={modelId}
-                defaultId={defaultId}
-                onToggleDefault={toggleDefault}
+                favorites={favorites}
+                onFavorite={changeFavorite}
                 onSelect={(id) => {
                   if (session) history.updatePreferences(session.id, providerId, { modelId: id });
                 }}

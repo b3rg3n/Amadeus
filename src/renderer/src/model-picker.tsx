@@ -1,22 +1,33 @@
 import { providerMessages } from '../../shared/provider-errors';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { favoritesFirst } from './model-default';
 import { type ModelCatalogResult } from '../../shared/model-catalog';
 import type { ConnectionProfile } from '../../shared/connections';
 
 interface ModelPickerProps {
   selectedId: string;
-  defaultId: string;
-  onToggleDefault: () => void;
+  favorites: string[];
+  onFavorite: (id: string) => void;
   onSelect: (id: string) => void;
   onCatalogChange: (catalog?: ModelCatalogResult) => void;
   disabled: boolean;
   profile: ConnectionProfile;
 }
 
-export function ModelPicker({ selectedId, defaultId, onToggleDefault, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
+export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCatalogChange, disabled, profile }: ModelPickerProps) {
   const [saveError, setSaveError] = useState(false);
-  const starred = !!defaultId && selectedId.trim() === defaultId;
-  const label = starred ? `Снять выбор по умолчанию для ${profile.name}` : `Сделать модель основной для ${profile.name}`;
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  function star(id: string) {
+    const active = favorites.includes(id);
+    const label = active ? `Убрать ${id} из избранного` : `Добавить ${id} в избранное`;
+    return <button type="button" className="model-star" aria-pressed={active} aria-label={label}
+      title={label} disabled={disabled || !id} onClick={() => {
+        try { onFavorite(id); setSaveError(false); }
+        catch { setSaveError(true); }
+      }}>{active ? '★' : '☆'}</button>;
+  }
   const [result, setResult] = useState<ModelCatalogResult>();
 
   useEffect(() => {
@@ -31,7 +42,8 @@ export function ModelPicker({ selectedId, defaultId, onToggleDefault, onSelect, 
     return () => { ignore = true; };
   }, []);
 
-  const models = result?.ok ? result.models : [];
+  const models = useMemo(() => result?.ok ? favoritesFirst(result.models, favorites) : [], [result, favorites]);
+  useEffect(() => { if (disabled) menu.current?.hidePopover(); }, [disabled]);
   const local = profile.fields === 'local' && !profile.replace;
   const manual = profile.manualModel && !models.length;
   let status = '';
@@ -46,19 +58,33 @@ export function ModelPicker({ selectedId, defaultId, onToggleDefault, onSelect, 
           <input aria-label="ID модели" placeholder="Введите ID модели" maxLength={1024} value={selectedId}
             disabled={disabled} onChange={(event) => onSelect(event.currentTarget.value)} />
         ) : (
-          <select aria-label="Модель"
-            title={selectedId || 'Выберите модель'} value={selectedId} disabled={disabled || !models.length} onChange={(event) => onSelect(event.currentTarget.value)}>
-            <option value="" disabled>Выберите модель</option>
-            {models.map(({ id, name }) => <option key={id} title={name} value={id}>{id === defaultId && !starred ? '★ ' : ''}{id}</option>)}
-          </select>
+          <button type="button" className="model-trigger" popoverTarget={menuId} aria-label={`Модель: ${selectedId || 'не выбрана'}`}
+            title={selectedId || 'Выберите модель'} disabled={disabled || !models.length}>
+            <span>{selectedId || 'Выберите модель'}</span> ▾
+          </button>
         )}
-        {!local && <button type="button" className="model-star" aria-pressed={starred} aria-label={label}
-          title={label} disabled={disabled || !selectedId.trim()} onClick={() => {
-            try { onToggleDefault(); setSaveError(false); }
-            catch { setSaveError(true); }
-          }}>{starred ? '★' : '☆'}</button>}
+        {manual && !local && star(selectedId.trim())}
+        {!manual && <div ref={menu} id={menuId} className="model-options" popover="auto"
+          onToggle={event => {
+            setOpen(event.currentTarget.matches(':popover-open'));
+            event.currentTarget.scrollTop = 0;
+          }} onKeyDown={event => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            event.preventDefault();
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.model-choice'));
+            const index = items.indexOf(event.target as HTMLButtonElement);
+            items[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+          }}>
+          {open && models.map(({ id, name }) => <div key={id} className="model-row">
+            <button type="button" className="model-choice" title={name || id} aria-pressed={id === selectedId}
+              disabled={disabled} onClick={() => { menu.current?.hidePopover(); onSelect(id); }}>
+              {id === selectedId ? '✓ ' : ''}{id}
+            </button>
+            {star(id)}
+          </div>)}
+        </div>}
       </div>
-      <p role="status">{saveError ? 'Не удалось сохранить модель по умолчанию.' : status}</p>
+      <p role="status">{saveError ? 'Не удалось сохранить избранное.' : status}</p>
     </div>
   );
 }

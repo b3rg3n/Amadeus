@@ -1,5 +1,24 @@
 import { expect, it } from 'vitest';
-import { readDefault, resolveModel, writeDefault } from './model-default';
+import { favoritesFirst, readDefault, readFavorites, resolveModel, toggleFavorite, writeDefault } from './model-default';
+
+it('keeps the previous star and persists multiple favorites per connection', () => {
+  const data = new Map<string, string>();
+  const store = { getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) };
+  writeDefault('one', 'a', store);
+  toggleFavorite('one', readFavorites('one', store), 'b', store);
+  expect(readFavorites('one', store)).toEqual(['a', 'b']);
+  expect(readFavorites('two', store)).toEqual([]);
+  const next = toggleFavorite('one', ['a', 'b'], 'a', store);
+  toggleFavorite('one', next, 'b', store);
+  expect(readFavorites('one', store)).toEqual([]);
+});
+
+it('pins stars without reordering the source catalog or other entries', () => {
+  const items = ['z', 'a', 'y', 'b'].map(id => ({ id }));
+  expect(favoritesFirst(items, ['b', 'missing', 'a']).map(m => m.id)).toEqual(['b', 'a', 'z', 'y']);
+  expect(items[0].id).toBe('z');
+});
 
 const models = [{ id: 'z' }, { id: 'a' }];
 

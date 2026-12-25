@@ -408,23 +408,23 @@ code {
   padding: 0;
 }
 
-.session-heading {
+.workspace-heading {
   min-width: 0;
   flex: 1;
 }
 
-.session-heading span {
+.workspace-heading span {
   display: block;
   color: var(--muted);
   font-size: 12px;
 }
 
-.session-heading h1 {
+.workspace-heading h1 {
   font-size: 18px;
   font-weight: 600;
 }
 
-.session-heading :is(span, h1) {
+.workspace-heading :is(span, h1) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1045,7 +1045,7 @@ code {
   min-width: 0;
 }
 
-.model-picker:has(.model-star) { flex-basis: 250px; }
+.model-picker:has(.model-picker-controls > .model-star) { flex-basis: 250px; }
 .model-picker-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1060,7 +1060,7 @@ code {
 }
 .model-picker-controls .model-star[aria-pressed="true"] { color: #f4b942; }
 
-.model-picker-controls input, .model-picker-controls select {
+.model-picker-controls input, .model-trigger {
   width: 100%;
   min-width: 0;
   min-height: 36px;
@@ -1069,19 +1069,32 @@ code {
   background-color: var(--panel-fill);
 }
 
-.model-picker-controls select {
-  appearance: none;
-  padding-right: 32px;
+.model-trigger, .model-row { display: flex; align-items: center; gap: 6px; }
+.model-trigger { justify-content: space-between; }
+.model-trigger span, .model-choice {
+  overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23a5a9b5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-position: right 10px center;
-  background-repeat: no-repeat;
 }
-
-.model-picker-controls select:enabled:hover {
-  background-color: var(--hover-fill);
+.model-options {
+  position: fixed;
+  inset: auto;
+  position-area: top span-left;
+  margin: 6px 0;
+  padding: 5px;
+  width: min(380px, 75vw);
+  max-height: min(54vh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px #0006;
 }
-
+.model-choice { min-width: 0; flex: 1; text-align: left; }
+.model-row button { border: none; }
+.model-choice[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 25%, var(--panel)); }
 select option {
   color: var(--text);
   background: var(--panel);
@@ -1128,12 +1141,6 @@ select option:disabled {
 
   select option:enabled:hover, select option:focus-visible {
     background: color-mix(in srgb, var(--accent) 30%, var(--panel));
-  }
-
-  .model-picker-controls select {
-    appearance: base-select;
-    background-image: none;
-    padding-right: 12px;
   }
 
   select { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; }
