@@ -162,7 +162,6 @@ app.whenReady().then(async () => {
 
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
   const account = createAccount(undefined, workspace);
-  void account({ action: 'me' });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
     return account(input);

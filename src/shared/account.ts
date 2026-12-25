@@ -3,7 +3,9 @@ import { dataCommand, type AccountData } from './account-data';
 
 const password = z.string().min(12).max(256);
 const credentials = { email: z.string().trim().email().max(254), password };
+export const avatarPixels = z.string().length(87384).regex(/^[A-Za-z0-9+/]+==$/);
 export const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('avatar'), pixels: avatarPixels.nullable() }),
   z.object({ action: z.literal('data'), request: dataCommand }),
   z.object({ action: z.literal('login'), ...credentials }),
   z.object({ action: z.literal('register'), ...credentials, name: z.string().trim().min(1).max(80) }),
@@ -16,7 +18,7 @@ export type AccountCommand = z.infer<typeof command>;
 export type AccountState = {
   signedIn: boolean;
   data?: AccountData;
-  user?: z.infer<typeof profile>;
+  user?: z.infer<typeof profile> & { pixels?: string };
   sessions?: z.infer<typeof sessions>;
   message?: string;
 };

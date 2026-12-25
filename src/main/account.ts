@@ -2,7 +2,9 @@ import { app, net, safeStorage } from 'electron';
 import { join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { z } from 'zod';
-import { command, profile, sessions, type AccountState } from '../shared/account';
+import { avatarPixels, command, profile, sessions, type AccountState } from '../shared/account';
+
+const avatarRoute = '/media/avatar';
 
 const pair = z.object({ access_token: z.string().min(1), refresh_token: z.string().length(43), expires_in: z.number() });
 class Notice extends Error {}
@@ -132,7 +134,14 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         if (existsSync(file)) return state('Сначала выйди из аккаунта.');
         await issue(action, values);
       } else if (!existsSync(file)) return state();
-      else if (parsed.data.action === 'data') {
+      else if (parsed.data.action === 'avatar') {
+        if (!user) return state('Сначала открой профиль.');
+        const { pixels } = parsed.data;
+        if (pixels) await authorized(avatarRoute, { pixels }, 'PUT');
+        else await authorized(avatarRoute, undefined, 'DELETE');
+        user = { ...user, pixels: pixels ?? undefined };
+        return state();
+      } else if (parsed.data.action === 'data') {
         const result = await data(parsed.data.request);
         return { ...state(), data: result };
       } else if (action === 'sessions') {
@@ -142,7 +151,12 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         forget();
         return state(action === 'change-password' ? 'Пароль изменён. Войди заново.' : 'Выход выполнен.');
       }
-      user = profile.parse(await authorized('me'));
+      const me = await authorized('me');
+      user = profile.parse(me);
+      if (me.avatar === `/api/v1${avatarRoute}`) {
+        const image = await authorized(avatarRoute);
+        user.pixels = avatarPixels.parse(image.pixels);
+      }
       return state();
     } catch (error) {
       if (error instanceof Notice) return state(error.message);

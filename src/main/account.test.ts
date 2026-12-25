@@ -74,6 +74,28 @@ it('isolates environments, filters server fields and uses authenticated data rou
   expect(fetchApi).toHaveBeenLastCalledWith(expect.stringContaining('/v1/profile'),
     expect.objectContaining({ method: 'PUT', body: JSON.stringify(body) }));
 });
+it('uploads, reloads and deletes a private avatar using only the fixed media route', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const call = createAccount(true);
+  const route = '/api/v1/media/avatar';
+  const pixels = Buffer.alloc(65536, 123).toString('base64');
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(me());
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  fetchApi.mockClear();
+  await call({ action: 'avatar', pixels: 'short' });
+  expect(fetchApi).not.toHaveBeenCalled();
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ action: 'avatar', pixels })).user?.pixels).toBe(pixels);
+  expect(fetchApi).toHaveBeenLastCalledWith(expect.stringContaining(route), expect.objectContaining({
+    method: 'PUT', body: JSON.stringify({ pixels }), headers: expect.objectContaining({ Authorization: 'Bearer test' }),
+  }));
+  fetchApi.mockResolvedValueOnce(Response.json({ ...await me().json(), avatar: route }))
+    .mockResolvedValueOnce(Response.json({ pixels }));
+  expect((await call({ action: 'me' })).user?.pixels).toBe(pixels);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ action: 'avatar', pixels: null })).user?.pixels).toBeUndefined();
+  expect(fetchApi).toHaveBeenLastCalledWith(expect.stringContaining(route), expect.objectContaining({ method: 'DELETE' }));
+});
 let dir: string;
 vi.mock('electron', () => ({
   app: { getPath: () => dir },

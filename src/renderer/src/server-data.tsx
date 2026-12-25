@@ -68,11 +68,10 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
       const values = new FormData(e.currentTarget);
       const get = (name: string) => String(values.get(name));
       try {
-        void openProfile({ name: get('name'), avatar: get('avatar'), systemPrompt: get('prompt'), facts: JSON.parse(get('facts')) });
+        void openProfile({ name: get('name'), avatar: profile.avatar, systemPrompt: get('prompt'), facts: JSON.parse(get('facts')) });
       } catch { setNotice('Проверь формат JSON в фактах.'); }
     }}>
       <label>Имя<input name="name" required maxLength={80} defaultValue={profile.name} /></label>
-      <label>Аватар<input name="avatar" maxLength={2048} defaultValue={profile.avatar} /></label>
       <label>Системный промпт<textarea name="prompt" rows={5} maxLength={65536} defaultValue={profile.systemPrompt} /></label>
       <label>Факты · JSON, например {'{"city":"Москва"}'}<textarea name="facts" rows={4} required defaultValue={JSON.stringify(profile.facts, null, 2)} /></label>
       <button>Сохранить профиль на сервере</button>

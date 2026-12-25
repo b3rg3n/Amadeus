@@ -1,3 +1,5 @@
+import { Avatar } from './avatar';
+import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
 import { SearchSettings } from './search-settings';
 import { allowedSearch, readSearchPreferences } from '../../shared/search-settings';
@@ -29,7 +31,6 @@ import { DictationPanel, DictationStatistics } from './dictation-settings';
 import './styles.css';
 
 const settingsTabs = [
-  { id: 'account', label: 'Аккаунт' },
   { id: 'appearance', label: 'Внешний вид' },
   { id: 'api', label: 'API и модели' },
   { id: 'dictation', label: 'Диктовка' },
@@ -82,7 +83,11 @@ function App() {
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
-  const [cloudChats, setCloudChats] = useState(false);
+  const [accountView, setAccountView] = useState<'profile' | 'chats'>();
+  const [accountUser, setAccountUser] = useState<AccountState['user']>();
+  useEffect(() => {
+    void window.amadeus.account({ action: 'me' }).then(result => setAccountUser(result.user)).catch(() => {});
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<(typeof settingsTabs)[number]['id']>('appearance');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -245,7 +250,6 @@ function App() {
   useEffect(() => window.amadeus.onNativeDialog(setNativeDialogOpen), []);
 
   function openSettings() {
-    setCloudChats(false);
     setPreview(settings ?? DEFAULT_SETTINGS);
     setSettingsTab(loadFailed ? 'api' : 'appearance');
     setSettingsOpen(true);
@@ -332,9 +336,7 @@ function App() {
           </select>
           <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
           <button type="button" disabled={history.busy} onClick={() => {
-            openSettings();
-            setCloudChats(true);
-            setSettingsTab('account');
+            setAccountView('chats');
           }}>Облачные чаты</button>
         </div>
         <div className="session-list">
@@ -361,6 +363,10 @@ function App() {
           {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
         <footer className="sidebar-footer">
+          <button type="button" className="profile-button" aria-haspopup="dialog" aria-controls="account-dialog"
+            title="Открыть профиль" onClick={() => setAccountView('profile')}>
+            <Avatar user={accountUser} /><span>{accountUser?.name || 'Аккаунт'}</span>
+          </button>
           <button
             type="button"
             disabled={!settings && !loadFailed}
@@ -550,6 +556,16 @@ function App() {
         }}
       />
 
+      <Dialog id="account-dialog" className="settings-dialog" labelledBy="account-title" open={!!accountView} onCancel={() => setAccountView(undefined)}>
+        {accountView && <>
+          <header className="settings-header">
+            <h2 id="account-title">Аккаунт</h2>
+            <button type="button" aria-label="Закрыть аккаунт" onClick={() => setAccountView(undefined)}>×</button>
+          </header>
+          <AccountSettings onUser={setAccountUser} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
+        </>}
+      </Dialog>
+
       <Dialog id="settings-dialog" className="settings-dialog" labelledBy="settings-title" open={settingsOpen} onCancel={cancelSettings}>
         {settingsOpen && <>
           <header className="settings-header">
@@ -571,9 +587,6 @@ function App() {
               aria-controls={`settings-panel-${id}`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1}
               disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>{label}</button>)}
           </div>
-          <section id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" hidden={settingsTab !== 'account'}>
-            {settingsTab === 'account' && <AccountSettings cloudChats={cloudChats} current={session} onImport={history.openCopy} />}
-          </section>
           <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
             {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
               onPreview={setPreview} onSave={saveSettings} onClose={cancelSettings} />

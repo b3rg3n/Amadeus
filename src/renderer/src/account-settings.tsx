@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { ServerData, type TransferProps } from './server-data';
 import type { AccountCommand, AccountState } from '../../shared/account';
 
-export function AccountSettings(props: TransferProps) {
+import { AvatarEditor } from './avatar';
+
+export function AccountSettings({ onUser, ...props }: TransferProps & { onUser: (user: AccountState['user']) => void }) {
   const [state, setState] = useState<AccountState>();
   const [busy, setBusy] = useState(true);
   const [register, setRegister] = useState(false);
@@ -14,6 +16,7 @@ export function AccountSettings(props: TransferProps) {
       const result = await window.amadeus.account(command);
       const { data, ...account } = result;
       setState(account);
+      onUser(account.user);
       if (result.signedIn) setRegister(false);
       return data;
     } catch {
@@ -23,7 +26,7 @@ export function AccountSettings(props: TransferProps) {
   useEffect(() => { void run({ action: 'me' }); }, []);
   const user = state?.user;
   return <fieldset disabled={busy} className="settings-api-card account-card">
-    <strong>Аккаунт Amadeus</strong>
+    {user && <AvatarEditor user={user} save={pixels => void run({ action: 'avatar', pixels })} />}
     <p role="status">{busy ? 'Подключение…' : state?.message}</p>
     {state && !state.signedIn && <>
       <p>Вход нужен только для серверных функций. Чаты и проекты доступны без аккаунта.</p>
