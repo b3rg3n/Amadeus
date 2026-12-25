@@ -10,9 +10,11 @@ class HttpError extends Error {
   constructor(readonly status: number) { super(); }
 }
 
-import { fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
+import type { WorkspaceStore } from './workspace-store';
+import { snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
-export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production') {
+export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
+  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'>) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
   const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
   let access = '';
@@ -76,6 +78,23 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     }
   }
   async function data(input: DataCommand): Promise<AccountData> {
+    if (input.op === 'upload' || input.op === 'download') {
+      if (!workspace) throw new Notice('История недоступна.');
+      if (input.op === 'download') {
+        const copy = snapshot.safeParse(await authorized(`/sessions/${input.id}/snapshot`));
+        if (!copy.success) throw new Notice('Сервер вернул неподдерживаемый формат чата.');
+        const imported = await workspace.importChat(copy.data).catch(() => { throw new Notice('Не удалось записать чат на диск.'); });
+        return { imported };
+      }
+      const local = await workspace.exportChat(input.id).catch(() => { throw new Notice('Не удалось прочитать чат.'); });
+      if (!local.turns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
+      const copy = snapshot.safeParse(local);
+      if (!copy.success) throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
+      const { syncKey, ...body } = copy.data;
+      if (Buffer.byteLength(JSON.stringify(body)) > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
+      await authorized(`/sessions/sync/${syncKey}`, body, 'PUT');
+      return { uploaded: body.turns.length, skipped: local.skipped };
+    }
     if (input.op === 'profile') {
       if (!input.body) return { profile: fields.parse(await authorized('/profile')) };
       const body = { ...input.body, name: input.body.name.trim() };
@@ -136,7 +155,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
           case 403: return state(action === 'register' ? 'Регистрация отключена.' : 'Доступ запрещён.');
           case 404: return state('Запись или метод API не найдены. Обнови данные.');
           case 413: return state('Превышен размер запроса.');
-          case 409: return state('Эта почта уже зарегистрирована.');
+          case 409: return state(action === 'data' ? 'Истории разошлись или копия защищена от изменений. Открой серверную версию отдельно.' : 'Эта почта уже зарегистрирована.');
           case 400: return state('Проверь данные запроса.');
           case 429: return state('Слишком много запросов. Попробуй позже.');
         }

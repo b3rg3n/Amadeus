@@ -20,7 +20,7 @@ export function RecordForm({ target, row, save, cancel }: {
     }
   }}>
     <label>{target.kind === 'messages' ? 'Подпись' : 'Название'}
-      <input required name="name" maxLength={{ sessions: 512, messages: 128, providers: 128, artifacts: 256 }[target.kind]}
+      <input required name="name" maxLength={{ sessions: row && 'syncKey' in row && row.syncKey ? 120 : 512, messages: 128, providers: 128, artifacts: 256 }[target.kind]}
         defaultValue={row && ('title' in row ? row.title : 'userName' in row ? row.userName : row.name)} />
     </label>
     {target.kind === 'messages' && <label>Сообщение<textarea required name="message" maxLength={524288} rows={6}

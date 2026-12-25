@@ -117,6 +117,13 @@ export function useWorkspace() {
     }, 'Не удалось открыть папку проекта.');
   }
 
+  async function openCopy(session: Session) {
+    setWorkspace(current => current && { ...current, sessions: [
+      ...current.sessions.filter(item => item.id !== session.id), session,
+    ] });
+    return select({ projectId: session.projectId, sessionId: session.id });
+  }
+
   function createSession() {
     if (!workspace) return;
     const { projectId } = workspace.selection;
@@ -203,5 +210,5 @@ export function useWorkspace() {
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

@@ -96,6 +96,33 @@ export class WorkspaceStore {
     });
   }
 
+  exportChat(id: string) {
+    return this.enqueue(() => {
+      const session = this.getSession(id);
+      const turns = session.turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim())
+        .map(({ runId, prompt, answer, modelId, providerId }) => ({
+          runId, prompt, answer, modelId, providerId: providerId ?? PLUSVIBE_PROFILE.id,
+        }));
+      return { syncKey: session.syncKey ?? id, title: session.title, turns, skipped: session.turns.length - turns.length };
+    });
+  }
+
+  importChat(copy: import('../shared/account-data').Snapshot): Promise<Session> {
+    return this.enqueue(async () => {
+      // Never restore project paths, tool activity, approvals or executable settings from the API.
+      const session = sessionSchema.parse({
+        id: randomUUID(), syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,
+        providerId: PLUSVIBE_PROFILE.id, modelId: '', title: copy.title, titleSource: 'manual',
+        updatedAt: new Date().toISOString(),
+        turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId }) => ({
+          runId, prompt, answer, providerId, modelId: modelId ?? undefined, status: 'done',
+        })),
+      });
+      await this.saveSession(session);
+      return structuredClone(session);
+    });
+  }
+
   createSession(projectId: string): Promise<Session> {
     return this.enqueue(async () => {
       this.getProject(projectId);

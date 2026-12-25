@@ -82,6 +82,7 @@ function App() {
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
+  const [cloudChats, setCloudChats] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<(typeof settingsTabs)[number]['id']>('appearance');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -244,6 +245,7 @@ function App() {
   useEffect(() => window.amadeus.onNativeDialog(setNativeDialogOpen), []);
 
   function openSettings() {
+    setCloudChats(false);
     setPreview(settings ?? DEFAULT_SETTINGS);
     setSettingsTab(loadFailed ? 'api' : 'appearance');
     setSettingsOpen(true);
@@ -329,6 +331,11 @@ function App() {
             <option value="open-folder">+ Открыть папку…</option>
           </select>
           <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
+          <button type="button" disabled={history.busy} onClick={() => {
+            openSettings();
+            setCloudChats(true);
+            setSettingsTab('account');
+          }}>Облачные чаты</button>
         </div>
         <div className="session-list">
           <h2>Сессии</h2>
@@ -565,7 +572,7 @@ function App() {
               disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>{label}</button>)}
           </div>
           <section id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" hidden={settingsTab !== 'account'}>
-            {settingsTab === 'account' && <AccountSettings />}
+            {settingsTab === 'account' && <AccountSettings cloudChats={cloudChats} current={session} onImport={history.openCopy} />}
           </section>
           <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
             {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}

@@ -1,8 +1,8 @@
-﻿import { useEffect, useState } from 'react';
-import { ServerData } from './server-data';
+import { useEffect, useState } from 'react';
+import { ServerData, type TransferProps } from './server-data';
 import type { AccountCommand, AccountState } from '../../shared/account';
 
-export function AccountSettings() {
+export function AccountSettings(props: TransferProps) {
   const [state, setState] = useState<AccountState>();
   const [busy, setBusy] = useState(true);
   const [register, setRegister] = useState(false);
@@ -47,7 +47,7 @@ export function AccountSettings() {
     {state?.signedIn && <>
       {user && <>
         <p><b>{user.name}</b> · {user.email}{user.isAdmin && ' · Администратор'}</p>
-        <ServerData key={user.email} send={request => run({ action: 'data', request })} />
+        <ServerData {...props} key={user.email} send={request => run({ action: 'data', request })} />
         <button onClick={() => run({ action: 'sessions' })}>Активные сессии</button>
         {state.sessions?.map(s => <p key={s.createdAt}>
           {s.current ? 'Это устройство' : 'Другая сессия'} · {new Date(s.createdAt).toLocaleString()} — {new Date(s.expiresAt).toLocaleString()}

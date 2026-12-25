@@ -4,7 +4,49 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAccount } from './account';
 
+import { WorkspaceStore } from './workspace-store';
+import { LOCAL_PROJECT_ID } from '../shared/workspace';
+import { randomUUID } from 'node:crypto';
+
 const fetchApi = vi.fn();
+
+it('transfers only finished text, restores a separate local copy and retains the original sync key', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const store = new WorkspaceStore(dir, vi.fn());
+  const call = createAccount(true, store);
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(me());
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const { id, title } = await store.createSession(LOCAL_PROJECT_ID);
+  const runId = randomUUID();
+  const ids = { sessionId: id, runId };
+  const turn = { runId, prompt: 'Hello', answer: 'Hi', modelId: 'M', providerId: 'plusvibe' };
+  await store.beginChat({ ...ids, prompt: turn.prompt, modelId: 'M',
+    attachments: [{ type: 'text', name: 'private.txt', content: 'private' }] });
+  await store.recordEvent({ ...ids, type: 'text', text: turn.answer });
+  await store.recordEvent({ ...ids, type: 'done' });
+  const cancelled = { sessionId: id, runId: randomUUID() };
+  await store.beginChat({ ...cancelled, prompt: 'skip', modelId: 'M' });
+  await store.recordEvent({ ...cancelled, type: 'cancelled' });
+  const transfer = (op: string, id: string) => call({ action: 'data', request: { op, id } });
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await transfer('upload', id)).data).toEqual({ uploaded: 1, skipped: 1 });
+  const [url, options] = fetchApi.mock.calls.at(-1)!;
+  expect(url).toContain(`/sessions/sync/${id}`);
+  expect(options.method).toBe('PUT');
+  expect(JSON.parse(options.body)).toEqual({ title: 'Hello', turns: [turn] });
+  const remote = randomUUID();
+  fetchApi.mockResolvedValueOnce(Response.json({ syncKey: id, title, turns: [{ ...turn, activity: ['ignored'] }] }));
+  const imported = (await transfer('download', remote)).data?.imported;
+  expect(imported?.id).not.toBe(id);
+  expect(imported?.turns).toEqual([{ ...turn, status: 'done' }]);
+  expect((await new WorkspaceStore(dir, vi.fn()).exportChat(imported!.id)).syncKey).toBe(id);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  expect((await transfer('upload', imported!.id)).message).toContain('Истории разошлись');
+  expect(fetchApi.mock.calls.at(-1)![0]).toBe(url);
+  fetchApi.mockResolvedValueOnce(Response.json({ syncKey: id, title, turns: [turn, turn] }));
+  expect((await transfer('download', remote)).data).toBeUndefined();
+  expect((await store.load()).sessions).toHaveLength(2);
+});
 
 it('isolates environments, filters server fields and uses authenticated data routes', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));

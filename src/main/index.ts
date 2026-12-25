@@ -160,7 +160,8 @@ app.whenReady().then(async () => {
     }
   }
 
-  const account = createAccount();
+  const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
+  const account = createAccount(undefined, workspace);
   void account({ action: 'me' });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
@@ -255,7 +256,7 @@ app.whenReady().then(async () => {
   function publishTitle(id: string, title: string) {
     if (canSendEvent()) webContents.send(SESSION_TITLE_CHANNEL, id, title);
   }
-  const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
+
   let nativeDialogs = 0;
   async function withNativeDialog<T>(show: () => Promise<T>) {
     if (++nativeDialogs === 1 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, true);
