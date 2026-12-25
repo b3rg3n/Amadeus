@@ -24,10 +24,14 @@ export function SearchSettings({ rows, value, change, disabled }: {
         <option value="off">Отключён для всех подключений</option>
         <option value="provider">По настройкам провайдера</option>
         <option value="plusvibe">PlusVibeAPI — внешний поиск</option>
+        <option value="duckduckgo">DuckDuckGo — без ключа (экспериментально)</option>
       </select>
     </label>
     {engine !== 'off' && <>
-      <p>До одного платного поиска на сообщение. Модель решает, когда искать. Разрешения сохраняются отдельно для каждого движка.</p>
+      <p>До одного поиска на сообщение. Модель решает, когда искать. Разрешения сохраняются отдельно для каждого движка.</p>
+      {engine === 'duckduckgo'
+        ? <p>Поисковая фраза отправляется с этого компьютера в DuckDuckGo, в том числе из локального чата. HTML-поиск может потребовать проверку в браузере.</p>
+        : <p>Поиск может быть платным.</p>}
       {engine === 'plusvibe' && <p>Поисковая фраза передаётся в PlusVibeAPI, в том числе из локального чата.
         {keyState !== 'memory' && keyState !== 'encrypted' && ' Нужен ключ PlusVibeAPI в разделе «API и модели».'}</p>}
       <h3>Разрешить поиск для подключений</h3>
@@ -38,7 +42,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
           <label><input type="checkbox" disabled={disabled || row.unavailable} checked={!!allowedSearch(value, row)}
             onChange={event => save({ engine, permissions: { ...permissions,
               [permissionKey(engine, id)]: event.target.checked ? 'auto' : 'off' } })} />
-            {row.name} → {engine === 'provider' ? row.search?.name : 'PlusVibeAPI'}</label>
+            {row.name} → {engine === 'provider' ? row.search?.name : engine === 'duckduckgo' ? 'DuckDuckGo' : 'PlusVibeAPI'}</label>
           {engine === 'provider' && row.search?.hint && <p>{row.search.hint}</p>}
         </div>;
       })}

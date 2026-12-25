@@ -1,3 +1,4 @@
+import { duckDuckGoSearch } from './providers/duckduckgo-search';
 import { selectSearch } from './providers/search';
 import { plusVibeSearch } from './providers/plusvibe-search';
 import { BillingSession } from './providers/billing';
@@ -92,7 +93,7 @@ app.whenReady().then(async () => {
   const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
   const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
   const polza = new PolzaStore(app.getPath('userData'), encryption);
-  const searchEngines = { plusvibe: plusVibeSearch(() => plusVibe.loadKey()) };
+  const searchEngines = { duckduckgo: duckDuckGoSearch, plusvibe: plusVibeSearch(() => plusVibe.loadKey()) };
   const providers = createProviders(plusVibe, polza, compatible);
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {

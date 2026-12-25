@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ConnectionProfile } from './connections';
 
-export const searchEngineSchema = z.enum(['provider', 'plusvibe']);
+export const searchEngineSchema = z.enum(['provider', 'plusvibe', 'duckduckgo']);
 export type SearchEngine = z.infer<typeof searchEngineSchema>;
 export type SearchPreferences = {
   engine: SearchEngine | 'off';

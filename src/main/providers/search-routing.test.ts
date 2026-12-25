@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { allowedSearch, permissionKey, readSearchPreferences } from '../../shared/search-settings';
 import { startSessionChatSchema } from '../../shared/workspace';
 import { localRow } from './connections';
+import { duckDuckGoSearch } from './duckduckgo-search';
 import { selectSearch } from './search';
 import { polzaSearch } from './polza-search';
 import { plusVibeSearch } from './plusvibe-search';
@@ -35,11 +36,13 @@ it('fails closed on malformed or unknown preferences', () => {
 
 it('selects exactly one route without reading external credentials upfront', () => {
   const key = vi.fn(async () => 'test');
-  const engines = { plusvibe: plusVibeSearch(key) };
+  const engines = { duckduckgo: duckDuckGoSearch, plusvibe: plusVibeSearch(key) };
   const provider = { search: vi.fn((confirmed: boolean) => confirmed && polzaSearch) };
   expect(selectSearch(undefined, true, provider, engines)).toBe(false);
   expect(selectSearch('plusvibe', false, provider, engines)).toBe(false);
   expect(selectSearch('plusvibe', true, provider, engines)).toBe(engines.plusvibe);
+  expect(selectSearch('duckduckgo', true, provider, engines)).toBe(duckDuckGoSearch);
+  expect(selectSearch('duckduckgo', false, provider, engines)).toBe(false);
   expect(provider.search).not.toHaveBeenCalled();
   expect(selectSearch('provider', undefined, provider, engines)).toBe(false);
   expect(selectSearch('provider', true, provider, engines)).toBe(polzaSearch);
