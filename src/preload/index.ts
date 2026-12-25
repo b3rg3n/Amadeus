@@ -96,6 +96,7 @@ const amadeus: AmadeusApi = {
   openMessageLink: (url) => ipcRenderer.invoke(OPEN_MESSAGE_LINK_CHANNEL, url),
   commitProject: (id, title, push) => ipcRenderer.invoke('git:commit', id, title, push),
   loadWorkspace: () => ipcRenderer.invoke(LOAD_WORKSPACE_CHANNEL),
+  changeProject: input => ipcRenderer.invoke('amadeus:changeProject', input),
   openProject: () => ipcRenderer.invoke(OPEN_PROJECT_CHANNEL),
   selectWorkspace: (selection) => ipcRenderer.invoke(SELECT_WORKSPACE_CHANNEL, selection),
   createSession: (projectId) => ipcRenderer.invoke(CREATE_SESSION_CHANNEL, projectId),

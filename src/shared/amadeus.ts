@@ -89,6 +89,7 @@ export interface AmadeusApi {
   openMessageLink(url: string): Promise<void>;
   commitProject(projectId: string, title: string, push?: boolean): Promise<void>;
   loadWorkspace(): Promise<Workspace>;
+  changeProject(input: import('./workspace').ProjectChange): Promise<void>;
   openProject(): Promise<{ project: Project; selection: Selection } | undefined>;
   selectWorkspace(selection: Selection): Promise<Selection>;
   createSession(projectId: string): Promise<Session>;

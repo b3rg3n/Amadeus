@@ -1,0 +1,46 @@
+import { useState } from 'react';
+import type { Project, ProjectChange } from '../../shared/workspace';
+import { Dialog } from './dialog';
+
+const fields = [
+  ['architecture', 'Архитектура', 'Стек, модули, точки входа'],
+  ['conventions', 'Договорённости', 'Стиль кода, проверки, особенности сборки'],
+  ['progress', 'Текущее состояние', 'Что готово и на чём остановились'],
+  ['plans', 'Планы', 'Следующие задачи и открытые вопросы'],
+] as const;
+
+export function ProjectDialog({ project, action, busy, error, close, save }: {
+  project: Project; action: ProjectChange['action']; busy: boolean; error: string;
+  close: () => void; save: (input: ProjectChange) => Promise<boolean>;
+}) {
+  const [memory, setMemory] = useState(project.memory ?? {
+    enabled: false, architecture: '', conventions: '', progress: '', plans: '',
+  });
+  const hide = action === 'hide';
+  return <Dialog id="project-dialog" labelledBy="project-title" open onCancel={() => { if (!busy) close(); }}>
+    <form className="session-dialog-form" onSubmit={event => {
+      event.preventDefault();
+      if (busy) return;
+      const projectId = project.id;
+      void save(hide ? { action: 'hide', projectId } : { action: 'memory', projectId, memory })
+        .then(ok => { if (ok) close(); });
+    }}>
+      <h2 id="project-title">{hide ? 'Убрать проект из списка?' : 'Память проекта'}</h2>
+      <strong style={{ overflowWrap: 'anywhere' }}>{project.path}</strong>
+      {hide ? <p>Папка и файлы на диске останутся на месте. Открой эту папку снова, чтобы вернуть сессии и память проекта.</p> : <>
+        <label><input style={{ display: 'inline', width: 'auto' }} type="checkbox" checked={memory.enabled}
+          onChange={e => setMemory({ ...memory, enabled: e.target.checked })} /> Использовать в режиме «Агент»</label>
+        <small>Заметки хранятся только на этом устройстве, отдельно от памяти аккаунта. Если включено, они отправляются выбранной модели в каждой сессии агента этой папки, даже без входа. Не добавляй секреты.</small>
+        {fields.map(([key, title, placeholder]) => <label key={key}>{title} · {memory[key].length}/2048
+          <textarea rows={3} maxLength={2048} placeholder={placeholder} value={memory[key]}
+            onChange={e => setMemory({ ...memory, [key]: e.target.value })} />
+        </label>)}
+      </>}
+      {error && <p role="alert">{error}</p>}
+      <div className="appearance-actions">
+        <button type="button" disabled={busy} onClick={close}>Отмена</button>
+        <button type="submit" className="accent-button" disabled={busy}>{hide ? 'Убрать из списка' : 'Сохранить'}</button>
+      </div>
+    </form>
+  </Dialog>;
+}

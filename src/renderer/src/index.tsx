@@ -22,6 +22,7 @@ import { ModelPicker } from './model-picker';
 import { useMemo } from 'react';
 import { readDefault, resolveModel, writeDefault } from './model-default';
 import { ContextMeter } from './context-meter';
+import { ProjectDialog } from './project-dialog';
 import { SessionDialog } from './session-dialog';
 import { SessionFeed } from './session-feed';
 import { useWorkspace } from './use-workspace';
@@ -104,6 +105,7 @@ function App() {
   const [modelCatalog, setCatalog] = useState<ModelCatalogResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [projectAction, setProjectAction] = useState<'memory' | 'hide'>();
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string }>();
   const history = useWorkspace();
   const data = history.workspace;
@@ -326,6 +328,11 @@ function App() {
           </div>
           <select aria-label="Проект" value={project?.id ?? ''} disabled={!data || history.busy} onChange={(event) => {
             const projectId = event.currentTarget.value;
+            if (projectId === 'memory' || projectId === 'hide') {
+              history.clearError();
+              setProjectAction(projectId);
+              return;
+            }
             if (projectId === 'open-folder') {
               void history.openProject();
               return;
@@ -335,6 +342,8 @@ function App() {
           }}>
             {!data && <option value="">Проекты</option>}
             {data?.projects.map((item) => <option key={item.id} value={item.id} title={item.path ?? undefined}>{item.name}</option>)}
+            {project?.path && <option disabled={!!history.runningId} value="memory">Память проекта…{project.memory?.enabled ? ' ✓' : ''}</option>}
+            {project?.path && <option disabled={!!history.runningId} value="hide">Убрать из списка…</option>}
             <option value="open-folder">+ Открыть папку…</option>
           </select>
           <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
@@ -545,6 +554,8 @@ function App() {
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />
 
+      {project?.path && projectAction && <ProjectDialog key={project.id} project={project} action={projectAction}
+        busy={history.busy} error={history.error} save={history.changeProject} close={() => setProjectAction(undefined)} />}
       <SessionDialog
         action={sessionAction?.action}
         session={targetSession}
@@ -566,7 +577,7 @@ function App() {
             <h2 id="account-title">Аккаунт</h2>
             <button type="button" aria-label="Закрыть аккаунт" onClick={() => setAccountView(undefined)}>×</button>
           </header>
-          <AccountSettings destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions ?? []} onUser={setAccount} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
+          <AccountSettings destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions.filter(chat => data.projects.some(p => p.id === chat.projectId)) ?? []} onUser={setAccount} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
         </>}
       </Dialog>
 

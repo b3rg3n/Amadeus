@@ -313,6 +313,9 @@ code {
 .session-actions button:last-child { color: var(--focus); }
 .session-dialog-form { display: grid; gap: 8px; }
 
+#project-dialog textarea { resize: vertical; }
+#project-dialog small { color: var(--muted); }
+#project-dialog textarea,
 .session-dialog-form input {
   display: block;
   width: 100%;

@@ -105,6 +105,13 @@ export function useWorkspace() {
     }, 'Не удалось переключить сессию.');
   }
 
+  function changeProject(input: import('../../shared/workspace').ProjectChange) {
+    return perform(async () => {
+      await window.amadeus.changeProject(input);
+      setWorkspace(await window.amadeus.loadWorkspace());
+    }, 'Не удалось обновить проект.');
+  }
+
   function openProject() {
     return perform(async () => {
       const opened = await window.amadeus.openProject();
@@ -210,5 +217,5 @@ export function useWorkspace() {
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

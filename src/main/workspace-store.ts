@@ -64,7 +64,7 @@ export class WorkspaceStore {
 
   load(): Promise<Workspace> {
     return this.enqueue(() => structuredClone({
-      projects: this.projects, sessions: [...this.sessions.values()], selection: this.selection, skippedSessions: this.skippedSessions,
+      projects: this.projects.filter(p => !p.hidden), sessions: [...this.sessions.values()], selection: this.selection, skippedSessions: this.skippedSessions,
     }));
   }
 
@@ -72,13 +72,27 @@ export class WorkspaceStore {
     return this.enqueue(() => this.getProject(this.getSession(sessionId).projectId));
   }
 
+  changeProject(input: import('../shared/workspace').ProjectChange): Promise<void> {
+    return this.enqueue(async () => {
+      const project = this.getProject(input.projectId);
+      if (!project.path || project.id !== this.selection.projectId) throw new Error('Проект недоступен');
+      const hide = input.action === 'hide';
+      if (hide && [...this.sessions.values()].some(s => s.projectId === project.id && s.turns.at(-1)?.status === 'running')) {
+        throw new Error('Дождитесь завершения ответа');
+      }
+      const updated = hide ? { ...project, hidden: true } : { ...project, memory: input.memory };
+      const selection = hide ? { projectId: LOCAL_PROJECT_ID, sessionId: this.latestSession(LOCAL_PROJECT_ID)?.id ?? null } : this.selection;
+      await this.saveIndex(this.projects.map(p => p === project ? updated : p), selection);
+    });
+  }
+
   openProject(path: string): Promise<{ project: Project; selection: Selection }> {
     return this.enqueue(async () => {
       const folder = await realpath(path);
       if (!(await stat(folder)).isDirectory()) throw new Error('Выберите папку проекта');
       const existing = this.projects.find((project) => project.path === folder);
-      const project = existing ?? { id: randomUUID(), name: basename(folder) || folder, path: folder };
-      const projects = existing ? this.projects : [...this.projects, project];
+      const project = existing ? { ...existing, hidden: false } : { id: randomUUID(), name: basename(folder) || folder, path: folder };
+      const projects = existing ? this.projects.map(p => p === existing ? project : p) : [...this.projects, project];
       const selection = { projectId: project.id, sessionId: this.latestSession(project.id)?.id ?? null };
       await this.saveIndex(projects, selection);
       return { project, selection };
@@ -300,7 +314,7 @@ export class WorkspaceStore {
       }
     }
 
-    const projectId = this.projects.some((project) => project.id === this.selection.projectId) ? this.selection.projectId : LOCAL_PROJECT_ID;
+    const projectId = this.projects.some((project) => !project.hidden && project.id === this.selection.projectId) ? this.selection.projectId : LOCAL_PROJECT_ID;
     const selected = this.selection.sessionId ? this.sessions.get(this.selection.sessionId) : undefined;
     this.selection = { projectId, sessionId: selected?.projectId === projectId ? selected.id : this.latestSession(projectId)?.id ?? null };
     this.initialized = true;
@@ -308,7 +322,7 @@ export class WorkspaceStore {
 
   private getProject(id: string): Project {
     const project = this.projects.find((item) => item.id === id);
-    if (!project) throw new Error('Проект не найден');
+    if (!project || project.hidden) throw new Error('Проект не найден');
     return project;
   }
 

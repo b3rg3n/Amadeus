@@ -9,7 +9,16 @@ import { autoApprovalSchema, chatModeSchema } from './chat-mode';
 
 export const LOCAL_PROJECT_ID = '00000000-0000-4000-8000-000000000000';
 export const sessionTitleSchema = z.string().trim().min(1).max(120);
-export const projectSchema = z.object({ id: z.uuid(), name: z.string().min(1), path: z.string().min(1).nullable() });
+export const projectMemorySchema = z.strictObject({
+  enabled: z.boolean(), architecture: z.string().max(2048), conventions: z.string().max(2048),
+  progress: z.string().max(2048), plans: z.string().max(2048),
+});
+export const changeProjectSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('hide'), projectId: z.uuid() }),
+  z.strictObject({ action: z.literal('memory'), projectId: z.uuid(), memory: projectMemorySchema }),
+]);
+export type ProjectChange = z.infer<typeof changeProjectSchema>;
+export const projectSchema = z.object({ hidden: z.boolean().optional(), memory: projectMemorySchema.optional(), id: z.uuid(), name: z.string().min(1), path: z.string().min(1).nullable() });
 export const selectionSchema = z.object({ projectId: z.uuid(), sessionId: z.uuid().nullable() });
 export const sessionIdSchema = z.uuid();
 export const renameSessionSchema = z.object({ sessionId: sessionIdSchema, title: sessionTitleSchema });

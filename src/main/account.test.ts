@@ -355,3 +355,13 @@ it('requires smart mode and a matching previous value to remember a fact', async
   await call({ action: 'memory', owner, enabled: false });
   expect((await call(accept)).remembered).toBeFalsy();
 });
+
+it('only includes enabled workspace notes in transient agent prompts', () => {
+  const request = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'm',
+    messages: [{ role: 'user' as const, content: 'hello' }] };
+  const notes = { enabled: true, architecture: 'Electron', conventions: '', progress: '', plans: '' };
+  expect(withFacts(request, '', 'agent', notes).messages[0].content).toContain('Electron');
+  expect(withFacts(request, '', 'agent', { ...notes, enabled: false })).toBe(request);
+  expect(withFacts(request, '', 'chat', notes)).toBe(request);
+  expect(request.messages[0].content).toBe('hello');
+});

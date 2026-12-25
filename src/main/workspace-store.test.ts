@@ -177,3 +177,28 @@ it('persists only the last context snapshot of a multi-step run', async () => {
   const reopened = await new WorkspaceStore(root, checkpointError).load();
   expect(reopened.sessions[0].turns[0]).toMatchObject({ modelId: 'test', usage: { inputTokens: 25, outputTokens: 5 } });
 });
+
+it('hides only the folder shortcut and restores notes and sessions after restart', async () => {
+  const path = join(root, 'demo');
+  await mkdir(path);
+  await writeFile(join(path, 'keep.txt'), 'untouched');
+  const { project: { id: projectId } } = await store.openProject(path);
+  const session = await store.createSession(projectId);
+  const memory = { enabled: true, architecture: 'Electron', conventions: '', progress: '', plans: '' };
+  await store.changeProject({ action: 'memory', projectId, memory });
+  const local = await store.createSession(LOCAL_PROJECT_ID);
+  expect((await store.projectForSession(local.id)).memory).toBeUndefined();
+  expect((await store.projectForSession(session.id)).memory).toEqual(memory);
+  await store.changeProject({ action: 'hide', projectId });
+  store = new WorkspaceStore(root, checkpointError);
+  const state = await store.load();
+  expect(state.projects.map(p => p.id)).toEqual([LOCAL_PROJECT_ID]);
+  expect(state.selection.projectId).toBe(LOCAL_PROJECT_ID);
+  await expect(store.changeProject({ action: 'hide', projectId: LOCAL_PROJECT_ID })).rejects.toThrow();
+  await expect(store.projectForSession(session.id)).rejects.toThrow();
+  expect(await readFile(join(path, 'keep.txt'), 'utf8')).toBe('untouched');
+  const reopened = await store.openProject(path);
+  expect(reopened.selection.sessionId).toBe(session.id);
+  expect(reopened.project.memory).toEqual(memory);
+  expect((await store.load()).sessions).toContainEqual(session);
+});

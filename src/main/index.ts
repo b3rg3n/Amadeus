@@ -56,7 +56,7 @@ import { usesProjectTools } from '../shared/chat-mode';
 import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, getWindowMaterial } from '../shared/settings';
-import { updatePreferencesSchema, renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
+import { changeProjectSchema, updatePreferencesSchema, renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { readClipboardAttachments } from './clipboard-attachments';
 import { Dictation } from './dictation';
@@ -310,6 +310,10 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     return syncProject(workspace.load());
   });
+  ipcMain.handle('amadeus:changeProject', (event, input: unknown) => {
+    assertTrustedSender(event);
+    return syncProject(workspace.changeProject(changeProjectSchema.parse(input)));
+  });
   ipcMain.handle(OPEN_PROJECT_CHANNEL, async (event) => {
     assertTrustedSender(event);
     const result = await withNativeDialog(() => dialog.showOpenDialog(window, { title: 'Открыть папку проекта', properties: ['openDirectory'] }));
@@ -479,12 +483,14 @@ app.whenReady().then(async () => {
         || (usesProjectTools(mode) && !allowsProjectTools(model, local))) {
         throw new Error('Поддержка инструментов для этой модели не подтверждена');
       }
+      let projectMemory: import('../shared/workspace').Project['memory'];
       let projectTools: ProjectTools | undefined;
       if (usesProjectTools(mode)) {
         const project = await workspace.projectForSession(request.data.sessionId);
         if (!project.path) {
           return false;
         }
+        projectMemory = project.memory;
         projectTools = new ProjectTools(project.path, target => shell.trashItem(target), enqueueWrite);
       }
       assertCurrent();
@@ -536,7 +542,7 @@ app.whenReady().then(async () => {
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, searchEngines);
-          const modelRequest = withFacts(storedRequest, account.memory(), mode);
+          const modelRequest = withFacts(storedRequest, account.memory(), mode, projectMemory);
           chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);
