@@ -1,3 +1,4 @@
+import { AccountSettings } from './account-settings';
 import { SearchSettings } from './search-settings';
 import { allowedSearch, readSearchPreferences } from '../../shared/search-settings';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -28,6 +29,7 @@ import { DictationPanel, DictationStatistics } from './dictation-settings';
 import './styles.css';
 
 const settingsTabs = [
+  { id: 'account', label: 'Аккаунт' },
   { id: 'appearance', label: 'Внешний вид' },
   { id: 'api', label: 'API и модели' },
   { id: 'dictation', label: 'Диктовка' },
@@ -562,6 +564,9 @@ function App() {
               aria-controls={`settings-panel-${id}`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1}
               disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>{label}</button>)}
           </div>
+          <section id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" hidden={settingsTab !== 'account'}>
+            {settingsTab === 'account' && <AccountSettings />}
+          </section>
           <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
             {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
               onPreview={setPreview} onSave={saveSettings} onClose={cancelSettings} />

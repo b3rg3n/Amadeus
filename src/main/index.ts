@@ -4,6 +4,7 @@ import { plusVibeSearch } from './providers/plusvibe-search';
 import { BillingSession } from './providers/billing';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createAccount } from './account';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
@@ -159,6 +160,12 @@ app.whenReady().then(async () => {
     }
   }
 
+  const account = createAccount();
+  void account({ action: 'me' });
+  ipcMain.handle('amadeus:account', (event, input: unknown) => {
+    assertTrustedSender(event);
+    return account(input);
+  });
   ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
     assertTrustedSender(event);
     return app.getVersion();

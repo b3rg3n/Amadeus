@@ -54,6 +54,7 @@ export const HISTORY_ERROR_CHANNEL = 'amadeus:historyError';
 export const NATIVE_DIALOG_CHANNEL = 'amadeus:nativeDialog';
 
 export interface AmadeusApi {
+  account(input: import('./account').AccountCommand): Promise<import('./account').AccountState>;
   getVersion(): Promise<string>;
   discordStatus(): Promise<string>;
   loadSettings(): Promise<Settings>;

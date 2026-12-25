@@ -1603,3 +1603,23 @@ select option:disabled {
     animation: none;
   }
 }
+
+.account-card { margin: 0; }
+.account-card form, .account-card label { display: grid; gap: 8px; max-width: 420px; }
+.account-card details, .account-card form { margin: 14px 0; }
+.account-card summary { cursor: pointer; }
+.account-card { min-width: 0; }
+.server-data { overflow-wrap: anywhere; }
+.server-data article { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.server-data textarea { resize: vertical; font: inherit; }
+.server-data button { white-space: normal; max-width: 100%; }
+.account-card input, .server-data textarea, .server-data select {
+  min-width: 0;
+  padding: 10px;
+  background: var(--background-fill);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.account-card button { margin: 4px 6px 4px 0; }
+.account-card [role=status]:empty { display: none; }

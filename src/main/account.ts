@@ -1,0 +1,154 @@
+import { app, net, safeStorage } from 'electron';
+import { join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
+import { z } from 'zod';
+import { command, profile, sessions, type AccountState } from '../shared/account';
+
+const pair = z.object({ access_token: z.string().min(1), refresh_token: z.string().length(43), expires_in: z.number() });
+class Notice extends Error {}
+class HttpError extends Error {
+  constructor(readonly status: number) { super(); }
+}
+
+import { fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
+
+export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production') {
+  const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
+  const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
+  let access = '';
+  let expires = 0;
+  let user: AccountState['user'];
+  let queue = Promise.resolve();
+
+  function forget() {
+    rmSync(file, { force: true });
+    access = '';
+    user = undefined;
+  }
+
+  async function request(path: string, body?: unknown, token?: string, method = body ? 'POST' : 'GET') {
+    const route = path.startsWith('/') ? path : `/auth/${path}`;
+    const response = await net.fetch(`${origin}/api/v1${route}`, {
+      method, redirect: 'error', credentials: 'omit', cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        ...(!!body && { 'Content-Type': 'application/json' }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new HttpError(response.status);
+    return response.status === 204 ? null : response.json();
+  }
+  async function issue(path: 'login' | 'register' | 'refresh', body?: unknown) {
+    const storageError = new Notice('Защищённое хранилище недоступно. Проверь доступ к нему.');
+    if (!safeStorage.isEncryptionAvailable() ||
+        (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw storageError;
+    if (path === 'refresh') {
+      try { body = { refreshToken: safeStorage.decryptString(readFileSync(file)) }; }
+      catch { throw storageError; }
+    }
+    const data = pair.parse(await request(path, body));
+    try {
+      writeFileSync(file + '.tmp', safeStorage.encryptString(data.refresh_token), { mode: 0o600 });
+      renameSync(file + '.tmp', file);
+    } catch {
+      await request('logout', {}, data.access_token).catch(() => {});
+      throw storageError;
+    }
+    access = data.access_token;
+    expires = Date.now() + (data.expires_in - 30) * 1000;
+  }
+
+  async function authorized(path: string, body?: unknown, method?: string) {
+    if (!access || Date.now() >= expires) await issue('refresh');
+    try { return await request(path, body, access, method); }
+    catch (error) {
+      if (!(error instanceof HttpError && error.status === 401)) throw error;
+      // Wrong current password and expired JWT both produce 401.
+      await issue('refresh');
+      try { return await request(path, body, access, method); }
+      catch (retry) {
+        if (path === 'change-password' && retry instanceof HttpError && retry.status === 401)
+          throw new Notice('Неверный текущий пароль.');
+        throw retry;
+      }
+    }
+  }
+  async function data(input: DataCommand): Promise<AccountData> {
+    if (input.op === 'profile') {
+      if (!input.body) return { profile: fields.parse(await authorized('/profile')) };
+      const body = { ...input.body, name: input.body.name.trim() };
+      await authorized('/profile', body, 'PUT');
+      if (user) user = { ...user, name: body.name };
+      return { profile: body };
+    }
+    const { target } = input;
+    const path = target.kind === 'messages' ? `/sessions/${target.sessionId}/messages` : `/${target.kind}`;
+    const schema = rows[target.kind];
+    if (input.op === 'list') {
+      const page = await authorized(`${path}?offset=${input.offset}&limit=${pageSize}`);
+      return { items: schema.array().parse(page) };
+    }
+    if (input.op === 'delete') await authorized(`${path}/${input.id}`, undefined, 'DELETE');
+    else if (input.id) await authorized(`${path}/${input.id}`, input.target.body, target.kind === 'providers' ? 'PATCH' : 'PUT');
+    else return { saved: schema.parse(await authorized(path, input.target.body)) };
+    return {};
+  }
+
+  function state(message?: string): AccountState {
+    return { signedIn: existsSync(file), user, message };
+  }
+
+  async function execute(input: unknown): Promise<AccountState> {
+    const parsed = command.safeParse(input);
+    if (!parsed.success) return state('Проверь заполнение полей.');
+    const { action, ...values } = parsed.data;
+    try {
+      if (action === 'forget') {
+        forget();
+        return state('Сессия удалена только с устройства.');
+      }
+      if (action === 'login' || action === 'register') {
+        if (existsSync(file)) return state('Сначала выйди из аккаунта.');
+        await issue(action, values);
+      } else if (!existsSync(file)) return state();
+      else if (parsed.data.action === 'data') {
+        const result = await data(parsed.data.request);
+        return { ...state(), data: result };
+      } else if (action === 'sessions') {
+        return { ...state(), sessions: sessions.parse(await authorized(action)) };
+      } else if (action !== 'me') {
+        await authorized(action, values);
+        forget();
+        return state(action === 'change-password' ? 'Пароль изменён. Войди заново.' : 'Выход выполнен.');
+      }
+      user = profile.parse(await authorized('me'));
+      return state();
+    } catch (error) {
+      if (error instanceof Notice) return state(error.message);
+      if (error instanceof HttpError) {
+        switch (error.status) {
+          case 401:
+            if (!existsSync(file)) return state('Неверная почта или пароль.');
+            forget();
+            return state('Сессия завершена. Войди заново.');
+          case 403: return state(action === 'register' ? 'Регистрация отключена.' : 'Доступ запрещён.');
+          case 404: return state('Запись или метод API не найдены. Обнови данные.');
+          case 413: return state('Превышен размер запроса.');
+          case 409: return state('Эта почта уже зарегистрирована.');
+          case 400: return state('Проверь данные запроса.');
+          case 429: return state('Слишком много запросов. Попробуй позже.');
+        }
+      }
+      return state('Не удалось связаться с Amadeus API. Локальные функции доступны.');
+    }
+  }
+
+  // Serialize rotation and logout so late responses cannot revive a closed session.
+  return (input: unknown) => {
+    const result = queue.then(() => execute(input)).catch(() => state('Ошибка локального хранилища.'));
+    queue = result.then(() => {});
+    return result;
+  };
+}
