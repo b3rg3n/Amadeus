@@ -573,6 +573,19 @@ code {
   background: color-mix(in srgb, var(--accent) 18%, #24252b);
 }
 
+.assistant-bubble {
+  width: fit-content;
+  max-width: min(100%, max(82%, 680px));
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 18px 18px 18px 5px;
+  background: color-mix(in srgb, #859ac5 9%, #191b20);
+  overflow-wrap: anywhere;
+}
+.assistant-bubble > :first-child { margin-top: 0; }
+.assistant-bubble > :last-child { margin-bottom: 0; }
+.assistant-bubble:empty { display: none; }
+
 .message-assistant {
   padding: 0 8px 0 0;
 }

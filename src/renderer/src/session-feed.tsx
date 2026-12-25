@@ -124,6 +124,7 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
               </article>
               <article className="message message-assistant">
                 <h2 className="message-author"><img className="message-mark" src={kurisu} alt="" /> Amadeus</h2>
+                <div className="assistant-bubble">
                 {turn.cloudJournal && !turn.activity?.length && <details className="activity-log">
                   <summary>Журнал агента из облака · {turn.cloudJournal.events.length} вызовов</summary>
                   <p>{turn.modelId} · Токены: вход {turn.cloudJournal.inputTokens ?? '—'}, выход {turn.cloudJournal.outputTokens ?? '—'}</p>
@@ -145,6 +146,7 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
                 {turn.status === 'interrupted' && <p role="status">Ответ прерван.</p>}
                 {turn.status === 'error' && !turn.error && <p role="alert">Ошибка генерации.</p>}
                 {turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
+                </div>
               </article>
             </div>
           ))}
