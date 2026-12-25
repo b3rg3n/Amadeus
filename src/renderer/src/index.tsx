@@ -1,3 +1,4 @@
+import { MemoryCards } from './memory-card';
 import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
@@ -84,9 +85,11 @@ function App() {
   const [settings, setSettings] = useState<Settings>();
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
   const [accountView, setAccountView] = useState<'profile' | 'chats'>();
-  const [accountUser, setAccountUser] = useState<AccountState['user']>();
+  const [account, setAccount] = useState<AccountState>();
+  const accountUser = account?.user;
+  const smartOwner = account?.memory?.smart ? account.sync?.owner : undefined;
   useEffect(() => {
-    void window.amadeus.account({ action: 'me' }).then(result => setAccountUser(result.user)).catch(() => {});
+    void window.amadeus.account({ action: 'me' }).then(setAccount).catch(() => {});
   }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<(typeof settingsTabs)[number]['id']>('appearance');
@@ -435,6 +438,7 @@ function App() {
         <SessionFeed key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
+          {smartOwner && <MemoryCards key={smartOwner} owner={smartOwner} sessionId={mode === 'chat' ? session?.id : undefined} />}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
             <div className="composer-body">
             <label className="visually-hidden" htmlFor="message">Сообщение</label>
@@ -562,7 +566,7 @@ function App() {
             <h2 id="account-title">Аккаунт</h2>
             <button type="button" aria-label="Закрыть аккаунт" onClick={() => setAccountView(undefined)}>×</button>
           </header>
-          <AccountSettings chats={data?.sessions ?? []} onUser={setAccountUser} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
+          <AccountSettings chats={data?.sessions ?? []} onUser={setAccount} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
         </>}
       </Dialog>
 

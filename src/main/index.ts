@@ -1,3 +1,4 @@
+import { suggestFact } from './smart-memory';
 import { duckDuckGoSearch } from './providers/duckduckgo-search';
 import { selectSearch } from './providers/search';
 import { plusVibeSearch } from './providers/plusvibe-search';
@@ -486,6 +487,18 @@ app.whenReady().then(async () => {
         const { sessionId, runId } = storedRequest;
         const selectedBackground = backgroundModels?.[providerId];
         const limits = savedLimits;
+        const memory = mode === 'chat' ? account.startSuggestion() : undefined;
+        async function analyze(key: string | null) {
+          if (!memory?.current()) return;
+          const model = await backgroundModel(selectedBackground);
+          if (!model || quitting || generation !== rendererGeneration || !memory.current()) return;
+          assertCurrent();
+          const message = storedRequest.messages.at(-1)?.content ?? '';
+          const item = await suggestFact(message, memory.context, model, key, connection.baseURL, limits.backgroundSeconds);
+          if (item && memory.current() && generation === rendererGeneration && canSendEvent()) {
+            webContents.send('amadeus:suggestion', { ...item, sessionId, owner: memory.owner });
+          }
+        }
         async function nameSession(key: string | null) {
           const prompt = await workspace.titlePrompt(sessionId, runId);
           if (!prompt || quitting || generation !== rendererGeneration) return;
@@ -509,7 +522,10 @@ app.whenReady().then(async () => {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, searchEngines);
           const modelRequest = mode === 'chat' ? withFacts(storedRequest, account.memory()) : storedRequest;
           chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
-            key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
+            key => {
+              void nameSession(key).catch(notifyHistoryError);
+              void analyze(key).catch(() => {});
+            }, plainChat);
         } catch (error) {
           discord.track(runId, 'error');
           throw error;

@@ -5,7 +5,7 @@ import type { AccountCommand, AccountState } from '../../shared/account';
 
 import { AvatarEditor } from './avatar';
 
-export function AccountSettings({ onUser, chats, ...props }: TransferProps & { chats: Session[]; onUser: (user: AccountState['user']) => void }) {
+export function AccountSettings({ onUser, chats, ...props }: TransferProps & { chats: Session[]; onUser: (state: AccountState) => void }) {
   const stop = useRef(false);
   useEffect(() => () => { stop.current = true; }, []);
   const [plan, setPlan] = useState<{ owner: string; items: { id: string; last: string; title: string }[] }>();
@@ -35,7 +35,7 @@ export function AccountSettings({ onUser, chats, ...props }: TransferProps & { c
         setProgress(`Синхронизация: ${i + 1} из ${items.length}`);
         const result = await window.amadeus.account({ action: 'batch-upload', owner, id, last });
         setState(result);
-        onUser(result.user);
+        onUser(result);
         if (!result.batchResult) { reason = result.message ?? 'Синхронизация прервана.'; break; }
         if (result.batchResult === 'saved') saved++;
         else {
@@ -61,7 +61,7 @@ export function AccountSettings({ onUser, chats, ...props }: TransferProps & { c
       const result = await window.amadeus.account(command);
       const { data, ...account } = result;
       setState(account);
-      onUser(account.user);
+      onUser(account);
       if (result.signedIn) setRegister(false);
       return data;
     } catch {
@@ -99,10 +99,17 @@ export function AccountSettings({ onUser, chats, ...props }: TransferProps & { c
       {user && <>
         <p><b>{user.name}</b> · {user.email}{user.isAdmin && ' · Администратор'}</p>
         {state.sync && state.memory && <>
-          <label className="sync-toggle"><input type="checkbox" checked={state.memory.enabled}
-            onChange={e => void run({ action: 'memory', owner: state.sync!.owner, enabled: e.currentTarget.checked })} />
-            Использовать память в чатах на этом устройстве</label>
-          <p>В режиме «Чат» сохранённые факты будут отправляться выбранному провайдеру с каждым запросом во всех проектах. Не добавляй секреты. Изменить факты: «Данные на сервере» → «Профиль и память».</p>
+          <label>Память в чатах на этом устройстве
+            <select value={state.memory.smart ? 'smart' : state.memory.enabled ? 'manual' : 'off'}
+              onChange={({ currentTarget: { value } }) => void run({ action: 'memory', owner: state.sync!.owner,
+                enabled: value !== 'off', smart: value === 'smart' })}>
+              <option value="off">Выключена</option>
+              <option value="manual">Ручная</option>
+              <option value="smart">Умная</option>
+            </select>
+          </label>
+          <p>Оба активных режима передают факты провайдеру в режиме «Чат» во всех проектах. Редактор: «Данные на сервере» → «Профиль и память».</p>
+          <p>Умная память дополнительно отправляет текст последнего сообщения (до 4096 символов) и названия фактов фоновой модели того же провайдера. Запрос может быть платным. Сохранение только после подтверждения.</p>
           {state.memory.error && <p role="alert">{state.memory.error}</p>}
         </>}
         {state.sync && <>

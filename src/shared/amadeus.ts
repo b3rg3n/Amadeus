@@ -95,6 +95,7 @@ export interface AmadeusApi {
   updatePreferences(input: UpdatePreferences): Promise<void>;
   renameSession(sessionId: string, title: string): Promise<void>;
   deleteSession(sessionId: string): Promise<Selection>;
+  onSuggestion(listener: (item: import('./account').Suggestion) => void): () => void;
   onSessionTitle(listener: (id: string, title: string) => void): () => void;
   onHistoryError(listener: () => void): () => void;
   onNativeDialog(listener: (open: boolean) => void): () => void;

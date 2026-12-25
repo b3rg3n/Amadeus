@@ -253,3 +253,32 @@ it('keeps session offline, rotates once on concurrent restore and clears on logo
   expect((await call({ action: 'logout' })).signedIn).toBe(false);
   expect((await createAccount()({ action: 'me' })).signedIn).toBe(false);
 });
+
+import { parseSuggestion } from './smart-memory';
+
+it('rejects malformed or unchanged suggestions and reuses key spelling', () => {
+  const facts = { City: 'Москва' };
+  expect(parseSuggestion('not JSON', facts)).toBeUndefined();
+  expect(parseSuggestion('{"key":"city","value":"Москва"}', facts)).toBeUndefined();
+  expect(parseSuggestion('{"key":"city","value":"Питер"}', facts))
+    .toEqual({ key: 'City', previous: 'Москва', value: 'Питер' });
+});
+
+it('requires smart mode and a matching previous value to remember a fact', async () => {
+  const { call, owner } = await syncFixture();
+  const body = { name: 'A', avatar: '', systemPrompt: '', facts: { city: 'Москва' } };
+  const accept = { action: 'remember', owner, key: 'city', value: 'Питер' };
+  expect(call.startSuggestion()).toBeUndefined();
+  fetchApi.mockResolvedValueOnce(Response.json(body));
+  await call({ action: 'memory', owner, enabled: true, smart: true });
+  const run = call.startSuggestion();
+  expect(run?.current()).toBe(true);
+  fetchApi.mockResolvedValueOnce(Response.json(body));
+  expect((await call(accept)).remembered).toBeFalsy();
+  fetchApi.mockResolvedValueOnce(Response.json(body)).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ ...accept, previous: 'Москва' })).remembered).toBe(true);
+  expect(run?.current()).toBe(false);
+  expect(call.memory()).toContain('Питер');
+  await call({ action: 'memory', owner, enabled: false });
+  expect((await call(accept)).remembered).toBeFalsy();
+});

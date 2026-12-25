@@ -102,6 +102,11 @@ const amadeus: AmadeusApi = {
   updatePreferences: (input) => ipcRenderer.invoke(UPDATE_PREFERENCES_CHANNEL, input),
   renameSession: (sessionId, title) => ipcRenderer.invoke(RENAME_SESSION_CHANNEL, { sessionId, title }),
   deleteSession: (sessionId) => ipcRenderer.invoke(DELETE_SESSION_CHANNEL, sessionId),
+  onSuggestion(listener) {
+    const handler = (_: unknown, item: import('../shared/account').Suggestion) => listener(item);
+    ipcRenderer.on('amadeus:suggestion', handler);
+    return () => { ipcRenderer.removeListener('amadeus:suggestion', handler); };
+  },
   onSessionTitle(listener) {
     const handler = (_event: Electron.IpcRendererEvent, id: string, title: string) => listener(id, title);
     ipcRenderer.on(SESSION_TITLE_CHANNEL, handler);

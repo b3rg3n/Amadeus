@@ -31,6 +31,8 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   let retry: ReturnType<typeof setTimeout> | undefined;
   let syncError: string | undefined;
 
+  let smart = false;
+  let revision = 0;
   let memoryEnabled = false;
   let context = '';
   let memoryError: string | undefined;
@@ -56,6 +58,8 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   }
 
   function resetSync() {
+    smart = false;
+    revision++;
     memoryEnabled = false;
     context = '';
     memoryError = undefined;
@@ -219,7 +223,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
   function state(message?: string): AccountState {
     return { signedIn: existsSync(file), user, message: message ?? syncError,
-      memory: owner ? { enabled: memoryEnabled, error: memoryError } : undefined,
+      memory: owner ? { smart, enabled: memoryEnabled, error: memoryError } : undefined,
       sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } : undefined };
   }
 
@@ -236,13 +240,28 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         if (existsSync(file)) return state('Сначала выйди из аккаунта.');
         await issue(action, values);
       } else if (!existsSync(file)) return state();
-      else if (parsed.data.action === 'memory') {
+      else if (parsed.data.action === 'remember') {
+        const { owner: expected, key, value, previous } = parsed.data;
+        if (!smart || owner !== expected) return state('Аккаунт или режим памяти изменился.');
+        const latest = fields.parse(await authorized('/profile'));
+        updateFacts(latest.facts);
+        const current = Object.hasOwn(latest.facts, key) ? latest.facts[key] : undefined;
+        if (current !== previous || key in Object.prototype) return state('Факт изменился. Проверь профиль.');
+        const facts = { ...latest.facts, [key]: value };
+        try { factContext(facts); } catch { return state('Не хватает места в памяти (8192 символа).'); }
+        const body = fields.safeParse({ ...latest, facts });
+        if (!body.success) return state('Проверь лимит в 500 фактов.');
+        await data({ op: 'profile', body: body.data });
+        return { ...state(), remembered: true };
+      } else if (parsed.data.action === 'memory') {
         if (!owner || owner !== parsed.data.owner) return state('Аккаунт изменился.');
         try {
-          if (parsed.data.enabled) writeFileSync(marker(), '1');
+          if (parsed.data.enabled) writeFileSync(marker(), parsed.data.smart ? 'smart' : '1');
           else rmSync(marker(), { force: true });
         } catch { return state('Не удалось изменить настройку памяти на устройстве.'); }
+        revision++;
         memoryEnabled = parsed.data.enabled;
+        smart = memoryEnabled && !!parsed.data.smart;
         await refreshFacts();
         return state();
       } else if (parsed.data.action === 'batch-upload') {
@@ -294,7 +313,9 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         } catch { syncError = 'Не удалось прочитать настройки. Автосинхронизация приостановлена.'; }
       }
       if (!id.success) resetSync();
-      memoryEnabled = !!owner && existsSync(marker());
+      const mode = owner && existsSync(marker()) ? readFileSync(marker(), 'utf8') : '';
+      smart = mode === 'smart';
+      memoryEnabled = smart || mode === '1';
       await refreshFacts();
       if (me.avatar === `/api/v1${avatarRoute}`) {
         const image = await authorized(avatarRoute);
@@ -331,5 +352,11 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     const source = sync?.enabled ? sync : undefined;
     return () => enqueueSync(source, id, runId);
   }
-  return Object.assign(call, { beginRun, memory: () => context });
+  function startSuggestion() {
+    if (!owner || !smart || memoryError) return;
+    const version = revision;
+    const snapshot = context;
+    return { owner, context, current: () => smart && version === revision && context === snapshot && !memoryError };
+  }
+  return Object.assign(call, { beginRun, startSuggestion, memory: () => context });
 }
