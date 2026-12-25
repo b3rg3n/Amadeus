@@ -127,6 +127,9 @@ function App() {
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
+  const [showArchived, setShowArchived] = useState(false);
+  const archived = projectSessions.filter(s => cloud.removed(s)?.everywhere && s.id !== session?.id &&
+    !drafts[s.id] && !s.turns.some(t => t.status !== 'done' || t.attachments?.length || t.activity?.length));
   const attachments = useAttachments(session?.id);
   const dictation = useDictation();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -427,7 +430,9 @@ function App() {
                 onClick={() => void history.pull(cloudOwner, head)}>☁↓ {head.title}</button>
             </div>
           ))}
-          {projectSessions.map(item => {
+          {archived.length > 0 && <button type="button" onClick={() => setShowArchived(v => !v)}>
+            {showArchived ? 'Скрыть архив' : 'Удалены в аккаунте'} ({archived.length})</button>}
+          {projectSessions.filter(s => showArchived || !archived.includes(s)).map(item => {
             const status = cloud.status(item);
             const remote = cloud.linked(item);
             const mismatch = remote && remote.expectedTitle !== item.title;
@@ -650,7 +655,10 @@ function App() {
             if (remote) cloud.reload();
             return saved;
           }
-          const deleted = await history.deleteSession(targetSession.id, () => cloud.hide(targetSession));
+          const remote = both ? sessionAction?.cloud : undefined;
+          if (both && (!remote || remote.owner !== cloudOwner || !remote.lastRunId || remote.lastRunId !== targetSession.turns.at(-1)?.runId)) return false;
+          const deleted = await history.deleteSession(targetSession.id, () => cloud.hide(targetSession), remote);
+          if (remote) cloud.reload();
           if (deleted && targetSession.id === session?.id) attachments.clear();
           return deleted;
         }}

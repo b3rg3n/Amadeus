@@ -181,10 +181,15 @@ export function useWorkspace() {
     }, cloud ? 'Не удалось сохранить оба названия. Закрой окно и сверь название в аккаунте: оно могло измениться.' : 'Не удалось переименовать сессию.');
   }
 
-  function deleteSession(sessionId: string, hide: () => void) {
+  function deleteSession(sessionId: string, hide: () => void, cloud?: import('./session-dialog').CloudTitle) {
     return perform(async () => {
-      hide();
+      if (cloud) {
+        const result = await window.amadeus.account({ action: 'data', owner: cloud.owner,
+          request: { op: 'delete-everywhere', id: cloud.id, owner: cloud.owner, revision: cloud.revision } });
+        if (!result.data || result.sync?.owner !== cloud.owner) throw new Error();
+      }
       const selection = await window.amadeus.deleteSession(sessionId);
+      hide();
       setWorkspace((current) => current && {
         ...current, selection, sessions: current.sessions.filter((session) => session.id !== sessionId),
       });

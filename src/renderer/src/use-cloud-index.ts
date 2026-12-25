@@ -70,7 +70,12 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     const head = current.rows.get(session.syncKey ?? session.id);
     return head && { owner: current.owner, id: head.id, expectedTitle: head.title, revision: head.revision, lastRunId: head.lastRunId };
   }
+  function removed(s: Session) {
+    return current?.tracked[s.id] ? current.deleted.get(s.syncKey ?? s.id) : undefined;
+  }
   function status(s: Session) {
+    const gone = removed(s);
+    if (gone) return { icon: '⚠', label: gone.everywhere ? 'Удалено на другом устройстве. Локальная копия сохранена без синхронизации.' : 'Копия удалена из аккаунта' };
     const head = current?.rows.get(s.syncKey ?? s.id);
     if (!head || !current?.tracked[s.id]) return;
     let i = s.turns.length - 1;
@@ -79,5 +84,5 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
     return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
   }
-  return { missing, status, failed, linked, hide, reload };
+  return { removed, missing, status, failed, linked, hide, reload };
 }
