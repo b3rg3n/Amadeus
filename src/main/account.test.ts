@@ -10,6 +10,24 @@ import { randomUUID } from 'node:crypto';
 
 const fetchApi = vi.fn();
 
+it('uploads only model preferences and reports stale versions', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));
+  const owner = randomUUID(), id = randomUUID();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email: 'a@example.org', isAdmin: false }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const prefs = { service: 'polza', favorites: ['main'], backgroundModel: 'mini', preferencesVersion: null };
+  const cmd = { action: 'data', owner, request: { op: 'model-preferences', owner, id, ...prefs, key: 'ignored' } };
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call(cmd)).data).toEqual({});
+  const [url, options] = fetchApi.mock.calls.at(-1)!;
+  expect(String(url)).toContain(`/providers/${id}/preferences`);
+  expect(options.method).toBe('PUT');
+  expect(JSON.parse(options.body)).toEqual(prefs);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  expect((await call(cmd)).message).toContain('Обнови список');
+});
+
 it('restores only the requested account and service without returning the key to IPC', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const restore = vi.fn().mockResolvedValue(true);

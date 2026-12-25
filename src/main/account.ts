@@ -141,6 +141,18 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     }
   }
   async function data(input: DataCommand): Promise<AccountData> {
+    if (input.op === 'model-preferences') {
+      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      const { service, favorites, backgroundModel, preferencesVersion } = input;
+      try {
+        await authorized(`/providers/${input.id}/preferences`, { service, favorites, backgroundModel, preferencesVersion }, 'PUT');
+      } catch (error) {
+        if (error instanceof HttpError && [404, 409].includes(error.status))
+          throw new Notice('Запись изменилась или недоступна. Обнови список и сравни настройки заново.');
+        throw error;
+      }
+      return {};
+    }
     if (input.op === 'restore-key') {
       if (!user || owner !== input.owner || !restore) throw new Notice('Проверь аккаунт.');
       const { id, service, password } = input;

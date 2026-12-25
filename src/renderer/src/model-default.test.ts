@@ -1,5 +1,18 @@
 import { expect, it } from 'vitest';
-import { favoritesFirst, filterModels, readDefault, readFavorites, resolveModel, toggleFavorite, writeDefault } from './model-default';
+import { applyModelPreferences, favoritesFirst, filterModels, readDefault, readFavorites, resolveModel, toggleFavorite, writeDefault } from './model-default';
+
+it('imports ordered favorites and rolls back a failed background settings save', async () => {
+  const data = new Map<string, string>();
+  const store = { getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) };
+  writeDefault('a', 'old', store);
+  await expect(applyModelPreferences('a', [], async () => { throw Error('disk'); }, store)).rejects.toThrow('disk');
+  expect(readFavorites('a', store)).toEqual(['old']);
+  await applyModelPreferences('a', ['second', 'first'], async () => {}, store);
+  expect(readFavorites('a', store)).toEqual(['second', 'first']);
+  await applyModelPreferences('a', [], async () => {}, store);
+  expect(readFavorites('a', store)).toEqual([]);
+});
 
 it('filters by ID and display name without losing favorite order', () => {
   const models = favoritesFirst([{ id: 'mini-1' }, { id: 'Mini-2', name: 'Быстрая' }], ['Mini-2']);

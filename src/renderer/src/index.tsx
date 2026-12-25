@@ -22,7 +22,7 @@ import { autoApprovalSchema, supportsWebSearch, usesProjectTools } from '../../s
 import { Dialog, DialogLayer } from './dialog';
 import { ModelPicker } from './model-picker';
 import { useMemo } from 'react';
-import { readFavorites, resolveModel, toggleFavorite } from './model-default';
+import { applyModelPreferences, readFavorites, resolveModel, toggleFavorite } from './model-default';
 import { ContextMeter } from './context-meter';
 import { ProjectDialog } from './project-dialog';
 import { SessionDialog } from './session-dialog';
@@ -693,7 +693,22 @@ function App() {
               {providerError && <p role="alert">{providerError}</p>}
             </div>
             {settingsTab === 'api' && <div className="settings-api-connections">
-              {account?.sync && <CloudProviders key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled}
+              {account?.sync && <CloudProviders key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled || !settings}
+                backgrounds={settings?.backgroundModels ?? {}}
+                onApply={async (id, stars, background) => {
+                  if (!settings || apiDisabled) throw new Error();
+                  const backgroundModels = { ...settings.backgroundModels };
+                  if (background) backgroundModels[id] = background;
+                  else delete backgroundModels[id];
+                  setSaving(true);
+                  try {
+                    await applyModelPreferences(id, stars, async () => {
+                      const saved = await window.amadeus.saveSettings({ ...settings, backgroundModels });
+                      setSettings(saved);
+                      setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
+                    });
+                  } finally { refreshDefault(n => n + 1); setSaving(false); }
+                }}
                 onRestored={async slot => {
                   setConnections(await window.amadeus.connections());
                   if (provider === slot) { setCatalog(undefined); setModelRefresh(value => value + 1); }

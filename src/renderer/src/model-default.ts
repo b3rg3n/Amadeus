@@ -33,6 +33,18 @@ export function toggleFavorite(providerId: string, ids: string[], id: string, st
   return next;
 }
 
+export async function applyModelPreferences(providerId: string, favorites: string[], saveBackground: () => Promise<void>, storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = localStorage) {
+  const name = favoritesKey(providerId);
+  const previous = storage.getItem(name);
+  storage.setItem(name, JSON.stringify(modelIdSchema.array().parse(favorites)));
+  try { await saveBackground(); }
+  catch (error) {
+    if (previous === null) storage.removeItem(name);
+    else storage.setItem(name, previous);
+    throw error;
+  }
+}
+
 export function filterModels<T extends { id: string; name?: string }>(catalog: readonly T[], query: string) {
   const terms = query.trim().toLowerCase().split(/\s+/);
   if (!terms[0]) return catalog;

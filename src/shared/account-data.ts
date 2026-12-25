@@ -11,10 +11,14 @@ const message = z.object({ userName: required(128), message: required(524288) })
 export const cloudService = z.enum(['plusvibe', 'polza']);
 const provider = z.object({ service: cloudService.optional(), name: required(128), key: z.string().max(8192).optional() });
 const artifact = z.object({ name: required(256), path: required(4096), visibility: z.int().min(0).max(2) });
+const model = z.string().trim().min(1).max(1024);
+const preferences = z.object({ favorites: model.array().max(500).refine(ids => new Set(ids).size === ids.length),
+  backgroundModel: model.nullable(), preferencesVersion: id.nullable() });
 export const rows = {
   sessions: chat.extend({ id, syncKey: id.nullish(), createdAt: z.string(), updatedAt: z.string() }),
   messages: message.extend({ id, role: z.string().nullish(), sessionId: id, timestamp: z.string() }),
-  providers: provider.omit({ key: true }).extend({ id, service: cloudService.nullish(), hasKey: z.boolean() }),
+  providers: provider.omit({ key: true }).extend({ id, service: cloudService.nullish(), hasKey: z.boolean(),
+    ...preferences.partial().shape, favorites: preferences.shape.favorites.nullish() }),
   artifacts: artifact.extend({ id }),
 };
 const target = z.discriminatedUnion('kind', [
@@ -38,6 +42,7 @@ export const snapshot = z.object({
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export const dataCommand = z.discriminatedUnion('op', [
+  preferences.extend({ op: z.literal('model-preferences'), service: cloudService, owner: id, id }),
   z.object({ op: z.literal('copy-key'), service: cloudService, owner: id }),
   z.object({ op: z.literal('restore-key'), service: cloudService, owner: id, id, password: z.string().min(1).max(256) }),
   z.object({ op: z.literal('upload'), id }),
