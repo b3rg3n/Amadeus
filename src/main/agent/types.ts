@@ -7,6 +7,7 @@ import type { runProjectCommand, runSystemCommand } from '../system-command';
 import type { EditReview } from './edit-review';
 
 export type ActiveRun = {
+  artifacts?: import('../artifacts').Shelf;
   logOffset: number;
   ids: RunIdentity;
   controller: AbortController;

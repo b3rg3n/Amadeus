@@ -47,6 +47,7 @@ import type { ChatEvent } from '../shared/chat';
 import type { BillingUpdate } from '../shared/billing';
 
 const amadeus: AmadeusApi = {
+  artifact: input => ipcRenderer.invoke('amadeus:artifact', input),
   account: input => ipcRenderer.invoke('amadeus:account', input),
   getSystemName: () => ipcRenderer.invoke(GET_SYSTEM_NAME_CHANNEL),
   getVersion: () => ipcRenderer.invoke(GET_VERSION_CHANNEL),

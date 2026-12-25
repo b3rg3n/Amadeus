@@ -5,6 +5,7 @@ import { usesProjectTools } from '../../shared/chat-mode';
 import { AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../openai-chat';
 import { toolLog } from '../tool-log';
 import { projectToolDefinitions } from '../project-tools';
+import { artifactTool } from '../artifacts';
 import { webFetchTool } from '../web-fetch';
 import { webSearchTool } from '../web-search';
 import { projectCommandTool, systemCommandTool } from '../system-command';
@@ -18,6 +19,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+  if (tools && run.artifacts && (run.mode === 'chat' || run.mode === 'agent')) tools.push(artifactTool);
   if (tools && run.mode === 'agent') tools.push(webFetchTool);
   if (tools && run.search && run.search.kind === 'external') tools.push(webSearchTool);
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
@@ -83,7 +85,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
         const content = await executeTool(ctx, call);
         signal.throwIfAborted();
         const result = JSON.parse(content);
-        const log = toolLog(call.function.name, call.function.arguments, result, key);
+        const log = call.function.name === 'artifact' ? { text: result.error ? 'Artifact: error' : 'Artifact: ' + (result.draft ? 'draft saved' : 'read'), tool: undefined } : toolLog(call.function.name, call.function.arguments, result, key);
         if (log.tool) {
           log.tool.durationMs = Math.round(performance.now() - started);
           if (call.function.name === 'search_public_web' && run.search && run.search.kind === 'external') {

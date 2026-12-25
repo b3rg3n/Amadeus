@@ -663,5 +663,13 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       },
     };
   }
-  return Object.assign(call, { beginRun, startSuggestion, search, prompt: (mode: string) => mode === 'chat' || mode === 'agent' ? prompt : '', memory: () => context });
+  function artifacts(expected: string, suffix: string, body?: import('../shared/artifacts').Bundle) {
+    const result = queue.then(async () => {
+      if (!owner || expected !== owner) throw Error('Проверь аккаунт');
+      return authorized('/artifacts/bundles' + suffix, body);
+    });
+    queue = result.then(() => {}, () => {});
+    return result;
+  }
+  return Object.assign(call, { artifacts, artifactOwner: () => owner, beginRun, startSuggestion, search, prompt: (mode: string) => mode === 'chat' || mode === 'agent' ? prompt : '', memory: () => context });
 }

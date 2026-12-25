@@ -86,6 +86,9 @@ const SOLID_BACKGROUND = '#101114';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
+import { Shelf } from './artifacts';
+import { preview } from './artifact-preview';
+import { artifactCommand, bundle, listing, type ArtifactResult } from '../shared/artifacts';
 app.whenReady().then(async () => {
   const devServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
   const rendererUrl = new URL(
@@ -191,6 +194,22 @@ app.whenReady().then(async () => {
     providers.invalidate(id);
     keyChanged(id);
     return true;
+  });
+  const shelfFor = (id: string, owner = account.artifactOwner()) => new Shelf(join(app.getPath('userData'), `web-${owner ?? 'guest'}-${id}.json`));
+  ipcMain.handle('amadeus:artifact', async (event, raw): Promise<ArtifactResult> => {
+    assertTrustedSender(event);
+    const cmd = artifactCommand.parse(raw);
+    if (cmd.owner !== account.artifactOwner()) throw Error('Аккаунт изменился');
+    const shelf = shelfFor(cmd.sessionId);
+    if (cmd.op === 'preview') { await preview(window, cmd.value); return {}; }
+    if (cmd.op === 'list') return { books: shelf.list() };
+    if (cmd.op === 'save') return { id: shelf.save(cmd.value, cmd.id, cmd.revision), books: shelf.list() };
+    if (!cmd.owner) throw Error('Войди в аккаунт');
+    if (cmd.op === 'upload') return listing.parse(await account.artifacts(cmd.owner, '', cmd.value));
+    if (cmd.op === 'cloud') return { list: listing.array().parse(await account.artifacts(cmd.owner, '?offset=' + cmd.offset)) };
+    const value = bundle.parse(await account.artifacts(cmd.owner, '/' + cmd.id));
+    if (cmd.owner !== account.artifactOwner()) throw Error('Аккаунт изменился');
+    return { id: shelf.save(value), books: shelf.list() };
   });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
@@ -594,7 +613,7 @@ app.whenReady().then(async () => {
             key => {
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});
-            }, plainChat);
+            }, plainChat, shelfFor(sessionId));
         } catch (error) {
           discord.track(runId, 'error');
           throw error;

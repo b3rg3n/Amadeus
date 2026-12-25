@@ -55,6 +55,7 @@ export const HISTORY_ERROR_CHANNEL = 'amadeus:historyError';
 export const NATIVE_DIALOG_CHANNEL = 'amadeus:nativeDialog';
 
 export interface AmadeusApi {
+  artifact(input: import('./artifacts').ArtifactCommand): Promise<import('./artifacts').ArtifactResult>;
   account(input: import('./account').AccountCommand): Promise<import('./account').AccountState>;
   getSystemName(): Promise<string>;
   getVersion(): Promise<string>;

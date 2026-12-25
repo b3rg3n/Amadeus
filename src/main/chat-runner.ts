@@ -34,10 +34,10 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, search: ActiveRun['search'] = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void, plainChat = false): void {
+  start(request: ChatRequest, connection: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, search: ActiveRun['search'] = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void, plainChat = false, artifacts?: import('./artifacts').Shelf): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
-    const run: ActiveRun = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
+    const run: ActiveRun = { artifacts, logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
       search: !plainChat && supportsWebSearch(mode) && search,
       searchLimits: connection.searchLimits ?? DEFAULT_SEARCH, searchesUsed: 0, searchFailed: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
     this.active = run;

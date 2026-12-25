@@ -649,3 +649,47 @@ it.each(['contextTokens','taskTokens'] as const)('останавливает а�
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'agent-limit' }));
   expect(fetchRequest).not.toHaveBeenCalled();
 });
+
+import { Shelf } from './artifacts';
+import { bundle, initial } from '../shared/artifacts';
+
+it('инструмент артефакта оставляет черновик даже при сбое следующего раунда', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'artifact-'));
+  try {
+    const shelf = new Shelf(join(dir, 'books.json'));
+    const args = JSON.stringify({ op: 'write', path: 'index.html', content: '<h1>Hello</h1>' });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [
+      { index: 0, id: 'web1', type: 'function', function: { name: 'artifact', arguments: args } },
+    ] } })).mockResolvedValue(new Response(null, { status: 402 }));
+    const { runner, input, events } = fixture(fetcher);
+    runner.start(input, fixtureConnection, 'chat', undefined, false, 'ask', undefined, false, shelf);
+    await vi.waitFor(() => expect(runner.running).toBe(false));
+    expect(fetcher.mock.calls[0][1]?.body).toContain('"artifact"');
+    expect(shelf.list()[0].draft?.runId).toBe(input.runId);
+    expect(JSON.stringify(events)).not.toContain('<h1>');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it('сохраняет опубликованную версию отдельно от правок модели', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'artifact-'));
+  try {
+    const shelf = new Shelf(join(dir, 'books.json'));
+    const id = shelf.save(initial);
+    const first = shelf.list()[0];
+    shelf.tool(JSON.stringify({ op: 'write', id, path: 'script.js', content: '1+2' }), randomUUID());
+    const edited = shelf.list()[0];
+    expect(edited.versions[0].value).toEqual(initial);
+    expect(edited.draft?.value.files.at(-1)?.content).toBe('1+2');
+    expect(() => shelf.save(initial, id, first.revision)).toThrow();
+    shelf.save(edited.draft!.value, id, edited.revision);
+    expect(shelf.list()[0].versions).toHaveLength(2);
+    expect(shelf.list()[0].draft).toBeUndefined();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it('ограничивает виртуальные пути, размер и повторы имён', () => {
+  for (const path of ['../x.js','https://a/x.js','INDEX.html','script.js','a.exe']) {
+    expect(bundle.safeParse({ ...initial, files: [...initial.files, { path, content: '' }] }).success).toBe(false);
+  }
+  expect(bundle.safeParse({ ...initial, files: [{ path:'index.html', content:'a'.repeat(250001) }] }).success).toBe(false);
+});
