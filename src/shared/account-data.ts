@@ -53,6 +53,7 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('restore-key'), service: cloudService, owner: id, id, password: z.string().min(1).max(256) }),
   z.object({ op: z.literal('rename-chat'), owner: id, id, expectedTitle: required(120), title: required(120) }),
   z.object({ op: z.literal('upload'), id }),
+  z.object({ op: z.literal('compare'), owner: id, id }),
   z.object({ op: z.literal('download'), id }),
   z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional() }),
   z.object({ op: z.literal('profile'), body: fields.optional() }),
@@ -65,4 +66,4 @@ export type DataCommand = z.infer<typeof dataCommand>;
 export type Target = z.infer<typeof target>;
 export type Row = z.infer<(typeof rows)[keyof typeof rows]>;
 export type ProfileFields = z.infer<typeof fields>;
-export type AccountData = { changes?: ChatChange[]; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
+export type AccountData = { comparison?: Snapshot; changes?: ChatChange[]; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };

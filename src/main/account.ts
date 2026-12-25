@@ -205,13 +205,17 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       await authorized(`/sessions/${input.id}/title`, { title, expectedTitle }, 'PATCH');
       return {};
     }
+    if (input.op === 'compare') {
+      if (owner !== input.owner) throw new Notice('Другой аккаунт.');
+      return { comparison: snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`)) };
+    }
     if (input.op === 'pull') {
       if (!workspace || !sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
       const last = input.localId && sync.tracked[input.localId];
       if (input.localId && (!last || sync.pending.includes(input.localId))) throw new Notice('Сначала дождись отправки локальной истории.');
       const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
       if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
-      const imported = await workspace.importChat(copy, { localId: input.localId, last }).catch(() => {
+      const imported = await workspace.importChat(copy, { localId: input.localId, last }, input.owner).catch(() => {
         throw new Notice('Не удалось объединить истории. Проверь локальный чат или открой отдельную копию через «Облачные чаты».');
       });
       sync.track(imported.id, copy);
@@ -222,7 +226,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       if (input.op === 'download') {
         const copy = snapshot.safeParse(await authorized(`/sessions/${input.id}/snapshot`));
         if (!copy.success) throw new Notice('Сервер вернул неподдерживаемый формат чата.');
-        const imported = await workspace.importChat(copy.data).catch(() => { throw new Notice('Не удалось записать чат на диск.'); });
+        const imported = await workspace.importChat(copy.data, undefined, owner).catch(() => { throw new Notice('Не удалось записать чат на диск.'); });
         sync?.track(imported.id, copy.data);
         return { imported };
       }
@@ -257,6 +261,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   }
 
   async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>) {
+    if (local.cacheOwner && local.cacheOwner !== owner) throw new Notice('Другой аккаунт.');
     if (removedChats.has(`${owner}:${local.syncKey}`)) throw new Notice('Эта копия удалена из аккаунта. История останется на устройстве.');
     if (!local.turns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
     const copy = snapshot.safeParse(local);

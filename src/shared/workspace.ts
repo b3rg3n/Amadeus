@@ -43,6 +43,7 @@ export const startSessionChatSchema = z.object({
 const chatErrorSchema = z.enum([...providerErrors, 'agent-limit'] satisfies ChatError[]);
 export const sessionSchema = z.object({
   id: sessionIdSchema,
+  cacheOwner: z.uuid().optional(),
   syncKey: z.uuid().optional(),
   projectId: z.uuid(),
   providerId: z.string().min(1),

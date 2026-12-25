@@ -1,9 +1,10 @@
+import { readFeed } from './feed-cache';
 import { useEffect, useState } from 'react';
 import type { ChatChange } from '../../shared/account-data';
 import type { Session } from '../../shared/workspace';
 
-type Head = { revision: string; id: string; syncKey: string; title: string; lastRunId?: string | null };
-type Index = { owner: string; rows: Map<string, Head>; deleted: Map<string, ChatChange>; tracked: Record<string, string> };
+type Head = ChatChange & { revision: string; id: string; syncKey: string; title: string; lastRunId?: string | null };
+type Index = { pending: number; owner: string; rows: Map<string, Head>; deleted: Map<string, ChatChange>; tracked: Record<string, string> };
 
 export function useCloudIndex(owner: string | undefined, sessions: Session[], signedInOwner = owner) {
   const [index, setIndex] = useState<Index>();
@@ -16,12 +17,21 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     localStorage.setItem(hiddenKey(session.syncKey ?? session.id), '1');
   }
   useEffect(() => {
-    setIndex(undefined);
+    if (!owner) setIndex(undefined);
     setFailed(false);
     if (!owner) return;
     const accountId = owner;
     let disposed = false, active = false, checked = 0;
     let cursor = '0', heads = new Map<string, Head>(), removed = new Map<string, ChatChange>();
+    const key = `feed-v1:${owner}`;
+    try {
+      const cached = readFeed(localStorage.getItem(key));
+      cursor = cached.cursor;
+      for (const row of cached.changes.values()) {
+        if (row.removed) removed.set(row.syncKey, row);
+        else if (row.title) heads.set(row.syncKey, { ...row, title: row.title });
+      }
+    } catch { /* corrupt or unavailable cache: bootstrap */ }
     async function refresh() {
       if (active || document.hidden || Date.now() - checked < 10000) return;
       active = true;
@@ -41,14 +51,21 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
             if (BigInt(item.revision) <= BigInt(after)) throw new Error();
             after = item.revision;
             rows.delete(item.syncKey);
+            deleted.delete(item.syncKey);
             if (item.removed) deleted.set(item.syncKey, item);
             else if (item.title) rows.set(item.syncKey, { ...item, title: item.title });
           }
           if (items.length < 100) {
+            if (cursor !== after) {
+              try {
+                const all = [...rows.values(), ...deleted.values()].sort((a,b) => BigInt(a.revision) < BigInt(b.revision) ? -1 : 1);
+                localStorage.setItem(key, JSON.stringify(all));
+              } catch { /* quota: keep in memory */ }
+            }
             cursor = after;
             heads = rows;
             removed = deleted;
-            setIndex({ owner: accountId, rows, deleted, tracked: result.sync.tracked });
+            setIndex({ pending: result.sync.pending, owner: accountId, rows, deleted, tracked: result.sync.tracked });
             setFailed(false);
             break;
           }
@@ -84,5 +101,5 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
     return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
   }
-  return { removed, missing, status, failed, linked, hide, reload };
+  return { pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
 }

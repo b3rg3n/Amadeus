@@ -117,14 +117,15 @@ export class WorkspaceStore {
         .map(({ runId, prompt, answer, modelId, providerId }) => ({
           runId, prompt, answer, modelId, providerId: providerId ?? PLUSVIBE_PROFILE.id,
         }));
-      return { syncKey: session.syncKey ?? id, title: session.title, turns, skipped: session.turns.length - turns.length };
+      return { ...(session.cacheOwner && { cacheOwner: session.cacheOwner }), syncKey: session.syncKey ?? id, title: session.title, turns, skipped: session.turns.length - turns.length };
     });
   }
 
-  importChat(copy: import('../shared/account-data').Snapshot, pull?: { localId?: string; last?: string }): Promise<Session> {
+  importChat(copy: import('../shared/account-data').Snapshot, pull?: { localId?: string; last?: string }, cacheOwner?: string): Promise<Session> {
     return this.enqueue(async () => {
       if (pull?.localId) {
         const local = this.getSession(pull.localId);
+        if (local.cacheOwner && local.cacheOwner !== cacheOwner) throw new Error("Account changed");
         const done = local.turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim());
         if ((local.syncKey ?? local.id) !== copy.syncKey || !pull.last || done.at(-1)?.runId !== pull.last ||
             local.turns.some(t => t.status === 'running') || done.some((t, i) => {
@@ -142,11 +143,11 @@ export class WorkspaceStore {
         await this.saveSession(merged);
         return structuredClone(merged);
       }
-      if (pull && [...this.sessions.values()].some(s => (s.syncKey ?? s.id) === copy.syncKey))
+      if (pull && [...this.sessions.values()].some(s => (!s.cacheOwner || s.cacheOwner === cacheOwner) && (s.syncKey ?? s.id) === copy.syncKey))
         throw new Error('Already imported');
       // Never restore project paths, tool activity, approvals or executable settings from the API.
       const session = sessionSchema.parse({
-        id: randomUUID(), syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,
+        id: randomUUID(), cacheOwner, syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,
         providerId: PLUSVIBE_PROFILE.id, modelId: '', title: copy.title, titleSource: 'manual',
         updatedAt: new Date().toISOString(),
         turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId }) => ({

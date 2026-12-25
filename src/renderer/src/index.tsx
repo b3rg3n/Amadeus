@@ -1,3 +1,4 @@
+import { CompareChat } from './compare-chat';
 import { CloudProviders } from './cloud-providers';
 import { uploadModels } from './model-sync';
 import { MemoryCards } from './memory-card';
@@ -119,10 +120,15 @@ function App() {
   const [projectAction, setProjectAction] = useState<{ id: string; action: 'memory' | 'hide' }>();
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string; cloud?: import('./session-dialog').CloudTitle }>();
   const history = useWorkspace();
-  const data = history.workspace;
+  const activeOwner = account?.signedIn ? account.sync?.owner : undefined;
+  const data = history.workspace && { ...history.workspace, sessions: history.workspace.sessions.filter(s =>
+    !s.syncKey || (s.cacheOwner ? s.cacheOwner === activeOwner : !!activeOwner && !!account?.sync?.tracked[s.id])) };
   const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
   const cloud = useCloudIndex(cloudOwner, data?.sessions ?? [], account?.signedIn ? account.sync?.owner : undefined);
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
+  const [compareId, compare] = useState<string>();
+  const compared = data?.sessions.find(s => s.id === compareId);
+  const comparedHead = cloud.linked(compared);
   const actionProject = data?.projects.find(item => item.id === projectAction?.id);
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
@@ -422,6 +428,7 @@ function App() {
             onClick={() => void history.createSession()}>+</button>
         </div>
         <div className="session-list">
+          {!!cloud.pending && <small>В очереди отправки: {cloud.pending}</small>}
           {cloudOwner && cloud.failed && <small role="status">Не удалось обновить список из облака.</small>}
           {cloudOwner && project?.id === LOCAL_PROJECT_ID && cloud.missing.map(head => (
             <div key={head.syncKey} className="session-row">
@@ -447,7 +454,8 @@ function App() {
               <button type="button" className="session-more" disabled={history.busy}
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
-                <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename', item.id)}>Переименовать</button>
+                <button type="button" disabled={history.busy} onClick={() => compare(item.id)} hidden={!cloud.linked(item)}>Сравнить с облаком…</button>
+                <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename' , item.id)}>Переименовать</button>
                 <button type="button" disabled={history.busy || item.id === history.runningId}
                   onClick={() => openSessionDialog('delete', item.id)}>Удалить</button>
               </div>
@@ -638,6 +646,7 @@ function App() {
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />
 
+      {compared && comparedHead && <CompareChat key={comparedHead.owner + compared.id} owner={comparedHead.owner} id={comparedHead.id} local={compared} close={() => compare(undefined)} open={history.openCopy} />}
       {actionProject?.path && projectAction && <ProjectDialog key={actionProject.id} project={actionProject} action={projectAction.action}
         busy={history.busy} error={history.error} save={history.changeProject} close={() => setProjectAction(undefined)} />}
       <SessionDialog
