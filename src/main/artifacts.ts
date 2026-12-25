@@ -7,7 +7,7 @@ const shelf = z.array(book).max(32);
 export const artifactTool = {
   type: 'function' as const, function: {
     name: 'artifact',
-    description: 'For interactive web artifacts in Amadeus, not project files. Offline HTML/CSS/JS, relative paths, no network. list before editing, read one file, write one complete file per call. Start with index.html and name, omit id for creation only. Reuse returned id. User runs and publishes draft manually.',
+    description: 'Offline Amadeus web artifact, not project files. Create FIRST with {"op":"write","id":"","name":"Title","path":"index.html","content":"<h1>Hello</h1>"}. Wait for returned id before writing CSS/JS. Reuse that exact id for every subsequent file. One complete file per call. Relative paths, no network. To edit existing: list, then read by id and path. User runs manually. Never repeat failed calls unchanged.',
     parameters: { type: 'object', properties: {
       op: { type: 'string', enum: ['list', 'read', 'write'] }, id: { type: 'string' }, name: { type: 'string' },
       path: { type: 'string' }, content: { type: 'string', maxLength: 12000 },
@@ -47,21 +47,47 @@ export class Shelf {
   }
   tool(raw: string, runId: string): string {
     try {
-      const input = action.parse(JSON.parse(raw));
+      let data;
+      try { data = JSON.parse(raw); }
+      catch { return JSON.stringify({ error: 'Некорректный JSON. Экранируй кавычки и переносы строк в content.' }); }
+      if (data?.op === 'write') {
+        if (data.id == null || data.id === '') delete data.id;
+        if (data.name == null || data.name === '') delete data.name;
+      }
+      const parsed = action.safeParse(data);
+      if (!parsed.success) {
+        const hints: Record<string, string> = {
+          op: 'Допустимые op: list, read, write. Создание — write.',
+          id: 'Нужен UUID из list или write. Для нового index.html используй пустой id.',
+          path: 'Нужен относительный путь до 96 символов: латиница, цифры, дефис, подчёркивание; .html, .css, .js, .json или .txt.',
+          content: 'Нужна строка content без нулевых символов.', name: 'Название должно быть строкой.',
+        };
+        return JSON.stringify({ error: hints[String(parsed.error.issues[0].path[0])] ?? hints.op });
+      }
+      const input = parsed.data;
       const rows = this.list();
       if (input.op === 'list') return JSON.stringify(rows.map(b => {
         const { name, files } = (b.draft ?? b.versions[0]).value;
         return { id: b.id, name, paths: files.map(f => f.path) };
       }));
       const b = rows.find(row => row.id === input.id);
+      if (input.id && !b) return JSON.stringify({ error: 'Артефакт не найден. Получи актуальный id через list.' });
       const prior = b && (b.draft ?? b.versions[0]).value;
       if (input.op === 'read') {
         const f = prior?.files.find(f => f.path === input.path);
-        return JSON.stringify(f && f.content.length <= 16000 ? f : { error: 'File missing or larger than 16000 characters' });
+        return JSON.stringify(f && f.content.length <= 16000 ? f : { error: f ? 'Файл больше 16000 символов.' : 'Файл не найден. Проверь путь через list.' });
       }
+      if (!b && input.path !== 'index.html') return JSON.stringify({ error: 'Сначала создай index.html через write, затем укажи возвращённый id для остальных файлов.' });
+      if (!b && rows.length >= 32) return JSON.stringify({ error: 'Достигнут лимит 32 артефактов сессии.' });
+      if (input.name !== undefined && (!input.name.trim() || input.name.trim().length > 120)) return JSON.stringify({ error: 'Название: от 1 до 120 символов.' });
+      if (input.content.length > 12000) return JSON.stringify({ error: 'До 12000 символов на write. Раздели код на файлы.' });
       const files = [...(prior?.files ?? []).filter(f => f.path !== input.path), source.parse(input)];
       const id = this.save({ name: input.name ?? prior?.name ?? 'Артефакт', files }, input.id, b?.revision, runId);
       return JSON.stringify({ id, draft: true, path: input.path });
-    } catch { return JSON.stringify({ error: 'Cannot update artifact. Check id, paths, size and index.html.' }); }
+    } catch (error) {
+      const message = error instanceof z.ZodError ? 'Проверь данные: до 32 файлов с уникальными именами, до 250000 символов в сумме. Возможна ошибка локального хранилища.'
+        : error instanceof Error && error.message === 'Лимит артефактов сессии' ? 'Превышен лимит хранилища сессии (12 МиБ).' : 'Ошибка локального хранилища артефактов. Не повторяй вызов.';
+      return JSON.stringify({ error: message });
+    }
   }
 }

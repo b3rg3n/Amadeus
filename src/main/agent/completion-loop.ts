@@ -27,6 +27,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
   const { signal } = run.controller;
   let used = 0, total = 0, estimated = false;
+  let artifactErrors = 0;
   if ((run.mode === 'web' || run.mode === 'commands') && tools) activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
   for (let round = 1; round <= limits.modelRequests; round++) {
@@ -85,7 +86,11 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
         const content = await executeTool(ctx, call);
         signal.throwIfAborted();
         const result = JSON.parse(content);
-        const log = call.function.name === 'artifact' ? { text: result.error ? 'Artifact: error' : 'Artifact: ' + (result.draft ? 'draft saved' : 'read'), tool: undefined } : toolLog(call.function.name, call.function.arguments, result, key);
+        if (call.function.name === 'artifact' && result.error && ++artifactErrors >= 3) {
+          activity(run.ids, `Артефакт: ${result.error} Остановка после 3 ошибок за ответ, без следующего запроса к модели.`);
+          throw new AgentLimitError();
+        }
+        const log = call.function.name === 'artifact' ? { text: 'Артефакт: ' + (result.error ?? (result.draft ? 'черновик сохранён' : 'данные получены')), tool: undefined } : toolLog(call.function.name, call.function.arguments, result, key);
         if (log.tool) {
           log.tool.durationMs = Math.round(performance.now() - started);
           if (call.function.name === 'search_public_web' && run.search && run.search.kind === 'external') {

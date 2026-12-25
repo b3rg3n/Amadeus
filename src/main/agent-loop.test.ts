@@ -653,6 +653,39 @@ it.each(['contextTokens','taskTokens'] as const)('останавливает а�
 import { Shelf } from './artifacts';
 import { bundle, initial } from '../shared/artifacts';
 
+it('принимает пустые поля создания и обновляет тот же артефакт по id', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'artifact-'));
+  try {
+    const shelf = new Shelf(join(dir, 'books.json'));
+    const run = randomUUID();
+    const write = (id: string, path: string, name = '') => JSON.parse(shelf.tool(JSON.stringify({ op: 'write', id, path, name, content: 'test' }), run));
+    const created = write('', 'index.html', 'Тест');
+    expect(created.draft).toBe(true);
+    expect(write(created.id, 'script.js').draft).toBe(true);
+    expect(write('bad', 'index.html').error).toContain('UUID');
+    expect(shelf.list()).toHaveLength(1);
+    expect(shelf.list()[0].draft?.value).toMatchObject({ name: 'Тест', files: [{ path: 'index.html' }, { path: 'script.js' }] });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it('останавливает цикл после трёх ошибок артефакта без четвёртого запроса', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'artifact-'));
+  try {
+    const shelf = new Shelf(join(dir, 'books.json'));
+    const args = JSON.stringify({ op: 'write', id: '', path: 'style.css', content: 'private-code' });
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => stream({ finish_reason: 'tool_calls', delta: { tool_calls: [
+      { index: 0, id: randomUUID(), type: 'function', function: { name: 'artifact', arguments: args } },
+    ] } }));
+    const { runner, input, events } = fixture(fetcher);
+    runner.start(input, fixtureConnection, 'chat', undefined, false, 'ask', undefined, false, shelf);
+    await vi.waitFor(() => expect(runner.running).toBe(false));
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(events)).toContain('Сначала создай index.html');
+    expect(JSON.stringify(events)).toContain('agent-limit');
+    expect(JSON.stringify(events)).not.toContain('private-code');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 it('инструмент артефакта оставляет черновик даже при сбое следующего раунда', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'artifact-'));
   try {
