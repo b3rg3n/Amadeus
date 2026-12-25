@@ -110,6 +110,46 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }); fetchApi.mockRe
 const pair = () => Response.json({ access_token: 'test', refresh_token: 'a'.repeat(43), expires_in: 900 });
 const me = () => Response.json({ email: 'a@example.org', name: 'A', isAdmin: false, extra: 'private' });
 
+import { withFacts, factContext } from './fact-memory';
+
+it('uses facts only in the transient request and skips blank memory', () => {
+  const request = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'm',
+    messages: [{ role: 'user' as const, content: 'Hello' }] };
+  expect(withFacts(request, factContext({ city: '  ' }))).toBe(request);
+  const result = withFacts(request, factContext({ city: 'Москва' }));
+  expect(result.messages[0].content).toContain('Москва');
+  expect(result.messages[0].content.endsWith('Hello')).toBe(true);
+  expect(request.messages[0].content).toBe('Hello');
+  expect(() => factContext({ city: 'x'.repeat(8192) })).toThrow();
+});
+
+it('keeps memory opt-in per owner, refreshes after save and clears on logout', async () => {
+  const { call, store, profile, owner } = await syncFixture();
+  const body = { name: 'A', avatar: '', systemPrompt: 'not included', facts: { city: 'Москва' } };
+  const toggle = { action: 'memory', owner, enabled: true };
+  expect(call.memory()).toBe('');
+  fetchApi.mockResolvedValueOnce(Response.json(body));
+  expect((await call(toggle)).memory?.enabled).toBe(true);
+  expect(call.memory()).toBe(JSON.stringify(body.facts));
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await call({ action: 'data', request: { op: 'profile', body: { ...body, facts: {} } } });
+  expect(call.memory()).toBe('');
+  const next = createAccount(true, store);
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile()).mockResolvedValueOnce(Response.json(body));
+  await next({ action: 'me' });
+  expect(next.memory()).toContain('Москва');
+  await next({ ...toggle, enabled: false });
+  expect(next.memory()).toBe('');
+  fetchApi.mockResolvedValueOnce(Response.json(body));
+  await next(toggle);
+  expect(next.memory()).toContain('Москва');
+  await next({ action: 'forget' });
+  expect(next.memory()).toBe('');
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile(randomUUID()));
+  expect((await next({ action: 'login', email: 'a@example.org', password: 'test-password' })).memory?.enabled).toBe(false);
+  expect(next.memory()).toBe('');
+});
+
 async function syncFixture() {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const store = new WorkspaceStore(dir, vi.fn());
@@ -130,7 +170,7 @@ async function syncFixture() {
     return finish;
   }
   const toggle = (enabled: boolean) => call({ action: 'auto-sync', enabled });
-  return { call, toggle, turn, store, id, profile, login };
+  return { call, toggle, turn, store, id, profile, login, owner };
 }
 
 it('guards batch uploads by owner and last completed turn, and allows manual sync while opted out', async () => {

@@ -5,6 +5,7 @@ import { BillingSession } from './providers/billing';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAccount } from './account';
+import { withFacts } from './fact-memory';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
 import {
   GET_VERSION_CHANNEL,
@@ -506,7 +507,8 @@ app.whenReady().then(async () => {
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, searchEngines);
-          chat.start(storedRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          const modelRequest = mode === 'chat' ? withFacts(storedRequest, account.memory()) : storedRequest;
+          chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
         } catch (error) {
           discord.track(runId, 'error');

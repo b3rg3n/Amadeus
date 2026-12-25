@@ -98,6 +98,13 @@ export function AccountSettings({ onUser, chats, ...props }: TransferProps & { c
     {state?.signedIn && <>
       {user && <>
         <p><b>{user.name}</b> · {user.email}{user.isAdmin && ' · Администратор'}</p>
+        {state.sync && state.memory && <>
+          <label className="sync-toggle"><input type="checkbox" checked={state.memory.enabled}
+            onChange={e => void run({ action: 'memory', owner: state.sync!.owner, enabled: e.currentTarget.checked })} />
+            Использовать память в чатах на этом устройстве</label>
+          <p>В режиме «Чат» сохранённые факты будут отправляться выбранному провайдеру с каждым запросом во всех проектах. Не добавляй секреты. Изменить факты: «Данные на сервере» → «Профиль и память».</p>
+          {state.memory.error && <p role="alert">{state.memory.error}</p>}
+        </>}
         {state.sync && <>
           <label className="sync-toggle"><input type="checkbox" checked={state.sync.enabled}
             onChange={e => void run({ action: 'auto-sync', enabled: e.currentTarget.checked })} />

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { avatarPixels, command, profile, sessions, type AccountState } from '../shared/account';
 
 import { ChatSync } from './chat-sync';
+import { factContext } from './fact-memory';
 
 const avatarRoute = '/media/avatar';
 
@@ -30,7 +31,34 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   let retry: ReturnType<typeof setTimeout> | undefined;
   let syncError: string | undefined;
 
+  let memoryEnabled = false;
+  let context = '';
+  let memoryError: string | undefined;
+  const marker = () => `${file}.${owner}.memory-enabled`;
+
+  function updateFacts(facts: Record<string, string>) {
+    context = '';
+    memoryError = undefined;
+    if (!memoryEnabled) return;
+    try { context = factContext(facts); }
+    catch { memoryError = 'Факты не отправляются: сократи их до 8192 символов с учётом JSON.'; }
+  }
+
+  async function refreshFacts() {
+    context = '';
+    memoryError = undefined;
+    if (!memoryEnabled) return;
+    try { updateFacts(fields.parse(await authorized('/profile')).facts); }
+    catch (error) {
+      if (error instanceof HttpError && error.status === 401) throw error;
+      memoryError = 'Память недоступна. Открой профиль для повторной загрузки.';
+    }
+  }
+
   function resetSync() {
+    memoryEnabled = false;
+    context = '';
+    memoryError = undefined;
     clearTimeout(retry);
     retry = undefined;
     sync = undefined;
@@ -110,9 +138,14 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       return { uploaded: local.turns.length, skipped: local.skipped };
     }
     if (input.op === 'profile') {
-      if (!input.body) return { profile: fields.parse(await authorized('/profile')) };
+      if (!input.body) {
+        const profile = fields.parse(await authorized('/profile'));
+        updateFacts(profile.facts);
+        return { profile };
+      }
       const body = { ...input.body, name: input.body.name.trim() };
       await authorized('/profile', body, 'PUT');
+      updateFacts(body.facts);
       if (user) user = { ...user, name: body.name };
       return { profile: body };
     }
@@ -186,6 +219,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
   function state(message?: string): AccountState {
     return { signedIn: existsSync(file), user, message: message ?? syncError,
+      memory: owner ? { enabled: memoryEnabled, error: memoryError } : undefined,
       sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } : undefined };
   }
 
@@ -202,7 +236,16 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         if (existsSync(file)) return state('Сначала выйди из аккаунта.');
         await issue(action, values);
       } else if (!existsSync(file)) return state();
-      else if (parsed.data.action === 'batch-upload') {
+      else if (parsed.data.action === 'memory') {
+        if (!owner || owner !== parsed.data.owner) return state('Аккаунт изменился.');
+        try {
+          if (parsed.data.enabled) writeFileSync(marker(), '1');
+          else rmSync(marker(), { force: true });
+        } catch { return state('Не удалось изменить настройку памяти на устройстве.'); }
+        memoryEnabled = parsed.data.enabled;
+        await refreshFacts();
+        return state();
+      } else if (parsed.data.action === 'batch-upload') {
         const { id, last } = parsed.data;
         if (!workspace || !sync || parsed.data.owner !== owner) return state('Аккаунт изменился. Проверь профиль.');
         const local = await workspace.exportChat(id).catch(() => undefined);
@@ -250,6 +293,9 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
           scheduleRetry(1000);
         } catch { syncError = 'Не удалось прочитать настройки. Автосинхронизация приостановлена.'; }
       }
+      if (!id.success) resetSync();
+      memoryEnabled = !!owner && existsSync(marker());
+      await refreshFacts();
       if (me.avatar === `/api/v1${avatarRoute}`) {
         const image = await authorized(avatarRoute);
         user.pixels = avatarPixels.parse(image.pixels);
@@ -285,5 +331,5 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     const source = sync?.enabled ? sync : undefined;
     return () => enqueueSync(source, id, runId);
   }
-  return Object.assign(call, { beginRun });
+  return Object.assign(call, { beginRun, memory: () => context });
 }

@@ -6,6 +6,21 @@ type Send = (request: DataCommand) => Promise<AccountData | undefined>;
 type Page = { target: Target; title: string; offset: number; items: Row[]; locked: boolean };
 const tabs = { sessions: 'Чаты', providers: 'Провайдеры', artifacts: 'Артефакты' } as const;
 
+function FactEditor({ facts }: Pick<ProfileFields, 'facts'>) {
+  const [rows, setRows] = useState(() => Object.entries(facts).map(([key, value], id) => ({ key, value, id })));
+  return <>
+    <h4>Память · {rows.length} из 500</h4>
+    <p>Добавляй факты вручную. Изменения и удаления вступят в силу после сохранения профиля на сервере.</p>
+    {rows.map(row => <div key={row.id}>
+      <label>Что запомнить<input name="factKey" required maxLength={256} placeholder="Город" defaultValue={row.key} /></label>
+      <label>Значение<textarea name="factValue" rows={2} maxLength={8192} placeholder="Москва" defaultValue={row.value} /></label>
+      <button type="button" onClick={() => setRows(rows.filter(item => item.id !== row.id))}>Удалить факт</button>
+    </div>)}
+    <button type="button" disabled={rows.length >= 500} onClick={() => setRows([...rows,
+      { key: '', value: '', id: (rows.at(-1)?.id ?? -1) + 1 }])}>+ Добавить факт</button>
+  </>;
+}
+
 export type TransferProps = {
   cloudChats: boolean;
   current?: import('../../shared/workspace').Session;
@@ -59,7 +74,7 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
           `Сохранено пар: ${result.uploaded}. Пропущено: ${result.skipped}. Повторная отправка добавляет только новые пары.`);
       }}>Сохранить текст «{current.title}» на сервере</button>
     </>}
-    <button onClick={() => openProfile()}>Профиль</button>
+    <button onClick={() => openProfile()}>Профиль и память</button>
     {(Object.keys(tabs) as (keyof typeof tabs)[]).map(k =>
       <button key={k} onClick={() => load({ kind: k })}>{tabs[k]}</button>)}
     <p role="status">{notice}</p>
@@ -67,13 +82,18 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
       e.preventDefault();
       const values = new FormData(e.currentTarget);
       const get = (name: string) => String(values.get(name));
-      try {
-        void openProfile({ name: get('name'), avatar: profile.avatar, systemPrompt: get('prompt'), facts: JSON.parse(get('facts')) });
-      } catch { setNotice('Проверь формат JSON в фактах.'); }
+      const keys = values.getAll('factKey').map(key => String(key).trim());
+      const entries = values.getAll('factValue');
+      if (keys.some(key => !key || key === '__proto__') || new Set(keys).size !== keys.length) {
+        setNotice('У каждого факта должно быть своё непустое название. Название __proto__ недоступно.');
+        return;
+      }
+      const facts = Object.fromEntries(keys.map((key, i) => [key, String(entries[i])]));
+      void openProfile({ name: get('name'), avatar: profile.avatar, systemPrompt: get('prompt'), facts });
     }}>
       <label>Имя<input name="name" required maxLength={80} defaultValue={profile.name} /></label>
       <label>Системный промпт<textarea name="prompt" rows={5} maxLength={65536} defaultValue={profile.systemPrompt} /></label>
-      <label>Факты · JSON, например {'{"city":"Москва"}'}<textarea name="facts" rows={4} required defaultValue={JSON.stringify(profile.facts, null, 2)} /></label>
+      <FactEditor facts={profile.facts} />
       <button>Сохранить профиль на сервере</button>
     </form>}
     {page && kind && <>
