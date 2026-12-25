@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { pageSize } from '../../shared/account-data';
+import type { ChatChange } from '../../shared/account-data';
 import type { Session } from '../../shared/workspace';
 
-type Head = { id: string; syncKey: string; title: string; lastRunId?: string | null };
-type Index = { owner: string; rows: Map<string, Head>; tracked: Record<string, string> };
+type Head = { revision: string; id: string; syncKey: string; title: string; lastRunId?: string | null };
+type Index = { owner: string; rows: Map<string, Head>; deleted: Map<string, ChatChange>; tracked: Record<string, string> };
 
 export function useCloudIndex(owner: string | undefined, sessions: Session[], signedInOwner = owner) {
   const [index, setIndex] = useState<Index>();
@@ -21,26 +21,34 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (!owner) return;
     const accountId = owner;
     let disposed = false, active = false, checked = 0;
+    let cursor = '0', heads = new Map<string, Head>(), removed = new Map<string, ChatChange>();
     async function refresh() {
       if (active || document.hidden || Date.now() - checked < 10000) return;
       active = true;
       try {
-        const rows = new Map<string, Head>();
-        for (let offset = 0; !disposed; offset += pageSize) {
+        const rows = new Map(heads), deleted = new Map(removed);
+        let after = cursor; while (!disposed) {
           const result = await window.amadeus.account({ action: 'data', owner: accountId,
-            request: { op: 'list', target: { kind: 'sessions' }, offset } });
+            request: { op: 'changes', owner: accountId, after } });
           if (disposed) return;
           if (!result.sync?.enabled || result.sync.owner !== accountId) {
             setIndex(undefined);
             return;
           }
-          const items = result.data?.items;
+          const items = result.data?.changes;
           if (!items) throw new Error();
-          for (const item of items) if ('syncKey' in item && item.syncKey) {
-            rows.set(item.syncKey, { ...item, syncKey: item.syncKey });
+          for (const item of items) {
+            if (BigInt(item.revision) <= BigInt(after)) throw new Error();
+            after = item.revision;
+            rows.delete(item.syncKey);
+            if (item.removed) deleted.set(item.syncKey, item);
+            else if (item.title) rows.set(item.syncKey, { ...item, title: item.title });
           }
-          if (items.length < pageSize) {
-            setIndex({ owner: accountId, rows, tracked: result.sync.tracked });
+          if (items.length < 100) {
+            cursor = after;
+            heads = rows;
+            removed = deleted;
+            setIndex({ owner: accountId, rows, deleted, tracked: result.sync.tracked });
             setFailed(false);
             break;
           }
@@ -56,7 +64,7 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
 
   const current = index?.owner === owner ? index : undefined;
   const existing = new Set(sessions.map(s => s.syncKey ?? s.id));
-  const missing = current ? [...current.rows.values()].filter(row => !existing.has(row.syncKey) && !localStorage.getItem(hiddenKey(row.syncKey))) : [];
+  const missing = current ? [...current.rows.values()].reverse().filter(row => !existing.has(row.syncKey) && !localStorage.getItem(hiddenKey(row.syncKey))) : [];
   function linked(session?: Session) {
     if (!session || !current?.tracked[session.id]) return;
     const head = current.rows.get(session.syncKey ?? session.id);

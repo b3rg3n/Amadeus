@@ -22,7 +22,7 @@ class HttpError extends Error {
 }
 
 import type { WorkspaceStore } from './workspace-store';
-import { snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
+import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
   workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'>,
@@ -186,6 +186,15 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       if (!key || owner !== input.owner) throw new Notice('Копирование отменено или ключ недоступен.');
       const name = service === 'polza' ? 'Polza.ai' : 'PlusVibeAPI';
       return data({ op: 'save', target: { kind: 'providers', body: { name, service, key } } });
+    }
+    if (input.op === 'changes' || input.op === 'delete-everywhere') {
+      if (!sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
+      if (input.op === 'changes') {
+        const changes = chatChange.array().max(100).parse(await authorized(`/sessions/changes?after=${input.after}`));
+        return { changes };
+      }
+      await authorized(`/sessions/${input.id}/everywhere?revision=${input.revision}`, undefined, 'DELETE');
+      return {};
     }
     if (input.op === 'rename-chat') {
       if (!sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');

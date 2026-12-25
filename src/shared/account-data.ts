@@ -41,7 +41,13 @@ export const snapshot = z.object({
   })).min(1).max(500).refine(turns => new Set(turns.map(t => t.runId)).size === turns.length),
 });
 export type Snapshot = z.infer<typeof snapshot>;
+const revision = z.string().regex(/^[1-9]\d{0,18}$/);
+export const chatChange = z.object({ id, syncKey: id, revision, title: required(120).nullish(), lastRunId: id.nullish(),
+  removed: z.boolean(), everywhere: z.boolean() }).refine(c => c.removed || !!c.title);
+export type ChatChange = z.infer<typeof chatChange>;
 export const dataCommand = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('changes'), owner: id, after: z.union([revision, z.literal('0')]) }),
+  z.object({ op: z.literal('delete-everywhere'), owner: id, id, revision }),
   preferences.extend({ op: z.literal('model-preferences'), service: cloudService, owner: id, id, verify: z.boolean().optional() }),
   z.object({ op: z.literal('copy-key'), service: cloudService, owner: id }),
   z.object({ op: z.literal('restore-key'), service: cloudService, owner: id, id, password: z.string().min(1).max(256) }),
@@ -59,4 +65,4 @@ export type DataCommand = z.infer<typeof dataCommand>;
 export type Target = z.infer<typeof target>;
 export type Row = z.infer<(typeof rows)[keyof typeof rows]>;
 export type ProfileFields = z.infer<typeof fields>;
-export type AccountData = { imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
+export type AccountData = { changes?: ChatChange[]; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
