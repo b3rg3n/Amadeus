@@ -244,5 +244,20 @@ export function useWorkspace() {
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, pull, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  async function downloadAttachment(owner: string, sessionId: string, runId: string, mediaId: string): Promise<string | undefined> {
+    try {
+      const response = await window.amadeus.account({
+        action: 'data', owner,
+        request: { op: 'media-download', owner, sessionId, runId, mediaId },
+      });
+      const updated = response.data?.imported;
+      if (!updated) return response.message || 'Не удалось скачать файл.';
+      setWorkspace(w => w && { ...w, sessions: w.sessions.map(s => s.id === updated.id ? updated : s) });
+      return undefined;
+    } catch {
+      return 'Ошибка связи с приложением.';
+    }
+  }
+
+  return { workspace, busy, error, clearError: () => setError(''), historyError, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

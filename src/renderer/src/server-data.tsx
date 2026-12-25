@@ -108,7 +108,7 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
   return <Container className="server-data">
     {!cloudChats && <summary>Данные на сервере</summary>}
     {current && <>
-      <p>На сервер отправятся название и завершённые текстовые пары всех провайдеров с ID запуска, модели и провайдера. Вложения и журнал инструментов останутся здесь. В ответах могут быть фрагменты файлов.</p>
+      <p>На сервер отправятся название и завершённые текстовые пары всех провайдеров с ID запуска, модели и провайдера. Вложения отправляются по разрешениям в аккаунте. Журнал останется здесь. В ответах могут быть фрагменты файлов.</p>
       <button disabled={current.turns.some(t => t.status === 'running')} onClick={async () => {
         setNotice('');
         const result = await send({ op: 'upload', id: current.id });

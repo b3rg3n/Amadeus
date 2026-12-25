@@ -18,7 +18,7 @@ export function CompareChat({ local, owner, id, close, open }: {
     }).catch(() => setMessage('Нет связи с сервером.'));
     return () => { cancelled = true; };
   }, [owner, id]);
-  const turns = local.turns.filter(t => t.status === 'done' && t.answer.trim() && t.prompt.trim());
+  const turns = local.turns.filter(t => t.status === 'done' && t.answer.trim());
   let i = 0;
   while (remote && turns[i] && turns[i].runId === remote.turns[i]?.runId && turns[i].prompt === remote.turns[i].prompt && turns[i].answer === remote.turns[i].answer) i++;
   async function copy() {

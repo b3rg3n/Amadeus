@@ -92,11 +92,12 @@ const TurnTimeline = memo(function TurnTimeline({ turn, reviewing, stream }: { s
   });
 });
 
-export function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision }: {
+export function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision, onDownloadAttachment }: {
   user?: AccountState['user']; systemName: string;
   session?: Session; stream?: AnswerStream; ready: boolean; pendingEdit?: PendingEdit;
   editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
   onEditDecision: (edit: PendingEdit, decision: EditDecision['decision']) => Promise<void>;
+  onDownloadAttachment?: (sessionId: string, runId: string, mediaId: string) => Promise<string | undefined>;
 }) {
   const author = user ?? { name: systemName };
   const { feedRef, contentRef, atEnd, jumpToEnd } = useFeedScroll();
@@ -115,8 +116,10 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
                   <bdi>{author.name}</bdi><Avatar user={author} />
                 </h2>
                 <div className="message-user">
+                  {!turn.prompt.trim() && !turn.attachments?.length && <small>Вложение недоступно</small>}
                   {turn.prompt.trim() && <p className="chat-text">{turn.prompt}</p>}
-                  {!!turn.attachments?.length && <AttachmentList files={turn.attachments} />}
+                  {!!turn.attachments?.length && <AttachmentList files={turn.attachments}
+                    onDownload={onDownloadAttachment && session ? (mediaId) => onDownloadAttachment(session.id, turn.runId, mediaId) : undefined} />}
                 </div>
               </article>
               <article className="message message-assistant">

@@ -97,7 +97,7 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (!head || !current?.tracked[s.id]) return;
     let i = s.turns.length - 1;
     while (i >= 0 && s.turns[i].status !== 'done') i--;
-    if (head.lastRunId && s.turns[i]?.runId === head.lastRunId) return { icon: '☁', label: 'Синхронизировано' };
+    if (head.lastRunId && s.turns[i]?.runId === head.lastRunId) return { icon: '☁', label: 'Последняя пара совпадает. Вложения проверяются отдельно.' };
     if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
     return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
   }

@@ -456,6 +456,8 @@ function App() {
               <button type="button" className="session-more" disabled={history.busy}
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
+                {cloudOwner && remote && status?.icon === '☁' && <button type="button" disabled={history.busy || !!history.runningId}
+                  onClick={() => void history.pull(cloudOwner, { id: remote.id, syncKey: item.syncKey ?? item.id }, item)}>Обновить вложения из облака</button>}
                 <button type="button" disabled={history.busy} onClick={() => compare(item.id)} hidden={!cloud.linked(item)}>Сравнить с облаком…</button>
                 <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename' , item.id)}>Переименовать</button>
                 <button type="button" disabled={history.busy || item.id === history.runningId}
@@ -538,7 +540,8 @@ function App() {
           {activeProfile?.billing && <Billing key={providerId} providerId={providerId} />}
         </header>
 
-        <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
+        <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}
+          onDownloadAttachment={activeOwner ? (sessionId, runId, mediaId) => history.downloadAttachment(activeOwner, sessionId, runId, mediaId) : undefined} />
 
         <footer className="composer-dock">
           {project?.path && project.memory?.enabled && !history.runningId && !history.busy && lastAgent?.mode === 'agent' && lastAgent.status === 'done' && dismissed !== lastAgent.runId && !localStorage.getItem(`summary-skip:${project.id}:${lastAgent.runId}`) && <div>
