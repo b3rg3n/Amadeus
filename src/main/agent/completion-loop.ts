@@ -12,7 +12,7 @@ import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'ope
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
 
-export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter, limits = DEFAULT_LIMITS): Promise<void> {
+export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter, limits: import('../../shared/run-limits').RunLimits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
     : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
@@ -24,11 +24,18 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   if (tools && run.mode === 'agent' && process.platform === 'win32') tools.push(projectCommandTool);
   const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
   const { signal } = run.controller;
-  let used = 0;
+  let used = 0, total = 0, estimated = false;
   if ((run.mode === 'web' || run.mode === 'commands') && tools) activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
   for (let round = 1; round <= limits.modelRequests; round++) {
     signal.throwIfAborted();
+    const budget = run.mode === 'agent' && (limits.contextTokens || limits.taskTokens);
+    const estimate = budget ? Math.ceil(Buffer.byteLength(JSON.stringify({ ...request, messages: tools ? messages : request.messages, tools })) / 3) : 0;
+    if (budget && ((limits.contextTokens && estimate > limits.contextTokens) || (limits.taskTokens && total + estimate > limits.taskTokens))) {
+      activity(run.ids, `Запрос №${round} остановлен до отправки. Оценка входа: ${estimate}, ранее потрачено ≈${total} токенов.`);
+      throw new AgentLimitError();
+    }
+    let reported = false;
     activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
     let continuation = false;
     let receiving = false;
@@ -49,6 +56,11 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
           activity(run.ids, 'Получаем ответ');
         }
         if (event.type === 'usage') activity(run.ids, `Токены: вход ${event.inputTokens}, выход ${event.outputTokens}`);
+        if (event.type === 'usage' && run.mode === 'agent') {
+          reported = true;
+          total += event.inputTokens + event.outputTokens;
+          activity(run.ids, `Раунд ${round} · всего токенов за задачу: ${estimated ? '≈' : ''}${total}`);
+        }
         emit(event);
         continue;
       }
@@ -82,6 +94,11 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
         activity(run.ids, log.text, log.tool);
         messages.push({ role: 'tool', tool_call_id: call.id, content });
       }
+    }
+    if (budget && !reported) {
+      estimated = true;
+      total += estimate;
+      activity(run.ids, `Раунд ${round}: нет статистики провайдера, учтена оценка входа ${estimate}.`);
     }
     if (!continuation) {
       if (run.mode === 'web' && used === 0) activity(run.ids, 'Модель ответила без вызова веб-инструментов');

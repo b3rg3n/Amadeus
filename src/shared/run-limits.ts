@@ -6,9 +6,10 @@ export const DEFAULT_LIMITS = {
   modelRequests: 1000,
   toolCalls: 1000,
 };
-export type RunLimits = typeof DEFAULT_LIMITS;
+export type RunLimits = typeof DEFAULT_LIMITS & { contextTokens?: number; taskTokens?: number };
 
-export const maximum: RunLimits = {
+export const maximum: Required<RunLimits> = {
+  contextTokens: 2000000, taskTokens: 100000000,
   responseSeconds: 1800,
   backgroundSeconds: 300,
   modelRequests: 1000,
@@ -17,6 +18,7 @@ export const maximum: RunLimits = {
 
 const limit = (key: keyof RunLimits) => z.number().int().min(1).max(maximum[key]);
 export const runLimitsSchema = z.object({
+  contextTokens: limit('contextTokens').optional(), taskTokens: limit('taskTokens').optional(),
   responseSeconds: limit('responseSeconds'),
   backgroundSeconds: limit('backgroundSeconds'),
   modelRequests: limit('modelRequests'),
