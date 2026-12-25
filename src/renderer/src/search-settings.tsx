@@ -26,6 +26,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
         <option value="off">Отключён для всех подключений</option>
         <option value="provider">По настройкам провайдера</option>
         <option value="plusvibe">PlusVibeAPI — внешний поиск</option>
+        <option value="amadeus">Amadeus Search — SearXNG</option>
         <option value="duckduckgo">DuckDuckGo — без ключа (экспериментально)</option>
       </select>
     </label>
@@ -41,7 +42,9 @@ export function SearchSettings({ rows, value, change, disabled }: {
         </label>;
       })}
       <p>Модель решает, когда искать. Лимиты сохраняются отдельно для каждого варианта поиска. Сервис может вернуть меньше результатов.</p>
-      {engine === 'duckduckgo'
+      {engine === 'amadeus'
+        ? <p>Нужен вход в Amadeus. Поисковая фраза даже из локального чата передаётся через сервер Amadeus в Bing и DuckDuckGo. До 20 запросов в минуту.</p>
+        : engine === 'duckduckgo'
         ? <p>Поисковая фраза отправляется с этого компьютера в DuckDuckGo, в том числе из локального чата. HTML-поиск может потребовать проверку в браузере.</p>
         : <p>Поиск может быть платным.</p>}
       {engine === 'plusvibe' && <p>Поисковая фраза передаётся в PlusVibeAPI, в том числе из локального чата.
@@ -54,7 +57,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
           <label><input type="checkbox" disabled={disabled || row.unavailable} checked={!!allowedSearch(value, row)}
             onChange={event => save({ ...value, permissions: { ...permissions,
               [permissionKey(engine, id)]: event.target.checked ? 'auto' : 'off' } })} />
-            {row.name} → {engine === 'provider' ? row.search?.name : engine === 'duckduckgo' ? 'DuckDuckGo' : 'PlusVibeAPI'}</label>
+            {row.name} → {engine === 'provider' ? row.search?.name : engine === 'duckduckgo' ? 'DuckDuckGo' : engine === 'amadeus' ? 'Amadeus Search' : 'PlusVibeAPI'}</label>
           {engine === 'provider' && row.search?.hint && <p>{row.search.hint}</p>}
         </div>;
       })}

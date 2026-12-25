@@ -7,6 +7,12 @@ import { avatarPixels, command, profile, sessions, type AccountState } from '../
 import { ChatSync } from './chat-sync';
 import { factContext } from './fact-memory';
 
+import type { ExternalSearch } from './providers/search';
+import { parseMessageLink } from '../shared/message-link';
+
+const searchPage = z.object({ results: z.array(z.object({
+  title: z.string().max(300), url: z.string().max(2048), snippet: z.string().max(1000),
+})).max(10) });
 const avatarRoute = '/media/avatar';
 
 const pair = z.object({ access_token: z.string().min(1), refresh_token: z.string().length(43), expires_in: z.number() });
@@ -76,11 +82,11 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     resetSync();
   }
 
-  async function request(path: string, body?: unknown, token?: string, method = body ? 'POST' : 'GET') {
+  async function request(path: string, body?: unknown, token?: string, method = body ? 'POST' : 'GET', signal?: AbortSignal) {
     const route = path.startsWith('/') ? path : `/auth/${path}`;
     const response = await net.fetch(`${origin}/api/v1${route}`, {
       method, redirect: 'error', credentials: 'omit', cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
       headers: {
         ...(!!body && { 'Content-Type': 'application/json' }),
         ...(token && { Authorization: `Bearer ${token}` }),
@@ -110,14 +116,14 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     expires = Date.now() + (data.expires_in - 30) * 1000;
   }
 
-  async function authorized(path: string, body?: unknown, method?: string) {
+  async function authorized(path: string, body?: unknown, method?: string, signal?: AbortSignal) {
     if (!access || Date.now() >= expires) await issue('refresh');
-    try { return await request(path, body, access, method); }
+    try { return await request(path, body, access, method, signal); }
     catch (error) {
       if (!(error instanceof HttpError && error.status === 401)) throw error;
       // Wrong current password and expired JWT both produce 401.
       await issue('refresh');
-      try { return await request(path, body, access, method); }
+      try { return await request(path, body, access, method, signal); }
       catch (retry) {
         if (path === 'change-password' && retry instanceof HttpError && retry.status === 401)
           throw new Notice('Неверный текущий пароль.');
@@ -362,5 +368,29 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     const snapshot = context;
     return { owner, context, current: () => smart && version === revision && context === snapshot && !memoryError };
   }
-  return Object.assign(call, { beginRun, startSuggestion, memory: () => context });
+  function search(): ExternalSearch {
+    const current = owner;
+    return {
+      kind: 'external', name: 'Amadeus Search',
+      execute(query, signal, limit = 5) {
+        const result = queue.then(async () => {
+          signal.throwIfAborted();
+          if (!current || current !== owner) return { error: 'Для поиска войди в свой аккаунт Amadeus.' };
+          try {
+            const page = await authorized('/search', { query, limit }, 'POST', signal);
+            const { results } = searchPage.parse(page);
+            return { query, results: results.filter(hit => parseMessageLink(hit.url)).slice(0, limit) };
+          } catch (error) {
+            signal.throwIfAborted();
+            if (error instanceof HttpError && error.status === 429)
+              return { error: 'Достигнут лимит Amadeus Search. Повтори через минуту.' };
+            return { error: 'Amadeus Search недоступен. Проверь подключение и вход в аккаунт.' };
+          }
+        });
+        queue = result.then(() => {}, () => {});
+        return result;
+      },
+    };
+  }
+  return Object.assign(call, { beginRun, startSuggestion, search, memory: () => context });
 }

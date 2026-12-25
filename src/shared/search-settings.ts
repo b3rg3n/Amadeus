@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ConnectionProfile } from './connections';
 
-export const searchEngineSchema = z.enum(['provider', 'plusvibe', 'duckduckgo']);
+export const searchEngineSchema = z.enum(['provider', 'plusvibe', 'duckduckgo', 'amadeus']);
 export type SearchEngine = z.infer<typeof searchEngineSchema>;
 export const SEARCH_MAX = { queries: 5, results: 10 };
 export const searchLimitsSchema = z.strictObject({

@@ -365,3 +365,21 @@ it('only includes enabled workspace notes in transient agent prompts', () => {
   expect(withFacts(request, '', 'chat', notes)).toBe(request);
   expect(request.messages[0].content).toBe('hello');
 });
+
+it('requires an account for Amadeus Search and filters unsafe links', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));
+  const signal = new AbortController().signal;
+  expect(await call.search().execute('test', signal)).toHaveProperty('error');
+  expect(fetchApi).not.toHaveBeenCalled();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({
+    id: randomUUID(), name: 'A', email: 'a@example.org', isAdmin: false,
+  }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const hit = { title: 'Docs', url: 'https://example.org/', snippet: 'test' };
+  fetchApi.mockResolvedValueOnce(Response.json({ results: [{ ...hit, url: 'file:///example' }, hit] }));
+  expect(await call.search().execute('test', signal, 2)).toEqual({ query: 'test', results: [hit] });
+  expect(fetchApi.mock.calls.at(-1)![0]).toMatch(/api\/v1\/search$/);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 429 }));
+  expect(await call.search().execute('test', signal)).toHaveProperty('error');
+});
