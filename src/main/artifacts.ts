@@ -22,6 +22,7 @@ const action = z.discriminatedUnion('op', [
 
 // Synchronous read/compare/rename: only the main process writes this session file.
 export class Shelf {
+  private touched = false;
   constructor(private file: string) {}
   list() {
     return existsSync(this.file) ? shelf.parse(JSON.parse(readFileSync(this.file, 'utf8'))) : [];
@@ -32,6 +33,7 @@ export class Shelf {
     if (id && (!current || current.revision !== expected)) throw Error('Конфликт версий');
     const item: Book = current ?? { id: randomUUID(), revision: randomUUID(), versions: [] };
     if (!current) rows.push(item);
+    const currentValue = (item.draft ?? item.versions[0])?.value;
     const next = { value: bundle.parse(value), date: Date.now(), runId: runId ?? item.draft?.runId ?? item.versions[0]?.runId };
     if (runId) item.draft = next;
     else {
@@ -39,11 +41,40 @@ export class Shelf {
       delete item.draft;
     }
     item.revision = randomUUID();
+    if (runId || JSON.stringify(currentValue) !== JSON.stringify(next.value)) delete item.snapshot;
+    this.persist(rows);
+    if (runId) this.touched = true;
+    return item.id;
+  }
+  private static pending = new Set<string>();
+  pendingIds() {
+    return this.list().filter(b => Shelf.pending.has(b.revision)).map(b => b.id);
+  }
+  async upload(id: string, revision: string, send: (value: Bundle) => Promise<string>) {
+    const row = this.list().find(b => b.id === id && b.revision === revision);
+    if (!row || Shelf.pending.has(revision)) throw Error('Обнови список артефактов');
+    if (row.snapshot) return;
+    Shelf.pending.add(revision);
+    try {
+      const snapshot = await send((row.draft ?? row.versions[0]).value);
+      const rows = this.list();
+      const current = rows.find(b => b.id === id && b.revision === revision);
+      if (current) {
+        current.snapshot = snapshot;
+        this.persist(rows);
+      }
+    } finally { Shelf.pending.delete(revision); }
+  }
+  async afterAnswer(runId: string, send: (value: Bundle) => Promise<string>) {
+    if (!this.touched) return;
+    const changes = this.list().filter(b => b.draft?.runId === runId && !b.snapshot);
+    await Promise.allSettled(changes.map(b => this.upload(b.id, b.revision, send)));
+  }
+  private persist(rows: Book[]) {
     const text = JSON.stringify(shelf.parse(rows));
     if (Buffer.byteLength(text) > 12 * 1024 * 1024) throw Error('Лимит артефактов сессии');
     writeFileSync(this.file + '.tmp', text, { mode: 0o600 });
     renameSync(this.file + '.tmp', this.file);
-    return item.id;
   }
   tool(raw: string, runId: string): string {
     try {

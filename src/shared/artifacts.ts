@@ -7,7 +7,7 @@ export const bundle = z.object({ name: z.string().trim().min(1).max(120), files:
     && new Set(files.map(f => f.path.toLowerCase())).size === files.length);
 export type Bundle = z.infer<typeof bundle>;
 export const version = z.object({ value: bundle, runId: z.uuid().optional(), date: z.number() });
-export const book = z.object({ id: z.uuid(), revision: z.uuid(), draft: version.optional(), versions: z.array(version).max(20) });
+export const book = z.object({ id: z.uuid(), revision: z.uuid(), snapshot: z.uuid().optional(), draft: version.optional(), versions: z.array(version).max(20) });
 export type Book = z.infer<typeof book>;
 export const listing = z.object({ id: z.uuid(), name: z.string() });
 export type Listing = z.infer<typeof listing>;
@@ -16,12 +16,14 @@ export const artifactCommand = z.discriminatedUnion('op', [
   scope.extend({ op: z.literal('list') }),
   scope.extend({ op: z.literal('save'), id: z.uuid().optional(), revision: z.uuid().optional(), value: bundle }),
   scope.extend({ op: z.literal('preview'), value: bundle }),
-  scope.extend({ op: z.literal('upload'), value: bundle }),
+  scope.extend({ op: z.literal('upload'), id: z.uuid(), revision: z.uuid() }),
+  scope.extend({ op: z.literal('auto'), enabled: z.boolean() }),
+  scope.extend({ op: z.literal('openCloud'), id: z.uuid() }),
   scope.extend({ op: z.literal('cloud'), offset: z.int().nonnegative() }),
   scope.extend({ op: z.literal('import'), id: z.uuid() }),
 ]);
 export type ArtifactCommand = z.infer<typeof artifactCommand>;
-export type ArtifactResult = { books?: Book[]; list?: Listing[]; id?: string };
+export type ArtifactResult = { auto?: boolean; pending?: string[]; books?: Book[]; list?: Listing[]; id?: string };
 export const initial: Bundle = { name: 'Новый артефакт', files: [
   { path: 'index.html', content: '<!doctype html>\n<meta charset="utf-8">\n<link rel="stylesheet" href="style.css">\n<h1>Amadeus</h1>\n<script src="script.js"></script>' },
   { path: 'style.css', content: 'body { font: 16px system-ui; padding: 2rem; }' },

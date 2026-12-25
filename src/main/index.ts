@@ -86,6 +86,7 @@ const SOLID_BACKGROUND = '#101114';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { Shelf } from './artifacts';
 import { preview } from './artifact-preview';
 import { artifactCommand, bundle, listing, type ArtifactResult } from '../shared/artifacts';
@@ -196,19 +197,35 @@ app.whenReady().then(async () => {
     return true;
   });
   const shelfFor = (id: string, owner = account.artifactOwner()) => new Shelf(join(app.getPath('userData'), `web-${owner ?? 'guest'}-${id}.json`));
+  const autoFile = (id: string) => join(app.getPath('userData'), `artifact-auto-${id}.txt`);
+  function autoEnabled(id?: string) {
+    if (!id) return false;
+    try { return !existsSync(autoFile(id)) || readFileSync(autoFile(id), 'utf8') === 'on'; }
+    catch { return false; }
+  }
+  const sendSnapshot = (owner: string) => async (value: import('../shared/artifacts').Bundle) =>
+    listing.parse(await account.artifacts(owner, '', value)).id;
   ipcMain.handle('amadeus:artifact', async (event, raw): Promise<ArtifactResult> => {
     assertTrustedSender(event);
     const cmd = artifactCommand.parse(raw);
     if (cmd.owner !== account.artifactOwner()) throw Error('Аккаунт изменился');
     const shelf = shelfFor(cmd.sessionId);
     if (cmd.op === 'preview') { await preview(window, cmd.value); return {}; }
-    if (cmd.op === 'list') return { books: shelf.list() };
+    if (cmd.op === 'list') return { books: shelf.list(), pending: shelf.pendingIds(), auto: autoEnabled(cmd.owner) };
     if (cmd.op === 'save') return { id: shelf.save(cmd.value, cmd.id, cmd.revision), books: shelf.list() };
     if (!cmd.owner) throw Error('Войди в аккаунт');
-    if (cmd.op === 'upload') return listing.parse(await account.artifacts(cmd.owner, '', cmd.value));
+    if (cmd.op === 'auto') {
+      writeFileSync(autoFile(cmd.owner), cmd.enabled ? 'on' : 'off');
+      return { auto: cmd.enabled };
+    }
+    if (cmd.op === 'upload') {
+      await shelf.upload(cmd.id, cmd.revision, sendSnapshot(cmd.owner));
+      return { books: shelf.list() };
+    }
     if (cmd.op === 'cloud') return { list: listing.array().parse(await account.artifacts(cmd.owner, '?offset=' + cmd.offset)) };
     const value = bundle.parse(await account.artifacts(cmd.owner, '/' + cmd.id));
     if (cmd.owner !== account.artifactOwner()) throw Error('Аккаунт изменился');
+    if (cmd.op === 'openCloud') { await preview(window, value); return {}; }
     return { id: shelf.save(value), books: shelf.list() };
   });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
@@ -609,11 +626,17 @@ app.whenReady().then(async () => {
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, { ...searchEngines, amadeus: account.search() });
           const modelRequest = { ...withFacts(storedRequest, account.memory(), mode, projectMemory), accountPrompt: account.prompt(mode) };
+          const artifactOwner = account.artifactOwner();
+          const artifacts = shelfFor(sessionId);
+          const auto = autoEnabled(artifactOwner);
           chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
+              if (auto && artifactOwner && artifactOwner === account.artifactOwner() && autoEnabled(artifactOwner)) {
+                void artifacts.afterAnswer(runId, sendSnapshot(artifactOwner)).catch(notifyHistoryError);
+              }
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});
-            }, plainChat, shelfFor(sessionId));
+            }, plainChat, artifacts);
         } catch (error) {
           discord.track(runId, 'error');
           throw error;
