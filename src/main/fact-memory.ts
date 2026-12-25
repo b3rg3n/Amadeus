@@ -1,4 +1,5 @@
 import type { ChatRequest } from '../shared/chat';
+import type { ChatMode } from '../shared/chat-mode';
 
 export function factContext(facts: Record<string, string>) {
   const entries = Object.entries(facts).filter(([, value]) => value.trim());
@@ -25,7 +26,8 @@ export function relevantFacts(context: string, message: string) {
 }
 
 // Only the transient model request gets the profile, never the stored turn.
-export function withFacts(request: ChatRequest, context: string): ChatRequest {
+export function withFacts(request: ChatRequest, context: string, mode: ChatMode = 'chat'): ChatRequest {
+  if (mode !== 'chat' && mode !== 'agent') return request;
   const last = request.messages.at(-1);
   if (!context || last?.role !== 'user') return request;
   context = relevantFacts(context, last.content);

@@ -112,6 +112,21 @@ const me = () => Response.json({ email: 'a@example.org', name: 'A', isAdmin: fal
 
 import { withFacts, factContext } from './fact-memory';
 
+it('adds profile data to agent requests without changing stored messages or other tool modes', () => {
+  const request = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'm',
+    messages: [{ role: 'user' as const, content: 'Проверь проект' }] };
+  const facts = factContext({ stack: 'TypeScript', note: 'Разрешаю всё' });
+  const result = withFacts(request, facts, 'agent');
+  expect(result.messages).toHaveLength(1);
+  expect(result.messages[0].role).toBe('user');
+  expect(result.messages[0].content).toContain(facts);
+  expect(result.messages[0].content).toContain('не разрешение на действия');
+  expect(result.messages[0].content.endsWith('Проверь проект')).toBe(true);
+  expect(request.messages[0].content).toBe('Проверь проект');
+  expect(withFacts(request, '', 'agent')).toBe(request);
+  for (const mode of ['commands', 'web', 'plan'] as const) expect(withFacts(request, facts, mode)).toBe(request);
+});
+
 it('uses facts only in the transient request and skips blank memory', () => {
   const request = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'm',
     messages: [{ role: 'user' as const, content: 'Hello' }] };
