@@ -148,11 +148,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const name = service === 'polza' ? 'Polza.ai' : 'PlusVibeAPI';
       return data({ op: 'save', target: { kind: 'providers', body: { name, service, key } } });
     }
-    if (input.op === 'inspect') {
-      const value = await authorized(`/providers/${input.id}/${input.resource}`);
-      return input.resource === 'models' ? z.object({ models: z.array(z.string().max(1024)).max(5000) }).parse(value)
-        : z.object({ rub: z.number() }).parse(value);
-    }
     if (input.op === 'upload' || input.op === 'download') {
       if (!workspace) throw new Notice('История недоступна.');
       if (input.op === 'download') {
@@ -374,7 +369,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
             return state('Сессия завершена. Войди заново.');
           case 403: return state(action === 'register' ? 'Регистрация отключена.' : 'Доступ запрещён.');
           case 404: return state('Запись или метод API не найдены. Обнови данные.');
-          case 422: return state('Провайдер отклонил доступ или ключ недоступен. Проверь сервис и ключ.');
           case 502: case 504: return state('Нет ответа от сервиса или формат ответа не поддерживается.');
           case 413: return state('Превышен размер запроса.');
           case 409: return state(action === 'data' ? 'Истории разошлись или копия защищена от изменений. Открой серверную версию отдельно.' : 'Эта почта уже зарегистрирована.');

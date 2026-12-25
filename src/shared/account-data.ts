@@ -38,7 +38,6 @@ export const snapshot = z.object({
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export const dataCommand = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('inspect'), id, resource: z.enum(['models', 'balance']) }),
   z.object({ op: z.literal('copy-key'), service: cloudService, owner: id }),
   z.object({ op: z.literal('upload'), id }),
   z.object({ op: z.literal('download'), id }),
@@ -52,4 +51,4 @@ export type DataCommand = z.infer<typeof dataCommand>;
 export type Target = z.infer<typeof target>;
 export type Row = z.infer<(typeof rows)[keyof typeof rows]>;
 export type ProfileFields = z.infer<typeof fields>;
-export type AccountData = { models?: string[]; rub?: number; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
+export type AccountData = { imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
