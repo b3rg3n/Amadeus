@@ -187,6 +187,18 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const name = service === 'polza' ? 'Polza.ai' : 'PlusVibeAPI';
       return data({ op: 'save', target: { kind: 'providers', body: { name, service, key } } });
     }
+    if (input.op === 'pull') {
+      if (!workspace || !sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
+      const last = input.localId && sync.tracked[input.localId];
+      if (input.localId && (!last || sync.pending.includes(input.localId))) throw new Notice('Сначала дождись отправки локальной истории.');
+      const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
+      if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
+      const imported = await workspace.importChat(copy, { localId: input.localId, last }).catch(() => {
+        throw new Notice('Не удалось объединить истории. Проверь локальный чат или открой отдельную копию через «Облачные чаты».');
+      });
+      sync.track(imported.id, copy);
+      return { imported };
+    }
     if (input.op === 'upload' || input.op === 'download') {
       if (!workspace) throw new Notice('История недоступна.');
       if (input.op === 'download') {

@@ -131,6 +131,22 @@ export function useWorkspace() {
     return select({ projectId: session.projectId, sessionId: session.id });
   }
 
+  function pull(owner: string, head: { id: string; syncKey: string }, local?: Session) {
+    return perform(async () => {
+      const response = await window.amadeus.account({ action: 'data', owner,
+        request: { op: 'pull', id: head.id, syncKey: head.syncKey, owner, localId: local?.id } });
+      const chat = response.data?.imported;
+      if (!chat) {
+        setError(response.message || 'Облако недоступно.');
+        if (!local) return;
+      }
+      const target = chat ?? local!;
+      if (chat) setWorkspace(w => w && { ...w, sessions: [...w.sessions.filter(s => s.id !== chat.id), chat] });
+      const selection = await window.amadeus.selectWorkspace({ projectId: target.projectId, sessionId: target.id });
+      setWorkspace(w => w && { ...w, selection });
+    }, 'Не удалось открыть чат.');
+  }
+
   function createSession() {
     if (!workspace) return;
     const { projectId } = workspace.selection;
@@ -217,5 +233,5 @@ export function useWorkspace() {
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
   }
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, pull, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

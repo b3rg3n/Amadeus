@@ -121,8 +121,29 @@ export class WorkspaceStore {
     });
   }
 
-  importChat(copy: import('../shared/account-data').Snapshot): Promise<Session> {
+  importChat(copy: import('../shared/account-data').Snapshot, pull?: { localId?: string; last?: string }): Promise<Session> {
     return this.enqueue(async () => {
+      if (pull?.localId) {
+        const local = this.getSession(pull.localId);
+        const done = local.turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim());
+        if ((local.syncKey ?? local.id) !== copy.syncKey || !pull.last || done.at(-1)?.runId !== pull.last ||
+            local.turns.some(t => t.status === 'running') || done.some((t, i) => {
+              const other = copy.turns[i];
+              return !other || t.runId !== other.runId || t.prompt !== other.prompt || t.answer !== other.answer ||
+                (t.providerId ?? PLUSVIBE_PROFILE.id) !== other.providerId || t.modelId !== (other.modelId ?? undefined);
+            })) throw new Error('History mismatch');
+        const extra = copy.turns.slice(done.length);
+        if (!extra.length) return structuredClone(local);
+        const ids = new Set(local.turns.map(t => t.runId));
+        if (extra.some(t => ids.has(t.runId))) throw new Error('Duplicate run');
+        const merged = sessionSchema.parse({ ...local, updatedAt: new Date().toISOString(), turns: [
+          ...local.turns, ...extra.map(t => ({ ...t, modelId: t.modelId ?? undefined, status: 'done' })),
+        ] });
+        await this.saveSession(merged);
+        return structuredClone(merged);
+      }
+      if (pull && [...this.sessions.values()].some(s => (s.syncKey ?? s.id) === copy.syncKey))
+        throw new Error('Already imported');
       // Never restore project paths, tool activity, approvals or executable settings from the API.
       const session = sessionSchema.parse({
         id: randomUUID(), syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,

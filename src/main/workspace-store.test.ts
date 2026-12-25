@@ -10,6 +10,29 @@ let root: string;
 let store: WorkspaceStore;
 const checkpointError = vi.fn();
 
+it('appends a remote continuation once, keeping attachments and cancelled turns', async () => {
+  const { id } = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId: id, runId: randomUUID() };
+  const attachments = [{ type: 'text' as const, name: 'local.txt', content: 'local' }];
+  await store.beginChat({ ...ids, prompt: 'question', modelId: 'M', attachments });
+  await store.recordEvent({ ...ids, type: 'text', text: 'answer' });
+  await store.recordEvent({ ...ids, type: 'done' });
+  const next = { ...ids, runId: randomUUID() };
+  await store.beginChat({ ...next, prompt: 'skip', modelId: 'M' });
+  await store.recordEvent({ ...next, type: 'cancelled' });
+  const copy = await store.exportChat(id);
+  const last = randomUUID();
+  copy.turns.push({ ...copy.turns[0], runId: last });
+  const updated = await store.importChat(copy, { localId: id, last: ids.runId });
+  expect(updated.turns[0].attachments).toEqual(attachments);
+  expect(updated.turns[1].status).toBe('cancelled');
+  expect((await store.importChat(copy, { localId: id, last })).turns).toHaveLength(3);
+  await expect(store.importChat(copy, {})).rejects.toThrow();
+  copy.turns[0].answer = 'different';
+  await expect(store.importChat(copy, { localId: id, last })).rejects.toThrow();
+  expect((await new WorkspaceStore(root, checkpointError).exportChat(id)).turns[0].answer).toBe('answer');
+});
+
 it.each([false, true])('история и вложения между подключениями: shared=%s', async shared => {
   const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
   const ids = { sessionId, runId: randomUUID() };

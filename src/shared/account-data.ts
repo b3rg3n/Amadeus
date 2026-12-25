@@ -15,7 +15,7 @@ const model = z.string().trim().min(1).max(1024);
 const preferences = z.object({ favorites: model.array().max(500).refine(ids => new Set(ids).size === ids.length),
   backgroundModel: model.nullable(), preferencesVersion: id.nullable() });
 export const rows = {
-  sessions: chat.extend({ id, syncKey: id.nullish(), createdAt: z.string(), updatedAt: z.string() }),
+  sessions: chat.extend({ id, syncKey: id.nullish(), lastRunId: id.nullish(), createdAt: z.string(), updatedAt: z.string() }),
   messages: message.extend({ id, role: z.string().nullish(), sessionId: id, timestamp: z.string() }),
   providers: provider.omit({ key: true }).extend({ id, service: cloudService.nullish(), hasKey: z.boolean(),
     ...preferences.partial().shape, favorites: preferences.shape.favorites.nullish() }),
@@ -47,6 +47,7 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('restore-key'), service: cloudService, owner: id, id, password: z.string().min(1).max(256) }),
   z.object({ op: z.literal('upload'), id }),
   z.object({ op: z.literal('download'), id }),
+  z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional() }),
   z.object({ op: z.literal('profile'), body: fields.optional() }),
   z.object({ op: z.literal('list'), target, offset: z.int().min(0).max(2147483647) }),
   z.object({ op: z.literal('delete'), target, id }),

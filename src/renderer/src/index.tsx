@@ -5,6 +5,8 @@ import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
 import { CloudChats } from './server-data';
+import { useCloudIndex } from './use-cloud-index';
+import { LOCAL_PROJECT_ID } from '../../shared/workspace';
 import { SearchSettings } from './search-settings';
 import { allowedSearch, readSearchPreferences } from '../../shared/search-settings';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -118,6 +120,8 @@ function App() {
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string }>();
   const history = useWorkspace();
   const data = history.workspace;
+  const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
+  const cloud = useCloudIndex(cloudOwner, data?.sessions ?? []);
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
   const actionProject = data?.projects.find(item => item.id === projectAction?.id);
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
@@ -393,13 +397,24 @@ function App() {
             onClick={() => void history.createSession()}>+</button>
         </div>
         <div className="session-list">
-          {projectSessions.map((item) => (
-            <div key={item.id} className="session-row">
-              <button type="button" title={item.title}
+          {cloudOwner && cloud.failed && <small role="status">Не удалось обновить список из облака.</small>}
+          {cloudOwner && project?.id === LOCAL_PROJECT_ID && cloud.missing.map(head => (
+            <div key={head.syncKey} className="session-row">
+              <button type="button" className="session-other" disabled={history.busy}
+                title={`${head.title} · Скачать на устройство. Копия останется после выхода.`}
+                onClick={() => void history.pull(cloudOwner, head)}>☁↓ {head.title}</button>
+            </div>
+          ))}
+          {projectSessions.map(item => {
+            const status = cloud.status(item);
+            return <div key={item.id} className="session-row">
+              <button type="button" title={status ? `${item.title} · ${status.label}` : item.title}
                 className={item.id === session?.id ? 'session-active' : 'session-other'}
                 aria-current={item.id === session?.id} disabled={history.busy}
-                onClick={() => void history.select({ projectId: item.projectId, sessionId: item.id })}
-              >{item.title}{item.id === history.runningId && ' …'}</button>
+                onClick={() => cloudOwner && status?.head && item.id !== history.runningId
+                  ? void history.pull(cloudOwner, status.head, item)
+                  : void history.select({ projectId: item.projectId, sessionId: item.id })}
+              >{status && `${status.icon} `}{item.title}{item.id === history.runningId && ' …'}</button>
               <button type="button" className="session-more" disabled={history.busy}
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
@@ -408,7 +423,7 @@ function App() {
                   onClick={() => openSessionDialog('delete', item.id)}>Удалить</button>
               </div>
             </div>
-          ))}
+          })}
           {history.error && !sessionAction && <p role="alert">{history.error}</p>}
           {!data && history.error && <button type="button" disabled={history.busy} onClick={() => void history.load()}>Повторить загрузку</button>}
           {!!data?.skippedSessions && <p role="status">Не удалось открыть некоторые файлы сессий.</p>}

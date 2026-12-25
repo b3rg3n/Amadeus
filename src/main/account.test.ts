@@ -10,6 +10,31 @@ import { randomUUID } from 'node:crypto';
 
 const fetchApi = vi.fn();
 
+it('pulls into one session, rejects an unexpected owner or sync key and resumes auto-upload', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const store = new WorkspaceStore(dir, vi.fn());
+  const call = createAccount(true, store);
+  const owner = randomUUID(), id = randomUUID(), syncKey = randomUUID();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email: 'a@example.org', isAdmin: false }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const request = { op: 'pull', id, owner, syncKey };
+  const turn = { runId: randomUUID(), prompt: 'Q', answer: 'A', providerId: 'plusvibe' };
+  const copy = { syncKey, title: 'Shared', turns: [turn] };
+  fetchApi.mockClear();
+  expect((await call({ action: 'data', request: { ...request, owner: randomUUID() } })).data).toBeUndefined();
+  expect(fetchApi).not.toHaveBeenCalled();
+  fetchApi.mockResolvedValueOnce(Response.json({ ...copy, syncKey: randomUUID() }));
+  expect((await call({ action: 'data', request })).data).toBeUndefined();
+  fetchApi.mockResolvedValueOnce(Response.json(copy));
+  const localId = (await call({ action: 'data', request })).data!.imported!.id;
+  const last = randomUUID();
+  fetchApi.mockResolvedValueOnce(Response.json({ ...copy, turns: [turn, { ...turn, runId: last }] }));
+  const result = await call({ action: 'data', request: { ...request, localId } });
+  expect(result.sync?.tracked[localId]).toBe(last);
+  expect(result.data?.imported?.turns).toHaveLength(2);
+  expect((await store.load()).sessions).toHaveLength(1);
+});
+
 it('uploads only model preferences and reports stale versions', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));
