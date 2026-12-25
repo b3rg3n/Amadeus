@@ -68,7 +68,7 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
   function linked(session?: Session) {
     if (!session || !current?.tracked[session.id]) return;
     const head = current.rows.get(session.syncKey ?? session.id);
-    return head && { owner: current.owner, id: head.id, expectedTitle: head.title };
+    return head && { owner: current.owner, id: head.id, expectedTitle: head.title, revision: head.revision, lastRunId: head.lastRunId };
   }
   function status(s: Session) {
     const head = current?.rows.get(s.syncKey ?? s.id);

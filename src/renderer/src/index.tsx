@@ -191,6 +191,28 @@ function App() {
   const autoApproval = mode === 'agent' ? preferences?.autoApproval ?? 'ask' : 'ask';
   const modeError = usesProjectTools(mode) ? projectModeUnavailable : '';
   const draft = session ? drafts[session.id] ?? '' : '';
+  const attempted = useRef(''), titleAttempt = useRef('');
+  const remoteSession = cloud.linked(session);
+  useEffect(() => {
+    if (!session || !remoteSession || !cloudOwner || sessionAction || history.busy || history.runningId ||
+        draft || attachments.files.length || attachments.loading || dictation.phase !== 'idle' || cloud.failed) return;
+    const { expectedTitle, revision, id } = remoteSession;
+    const baseline = `agreed-title:${cloudOwner}:${session.id}:${id}`;
+    const key = `${baseline}:${revision}`;
+    if (expectedTitle === session.title) {
+      if (localStorage.getItem(baseline) !== expectedTitle) localStorage.setItem(baseline, expectedTitle);
+    } else if (localStorage.getItem(baseline) === session.title && titleAttempt.current !== key) {
+      titleAttempt.current = key;
+      void history.renameSession(session.id, expectedTitle);
+      return;
+    }
+    const head = cloud.status(session)?.head;
+    if (head && attempted.current !== key) {
+      attempted.current = key;
+      void history.pull(cloudOwner, head, session);
+    }
+  }, [cloudOwner, session, remoteSession?.revision, sessionAction, history.busy, history.runningId,
+    draft, attachments.files.length, attachments.loading, dictation.phase, cloud.failed]);
   const modeNotice = mode === 'chat' ? webUnavailable : modeError || (
     local && selectedModel?.capabilities.trainedForTools === false
       ? 'Модель не обучалась вызову инструментов. В LM Studio они могут работать нестабильно.' : '');
