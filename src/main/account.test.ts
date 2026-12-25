@@ -24,6 +24,12 @@ it('uploads only model preferences and reports stale versions', async () => {
   expect(String(url)).toContain(`/providers/${id}/preferences`);
   expect(options.method).toBe('PUT');
   expect(JSON.parse(options.body)).toEqual(prefs);
+  const saved = { ...prefs, id, name: 'Test', hasKey: true, preferencesVersion: randomUUID() };
+  const verified = { ...cmd, request: { ...cmd.request, verify: true } };
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(Response.json(saved));
+  expect((await call(verified)).data?.saved).toEqual(saved);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(Response.json({ ...saved, favorites: [] }));
+  expect((await call(verified)).data).toBeUndefined();
   fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }));
   expect((await call(cmd)).message).toContain('Обнови список');
 });

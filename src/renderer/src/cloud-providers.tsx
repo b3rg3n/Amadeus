@@ -8,6 +8,7 @@ const target = { kind: 'providers' } as const;
 const labels = { plusvibe: 'PlusVibeAPI', polza: 'Polza.ai' };
 
 import { readFavorites } from './model-default';
+import { modelLink, setModelLink, syncEvent, uploading } from './model-sync';
 
 export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds, onApply }: {
   owner: string; rows: ConnectionProfile[]; disabled: boolean; onRestored: (slot: string) => Promise<void>;
@@ -54,8 +55,18 @@ export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds,
       `★ ${ids.join(', ') || 'нет'} · Фоновая: ${bg || 'как основная'}`;
     const same = row.favorites && JSON.stringify(row.favorites) === JSON.stringify(favorites)
       && (row.backgroundModel ?? null) === backgroundModel;
+    const link = modelLink(owner, id);
+    const linked = link?.id === row.id;
+    const active = linked && !link.paused && same && row.preferencesVersion === link.preferencesVersion;
     return <details style={{ overflowWrap: 'anywhere' }}>
-      <summary>Настройки моделей{same ? ' · совпадают' : ''}</summary>
+      <summary>Настройки моделей{linked ? uploading(owner, id) ? ' · отправка…' : active ? ' · автосохранение' : ' · нужна сверка' : same ? ' · совпадают' : ''}</summary>
+      <p>Автосохранение отправляет изменения звёздочек и фоновой модели с этого устройства. Для включения сначала выровняй настройки вручную. Ключ не передаётся.</p>
+      {linked && !active && <p>Обнови список, сравни настройки и включи автосохранение заново.</p>}
+      {linked && <button type="button" onClick={() => setModelLink(owner, id)}>Отключить автосохранение</button>}
+      {!active && same && row.preferencesVersion && <button type="button" onClick={() => {
+        if (!row.preferencesVersion || !window.confirm(`Автоматически сохранять настройки ${labels[service]} в «${row.name}»? Это заменит прежнюю привязку для этого сервиса.`)) return;
+        setModelLink(owner, id, { id: row.id, service, preferencesVersion: row.preferencesVersion, favorites, backgroundModel });
+      }}>Включить автосохранение…</button>}
       <p>На устройстве: {describe(favorites, backgroundModel)}</p>
       <p>В аккаунте: {row.favorites ? describe(row.favorites, row.backgroundModel) : 'не сохранены'}</p>
       <p>Для новых чатов используется первая доступная модель из избранного. Ключ и выбор в существующих сессиях не переносятся.</p>
@@ -80,8 +91,28 @@ export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds,
   }
   const load = (start: number) => run({ op: 'list', target, offset: start });
   useEffect(() => { void load(0); }, [owner]);
-  return <fieldset className="server-data" disabled={busy || disabled} style={{ minWidth: 0 }}>
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const refresh = (event: Event) => {
+      redraw(n => n + 1);
+      if (event instanceof CustomEvent && event.detail?.owner === owner) {
+        const saved: Provider = event.detail.saved;
+        setProviders(list => list.map(row => row.id === saved.id ? saved : row));
+      }
+    };
+    window.addEventListener(syncEvent, refresh);
+    return () => window.removeEventListener(syncEvent, refresh);
+  }, [owner]);
+  const sending = rows.some(r => r.id && uploading(owner, r.id));
+  return <fieldset className="server-data" disabled={busy || disabled || sending} style={{ minWidth: 0 }}>
     <legend>Копии ключей в аккаунте</legend>
+    {rows.map(r => {
+      const local = r.id;
+      if (!local) return null;
+      const link = modelLink(owner, local);
+      if (!link || providers.some(p => p.id === link.id && p.service === link.service)) return null;
+      return <p key={r.id}>{labels[link.service]}: привязанная запись не на этой странице или удалена. <button type="button" onClick={() => setModelLink(owner, local)}>Отвязать</button></p>;
+    })}
     <p>Запросы к моделям идут напрямую с устройства. Восстановленные ключи остаются на нём даже после выхода из аккаунта. Для старых копий без сервиса укажи сервис и ключ заново.</p>
     {notice && <p role="status">{notice}</p>}
     {busy && <p>Загрузка…</p>}

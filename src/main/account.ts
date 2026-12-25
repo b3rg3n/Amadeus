@@ -146,6 +146,13 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const { service, favorites, backgroundModel, preferencesVersion } = input;
       try {
         await authorized(`/providers/${input.id}/preferences`, { service, favorites, backgroundModel, preferencesVersion }, 'PUT');
+        if (input.verify && owner === input.owner) {
+          const saved = rows.providers.parse(await authorized(`/providers/${input.id}`));
+          if (saved.id !== input.id || saved.service !== service || !saved.preferencesVersion ||
+              JSON.stringify(saved.favorites) !== JSON.stringify(favorites) || (saved.backgroundModel ?? null) !== backgroundModel)
+            throw new Notice('Настройки изменились. Обнови список и сравни версии.');
+          return { saved };
+        }
       } catch (error) {
         if (error instanceof HttpError && [404, 409].includes(error.status))
           throw new Notice('Запись изменилась или недоступна. Обнови список и сравни настройки заново.');

@@ -1,4 +1,5 @@
 import { CloudProviders } from './cloud-providers';
+import { uploadModels } from './model-sync';
 import { MemoryCards } from './memory-card';
 import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
@@ -144,6 +145,9 @@ function App() {
     try {
       const saved = await window.amadeus.saveSettings({ ...settings, backgroundModels });
       setSettings(saved);
+      const stars = readFavorites(providerId);
+      void uploadModels(account?.sync?.owner, providerId, { favorites: stars, backgroundModel: backgroundId || null },
+        { favorites: stars, backgroundModel: saved.backgroundModels?.[providerId] ?? null });
       setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
     } catch {
       setProviderError('Не удалось сохранить вспомогательную модель.');
@@ -159,7 +163,9 @@ function App() {
   const modelId = resolveModel(catalog, rememberedModel, defaultId ?? '', local, !!activeProfile?.manualModel);
   function changeFavorite(id: string) {
     if (!session || !providerId || !id) return;
-    toggleFavorite(providerId, favorites, id);
+    const next = toggleFavorite(providerId, favorites, id);
+    const backgroundModel = backgroundId || null;
+    void uploadModels(account?.sync?.owner, providerId, { favorites, backgroundModel }, { favorites: next, backgroundModel });
     refreshDefault(n => n + 1);
     if (!local && modelId && rememberedModel !== modelId) {
       history.updatePreferences(session.id, providerId, { modelId });
