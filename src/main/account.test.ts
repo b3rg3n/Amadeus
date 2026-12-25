@@ -595,3 +595,35 @@ it('refreshes late attachments and removes stale placeholders without duplicatin
   expect(last?.turns).toHaveLength(1);
   expect(last?.turns[0].attachments).toBeUndefined();
 });
+
+it('syncs only opted-in agent summaries and imports them as passive data', async () => {
+  const { store, call, owner } = await mediaClient();
+  const { project } = await store.openProject(dir);
+  const { id } = await store.createSession(project.id);
+  const ids = { sessionId: id, runId: randomUUID() };
+  await store.beginChat({ ...ids, mode: 'agent', prompt: 'Hello', modelId: 'M' });
+  const time = new Date().toISOString();
+  for (const text of ['Токены: вход 12, выход 3', 'Токены: вход 20, выход 4', 'Запуск: PRIVATE'])
+    await store.recordEvent({ ...ids, type: 'activity', activity: { text, time } });
+  await store.recordEvent({ ...ids, type: 'activity', activity: { text: 'run_terminal · PRIVATE', time,
+    tool: { details: 'SECRET', failed: false, durationMs: 35 } } });
+  await store.recordEvent({ ...ids, type: 'text', text: 'Hi' });
+  await store.recordEvent({ ...ids, type: 'done' });
+  const save = async () => {
+    fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await call({ action: 'data', owner, request: { op: 'upload', id } });
+    const body = fetchApi.mock.calls.at(-1)![1].body;
+    expect(body).not.toMatch(/SECRET|PRIVATE/);
+    return JSON.parse(body);
+  };
+  expect((await save()).turns[0].journal).toBeUndefined();
+  await call({ action: 'media-consent', owner, consent: { images:false, audio:false, documents:false, journal:true } });
+  const copy = { ...await save(), syncKey: id };
+  expect(copy.turns[0].journal).toMatchObject({ inputTokens: 32, outputTokens: 7, events: [{ name: 'run_terminal', durationMs: 35 }] });
+  const restored = await store.importChat(copy, undefined, owner);
+  const refreshed = await store.importChat(copy, { localId: restored.id, last: ids.runId }, owner);
+  expect(refreshed.turns[0].cloudJournal?.events).toHaveLength(1);
+  expect(refreshed.turns[0].activity).toBeUndefined();
+  expect(refreshed.turns[0].mode).toBeUndefined();
+  expect(refreshed.preferences).toBeUndefined();
+});

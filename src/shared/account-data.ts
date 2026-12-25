@@ -1,3 +1,4 @@
+import { journalSchema } from './agent-journal';
 import { z } from 'zod';
 import { mediaKindSchema } from './attachment';
 
@@ -7,6 +8,7 @@ export const mediaConsentSchema = z.object({
   images: z.boolean(),
   documents: z.boolean(),
   audio: z.boolean(),
+  journal: z.boolean().optional(),
 });
 export type MediaConsent = z.infer<typeof mediaConsentSchema>;
 export const DEFAULT_MEDIA_CONSENT: MediaConsent = { images: false, documents: false, audio: false };
@@ -74,6 +76,7 @@ export const snapshot = z.object({
   turns: z.array(z.object({
     runId: id, providerId: z.union([id, z.literal('plusvibe')]), modelId: z.string().max(1024).nullish(),
     prompt: z.string().max(524288), answer: required(524288),
+    journal: journalSchema.optional(),
     attachments: z.array(syncAttachmentSchema).max(20).optional(),
   })).min(1).max(500)
     .refine(turns => new Set(turns.map(t => t.runId)).size === turns.length),

@@ -457,7 +457,7 @@ function App() {
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
                 {cloudOwner && remote && status?.icon === '☁' && <button type="button" disabled={history.busy || !!history.runningId}
-                  onClick={() => void history.pull(cloudOwner, { id: remote.id, syncKey: item.syncKey ?? item.id }, item)}>Обновить вложения из облака</button>}
+                  onClick={() => void history.pull(cloudOwner, { id: remote.id, syncKey: item.syncKey ?? item.id }, item)}>Обновить вложения и журнал из облака</button>}
                 <button type="button" disabled={history.busy} onClick={() => compare(item.id)} hidden={!cloud.linked(item)}>Сравнить с облаком…</button>
                 <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename' , item.id)}>Переименовать</button>
                 <button type="button" disabled={history.busy || item.id === history.runningId}

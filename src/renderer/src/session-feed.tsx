@@ -124,6 +124,17 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
               </article>
               <article className="message message-assistant">
                 <h2 className="message-author"><img className="message-mark" src={kurisu} alt="" /> Amadeus</h2>
+                {turn.cloudJournal && !turn.activity?.length && <details className="activity-log">
+                  <summary>Журнал агента из облака · {turn.cloudJournal.events.length} вызовов</summary>
+                  <p>{turn.modelId} · Токены: вход {turn.cloudJournal.inputTokens ?? '—'}, выход {turn.cloudJournal.outputTokens ?? '—'}</p>
+                  <ol>{turn.cloudJournal.events.map((event, i) => <li key={i}>
+                    <time>{activityTime.format(event.at)}</time> {event.name} · {event.failed ? 'Ошибка или отказ' : 'Завершено'}
+                    {event.durationMs != null && ` · ${event.durationMs} мс`}
+                    {event.engine && ` · ${event.engine}`}
+                    {event.results != null && ` · результатов: ${event.results}`}
+                  </li>)}</ol>
+                  {turn.cloudJournal.omitted > 0 && <p>Не вошло в сводку: {turn.cloudJournal.omitted}</p>}
+                </details>}
                 <TurnTimeline turn={turn} stream={stream?.runId === turn.runId ? stream : undefined} reviewing={pendingEdit?.runId === turn.runId} />
                 {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId

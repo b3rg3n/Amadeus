@@ -397,6 +397,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         }
       }
       preparedTurns.push({
+        ...(mediaConsent.journal && turn.journal ? { journal: turn.journal } : {}),
         runId: turn.runId,
         prompt: turn.prompt,
         ...(!turn.prompt.trim() && { attachmentOnly: true }),

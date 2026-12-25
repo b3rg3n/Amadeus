@@ -1,5 +1,6 @@
 import { searchLimitsSchema, searchEngineSchema } from './search-settings';
 import { providerErrors } from './provider-errors';
+import { journalSchema } from './agent-journal';
 import { z } from 'zod';
 import { attachmentsSchema } from './attachment';
 import { chatActivitySchema, type ChatError } from './chat';
@@ -62,6 +63,7 @@ export const sessionSchema = z.object({
     answer: z.string(),
     modelId: z.string().optional(),
     usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
+    cloudJournal: journalSchema.optional(),
     activity: z.array(chatActivitySchema).optional(),
     status: z.enum(['running', 'done', 'cancelled', 'error', 'interrupted']),
     error: chatErrorSchema.optional(),

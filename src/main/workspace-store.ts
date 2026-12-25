@@ -1,3 +1,4 @@
+import { summarizeAgent } from '../shared/agent-journal';
 import { historyTurns } from '../shared/history';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -119,7 +120,8 @@ export class WorkspaceStore {
     return this.enqueue(() => {
       const session = this.getSession(id);
       const turns = session.turns.filter(t => t.status === 'done' && t.answer.trim())
-        .map(({ runId, prompt, answer, modelId, providerId, attachments }) => ({
+        .map(({ runId, prompt, answer, modelId, providerId, attachments, activity, mode, usage }) => ({
+          ...(mode === 'agent' && { journal: summarizeAgent(activity ?? [], usage) }),
           runId, prompt, answer, modelId, providerId: providerId ?? PLUSVIBE_PROFILE.id,
           ...(attachments?.length ? { localAttachments: structuredClone(attachments) } : {}),
         }));
@@ -186,6 +188,7 @@ export class WorkspaceStore {
             })) throw new Error('History mismatch');
         const extra = copy.turns.slice(done.length);
         // Reconcile remote placeholders without discarding downloaded or local files.
+        const journals = new Map(copy.turns.map(t => [t.runId, t.journal]));
         const remoteFiles = new Map(copy.turns.map(t => [t.runId, toCloudAttachments(t.attachments) ?? []]));
         const existing = local.turns.map(turn => {
           const remote = remoteFiles.get(turn.runId);
@@ -193,12 +196,13 @@ export class WorkspaceStore {
           const kept = turn.attachments?.filter(a => a.type !== 'cloud') ?? [];
           const missing = remote.filter(f => !kept.some(a => a.mediaId === f.mediaId));
           const attachments = [...kept, ...missing];
-          return { ...turn, attachments: attachments.length ? attachments : undefined };
+          return { ...turn, cloudJournal: journals.get(turn.runId) ?? turn.cloudJournal, attachments: attachments.length ? attachments : undefined };
         });
         const ids = new Set(local.turns.map(t => t.runId));
         if (extra.some(t => ids.has(t.runId))) throw new Error('Duplicate run');
         const merged = sessionSchema.parse({ ...local, updatedAt: new Date().toISOString(), turns: [
-          ...existing, ...extra.map(({ runId, prompt, answer, providerId, modelId, attachments }) => ({
+          ...existing, ...extra.map(({ runId, prompt, answer, providerId, modelId, attachments, journal: cloudJournal }) => ({
+          cloudJournal,
             runId, prompt, answer, providerId, modelId: modelId ?? undefined,
             ...(attachments?.length ? { attachments: toCloudAttachments(attachments) } : {}),
             status: 'done',
@@ -214,7 +218,8 @@ export class WorkspaceStore {
         id: randomUUID(), cacheOwner, syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,
         providerId: PLUSVIBE_PROFILE.id, modelId: '', title: copy.title, titleSource: 'manual',
         updatedAt: new Date().toISOString(),
-        turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId, attachments }) => ({
+        turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId, attachments, journal: cloudJournal }) => ({
+          cloudJournal,
           runId, prompt, answer, providerId, modelId: modelId ?? undefined,
           ...(attachments?.length ? { attachments: toCloudAttachments(attachments) } : {}),
           status: 'done',

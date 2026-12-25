@@ -67,9 +67,18 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
       messages.push({ role: 'assistant', content: event.content || null, tool_calls: event.calls });
       for (const call of event.calls) {
         signal.throwIfAborted();
+        const started = performance.now();
         const content = await executeTool(ctx, call);
         signal.throwIfAborted();
-        const log = toolLog(call.function.name, call.function.arguments, JSON.parse(content), key);
+        const result = JSON.parse(content);
+        const log = toolLog(call.function.name, call.function.arguments, result, key);
+        if (log.tool) {
+          log.tool.durationMs = Math.round(performance.now() - started);
+          if (call.function.name === 'search_public_web' && run.search && run.search.kind === 'external') {
+            log.tool.engine = run.search.name;
+            if (Array.isArray(result.results)) log.tool.results = result.results.length;
+          }
+        }
         activity(run.ids, log.text, log.tool);
         messages.push({ role: 'tool', tool_call_id: call.id, content });
       }

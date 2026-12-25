@@ -20,7 +20,8 @@ export type ChatMessage = ChatRequest['messages'][number];
 export type ChatError = import('./provider-errors').ProviderError | 'agent-limit';
 
 export const chatActivitySchema = z.object({
-  tool: z.object({ details: z.string().max(6000), failed: z.boolean() }).optional(),
+  tool: z.object({ details: z.string().max(6000), failed: z.boolean(),
+    durationMs: z.number().int().nonnegative().optional(), engine: z.string().optional(), results: z.number().int().optional() }).optional(),
   text: z.string().max(1024),
   time: z.iso.datetime(),
   // UTF-16 position in the accumulated answer. Older logs precede the whole answer.

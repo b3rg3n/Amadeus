@@ -3,7 +3,7 @@ import type { AccountCommand, AccountState } from '../../shared/account';
 import { pageSize, type AccountData, type MediaConsent } from '../../shared/account-data';
 
 const size = (n: number) => n < 1024 ? `${n} Б` : n < 1048576 ? `${Math.ceil(n / 1024)} КиБ` : `${+(n / 1048576).toFixed(2)} МиБ`;
-const labels = { images: 'Изображения', documents: 'Документы и прочие файлы', audio: 'Аудио' };
+const labels = { images: 'Изображения', documents: 'Документы и прочие файлы', audio: 'Аудио', journal: 'Сводки журнала агента' };
 
 export function MediaSettings({ owner, consent, run, current }: {
   owner: string; consent: MediaConsent; current?: string;
@@ -43,12 +43,13 @@ export function MediaSettings({ owner, consent, run, current }: {
   return <>
     {progress && <p role="status">Передача файла {progress.current} из {progress.total} <progress max={progress.total} value={progress.current - 1} /></p>}
     <details onToggle={e => { if (e.currentTarget.open) void load(0); }}>
-      <summary>Облачное хранилище · вложения</summary>
+      <summary>Облачное хранилище · вложения и журнал</summary>
       <p>При следующем сохранении чата, включая автоматическое, в аккаунт уйдут разрешённые файлы из всей его истории. Отключение не удаляет ранее отправленные файлы. До 20 файлов на сообщение.</p>
+      <p>Сводки всех завершённых ответов агента в сохраняемом чате: до 256 вызовов на ответ, время, статус, поиск и токены. Без команд, аргументов и вывода. Отключение не удаляет сохранённые сводки.</p>
       {(Object.keys(labels) as (keyof MediaConsent)[]).map(key => <label key={key} className="sync-toggle">
-        <input type="checkbox" checked={consent[key]} onChange={e => void run({ action: 'media-consent', owner, consent: { ...consent, [key]: e.currentTarget.checked } })} /> {labels[key]}
+        <input type="checkbox" checked={!!consent[key]} onChange={e => void run({ action: 'media-consent', owner, consent: { ...consent, [key]: e.currentTarget.checked } })} /> {labels[key]}
       </label>)}
-      {current && <button type="button" onClick={() => void retry(current)}>Повторить сохранение текущего чата с вложениями</button>}
+      {current && <button type="button" onClick={() => void retry(current)}>Повторить сохранение текущего чата с выбранными данными</button>}
       {status && <p role="status">{status}</p>}
       {q && <p>{size(q.usedBytes)} из {size(q.quotaBytes)} · файлов: {q.count} · до {size(q.fileLimitBytes)} на файл<br/>
         <progress value={q.usedBytes} max={q.quotaBytes} /></p>}
