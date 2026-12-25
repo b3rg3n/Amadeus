@@ -120,7 +120,7 @@ it('uses facts only in the transient request and skips blank memory', () => {
   expect(result.messages[0].content).toContain('Москва');
   expect(result.messages[0].content.endsWith('Hello')).toBe(true);
   expect(request.messages[0].content).toBe('Hello');
-  expect(() => factContext({ city: 'x'.repeat(8192) })).toThrow();
+  expect(relevantFacts(factContext({ city: 'x'.repeat(8192) }), 'city')).toBe('');
 });
 
 it('keeps memory opt-in per owner, refreshes after save and clears on logout', async () => {
@@ -255,7 +255,29 @@ it('keeps session offline, rotates once on concurrent restore and clears on logo
 });
 
 import { parseHistory, parseSuggestion } from './smart-memory';
-import { historyPlan, mergeFacts } from '../renderer/src/history-plan';
+import { historyPlan, mergeFacts, selectAllFacts } from '../renderer/src/history-plan';
+import { relevantFacts } from './fact-memory';
+
+it('selects one alternative per key without replacing a manual choice', () => {
+  const rows = [{ key: 'City', value: 'A' }, { key: 'city', value: 'B' }, { key: 'lang', value: 'ru' }];
+  expect(selectAllFacts(rows, [])).toEqual([0, 2]);
+  expect(selectAllFacts(rows, [1])).toEqual([1, 2]);
+});
+
+it('saves 77 facts above the prompt budget and prioritizes relevant whole entries', async () => {
+  const { call, owner } = await syncFixture();
+  const body = { name: 'A', avatar: '', systemPrompt: '', facts: {} };
+  const items = Array.from({ length: 76 }, (_, i) => ({ key: `item${i}`, value: 'x'.repeat(150) }));
+  items.push({ key: 'Город', value: 'Питер' });
+  fetchApi.mockResolvedValueOnce(Response.json(body));
+  await call({ action: 'memory', owner, enabled: true, smart: true });
+  fetchApi.mockResolvedValueOnce(Response.json(body)).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ action: 'remember-history', owner, items })).remembered).toBe(true);
+  expect(Object.keys(JSON.parse(call.memory()))).toHaveLength(77);
+  const prompt = relevantFacts(call.memory(), 'Какой мой город?');
+  expect(prompt.length).toBeLessThanOrEqual(8192);
+  expect(JSON.parse(prompt).Город).toBe('Питер');
+});
 import type { Session } from '../shared/workspace';
 
 it('limits history to tracked completed user prompts and bounds each request', () => {

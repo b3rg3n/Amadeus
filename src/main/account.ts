@@ -42,8 +42,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     context = '';
     memoryError = undefined;
     if (!memoryEnabled) return;
-    try { context = factContext(facts); }
-    catch { memoryError = 'Факты не отправляются: сократи их до 8192 символов с учётом JSON.'; }
+    context = factContext(facts);
   }
 
   async function refreshFacts() {
@@ -252,7 +251,8 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
             return state('Факт изменился. Проверь профиль.');
           facts[key] = value;
         }
-        try { factContext(facts); } catch { return state('Не хватает места в памяти (8192 символа).'); }
+        const count = Object.keys(facts).length;
+        if (count > 500) return state(`В профиле получится ${count} фактов из 500. Убери ${count - 500} новых фактов из выбора.`);
         const body = fields.safeParse({ ...latest, facts });
         if (!body.success) return state('Проверь лимит в 500 фактов.');
         await data({ op: 'profile', body: body.data });

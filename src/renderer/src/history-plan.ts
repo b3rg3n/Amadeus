@@ -22,6 +22,14 @@ export function historyPlan(chats: Session[], tracked: Record<string, string>) {
   return { batches, count, skipped, tokens: tokens + batches.length * 200 };
 }
 
+export function selectAllFacts(items: HistoryFact[], selected: number[]) {
+  const chosen = new Map(selected.map(i => [items[i].key.toLowerCase(), i]));
+  items.forEach(({ key }, i) => {
+    if (!chosen.has(key.toLowerCase())) chosen.set(key.toLowerCase(), i);
+  });
+  return [...chosen.values()];
+}
+
 export function mergeFacts(items: HistoryFact[]) {
   const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
   const seen = new Set<string>();

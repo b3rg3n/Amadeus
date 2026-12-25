@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HistoryFact, AccountState } from '../../shared/account';
 import type { Session } from '../../shared/workspace';
-import { historyPlan, mergeFacts } from './history-plan';
+import { historyPlan, mergeFacts, selectAllFacts } from './history-plan';
 
 export type HistoryTarget = { providerId: string; modelId: string; target: string; name: string };
 
@@ -69,7 +69,10 @@ export function HistoryMemory({ sync, chats, destination, update }: {
         <button type="button" onClick={() => void analyze(plan.batches)}>Отправить на анализ</button>
         <button type="button" onClick={() => setPlan(undefined)}>Отмена</button>
       </> : items.length ? <>
-        <p>Отметь факты для сохранения. Для одного названия можно выбрать только одно значение.</p>
+        <p>Если у факта несколько значений, «Выбрать всё» оставит твой выбор или отметит первый вариант.</p>
+        <button type="button" disabled={saving} onClick={() => setSelected(selectAllFacts(items, selected))}>Выбрать всё</button>
+        <button type="button" disabled={saving || !selected.length} onClick={() => setSelected([])}>Снять выбор</button>
+        {selected.length > 500 && <p role="alert">В профиле может быть не больше 500 фактов. Уменьши выбор.</p>}
         <div style={{ maxHeight: 300, overflowY: 'auto', overflowWrap: 'anywhere' }}>
           {items.map(({ key, value, previous }, i) => <label className="sync-toggle" key={i}>
             <input type="checkbox" disabled={saving} checked={selected.includes(i)} onChange={e => {
