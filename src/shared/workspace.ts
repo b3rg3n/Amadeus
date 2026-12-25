@@ -18,7 +18,7 @@ export const changeProjectSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('memory'), projectId: z.uuid(), memory: projectMemorySchema }),
 ]);
 export type ProjectChange = z.infer<typeof changeProjectSchema>;
-export const projectSchema = z.object({ hidden: z.boolean().optional(), memory: projectMemorySchema.optional(), id: z.uuid(), name: z.string().min(1), path: z.string().min(1).nullable() });
+export const projectSchema = z.object({ versions: z.array(z.object({ at: z.iso.datetime(), notes: projectMemorySchema })).max(10).optional(), hidden: z.boolean().optional(), memory: projectMemorySchema.optional(), id: z.uuid(), name: z.string().min(1), path: z.string().min(1).nullable() });
 export const selectionSchema = z.object({ projectId: z.uuid(), sessionId: z.uuid().nullable() });
 export const sessionIdSchema = z.uuid();
 export const renameSessionSchema = z.object({ sessionId: sessionIdSchema, title: sessionTitleSchema });

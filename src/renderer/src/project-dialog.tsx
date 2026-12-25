@@ -1,3 +1,4 @@
+import { ProjectAnalysis } from './project-analysis';
 import { CloudNotes } from './cloud-project';
 import { useState } from 'react';
 import type { Project, ProjectChange } from '../../shared/workspace';
@@ -10,7 +11,8 @@ const fields = [
   ['plans', 'Планы', 'Следующие задачи и открытые вопросы'],
 ] as const;
 
-export function ProjectDialog({ project, owner, links, catalog, action, busy, error, close, save }: {
+export function ProjectDialog({ project, sessions, destination, owner, links, catalog, action, busy, error, close, save }: {
+  sessions: import('../../shared/workspace').Session[]; destination: import('../../shared/project-summary').Destination;
   owner?: string; links: {id:string; title:string}[]; catalog: {id:string; title:string}[];
   project: Project; action: ProjectChange['action']; busy: boolean; error: string;
   close: () => void; save: (input: ProjectChange) => Promise<boolean>;
@@ -34,6 +36,10 @@ export function ProjectDialog({ project, owner, links, catalog, action, busy, er
           onChange={e => setMemory({ ...memory, enabled: e.target.checked })} /> Использовать в режиме «Агент»</label>
         <small>Кнопка «Сохранить» записывает заметки на этом устройстве, отдельно от памяти аккаунта. Если включено, они отправляются выбранной модели в каждой сессии агента этой папки, даже без входа. Не добавляй секреты.</small>
         {owner && <CloudNotes owner={owner} links={links} catalog={catalog} memory={memory} edit={setMemory} project={project} />}
+        <ProjectAnalysis projectId={project.id} sessions={sessions} destination={destination} memory={memory} apply={draft => setMemory({ ...draft, enabled: memory.enabled })} />
+        {!!project.versions?.length && <details><summary>Предыдущие заметки на устройстве</summary>
+          {project.versions.map(v => <button type="button" key={v.at} onClick={() => setMemory({ ...v.notes, enabled: memory.enabled })}>В редактор · {new Date(v.at).toLocaleString()}</button>)}
+        </details>}
         {fields.map(([key, title, placeholder]) => <label key={key}>{title} · {memory[key].length}/2048
           <textarea rows={3} maxLength={2048} placeholder={placeholder} value={memory[key]}
             onChange={e => setMemory({ ...memory, [key]: e.target.value })} />

@@ -133,6 +133,8 @@ function App() {
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
+  const lastAgent = session?.turns.at(-1);
+  const [dismissed, dismiss] = useState<string>();
   const [showArchived, setShowArchived] = useState(false);
   const archived = projectSessions.filter(s => cloud.removed(s)?.everywhere && s.id !== session?.id &&
     !drafts[s.id] && !s.turns.some(t => t.status !== 'done' || t.attachments?.length || t.activity?.length));
@@ -539,6 +541,10 @@ function App() {
         <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit} />
 
         <footer className="composer-dock">
+          {project?.path && project.memory?.enabled && !history.runningId && !history.busy && lastAgent?.mode === 'agent' && lastAgent.status === 'done' && dismissed !== lastAgent.runId && !localStorage.getItem(`summary-skip:${project.id}:${lastAgent.runId}`) && <div>
+            <button type="button" onClick={() => setProjectAction({id: project.id, action:'memory'})}>Обновить память проекта…</button>
+            <button type="button" aria-label="Скрыть предложение" onClick={() => { dismiss(lastAgent.runId); localStorage.setItem(`summary-skip:${project.id}:${lastAgent.runId}`, '1'); }}>×</button>
+          </div>}
           {smartOwner && <MemoryCards key={smartOwner} owner={smartOwner} sessionId={mode === 'chat' ? session?.id : undefined} />}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
             <div className="composer-body">
@@ -647,7 +653,7 @@ function App() {
       <div className="dialog-layer" ref={setDialogLayer} />
 
       {compared && comparedHead && <CompareChat key={comparedHead.owner + compared.id} owner={comparedHead.owner} id={comparedHead.id} local={compared} close={() => compare(undefined)} open={history.openCopy} />}
-      {actionProject?.path && projectAction && <ProjectDialog key={actionProject.id + activeOwner} owner={activeOwner} catalog={cloud.catalog}
+      {actionProject?.path && projectAction && <ProjectDialog sessions={data?.sessions ?? []} destination={{providerId, modelId, target: backgroundId || modelId, name: activeProfile?.name ?? providerId}} key={actionProject.id + activeOwner} owner={activeOwner} catalog={cloud.catalog}
         links={(data?.sessions ?? []).filter(s => s.projectId === actionProject.id).flatMap(s => {
           const head = cloud.linked(s);
           return head ? [{ id: head.id, title: s.title }] : [];

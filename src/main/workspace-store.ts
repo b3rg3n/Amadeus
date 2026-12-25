@@ -80,7 +80,12 @@ export class WorkspaceStore {
       if (hide && [...this.sessions.values()].some(s => s.projectId === project.id && s.turns.at(-1)?.status === 'running')) {
         throw new Error('Дождитесь завершения ответа');
       }
-      const updated = hide ? { ...project, hidden: true } : { ...project, memory: input.memory };
+      const updated = hide ? { ...project, hidden: true } : {
+        ...project, memory: input.memory,
+        versions: project.memory && JSON.stringify(project.memory) !== JSON.stringify(input.memory)
+          ? [{ at: new Date().toISOString(), notes: project.memory }, ...(project.versions ?? [])].slice(0, 10)
+          : project.versions,
+      };
       const selection = hide && project.id === this.selection.projectId ? { projectId: LOCAL_PROJECT_ID, sessionId: this.latestSession(LOCAL_PROJECT_ID)?.id ?? null } : this.selection;
       await this.saveIndex(this.projects.map(p => p === project ? updated : p), selection);
     });

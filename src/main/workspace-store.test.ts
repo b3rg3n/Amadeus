@@ -244,3 +244,23 @@ it('hides only the folder shortcut and restores notes and sessions after restart
   expect(reopened.project.memory).toEqual(memory);
   expect((await store.load()).sessions).toContainEqual(session);
 });
+
+it('retains ten previous project notes without duplicating unchanged saves', async () => {
+  const { project } = await store.openProject(root);
+  const memory = { enabled: true, architecture: '', conventions: '', progress: '', plans: '' };
+  for (const n of [...Array.from({ length: 12 }, (_, i) => i), 11]) {
+    await store.changeProject({ action: 'memory', projectId: project.id, memory: { ...memory, progress: String(n) } });
+  }
+  const saved = (await store.load()).projects.find(p => p.id === project.id)!;
+  expect(saved.versions).toHaveLength(10);
+  expect(saved.versions?.[0].notes.progress).toBe('10');
+});
+
+it('separates downloaded copies with the same source key by owner', async () => {
+  const copy = { title: 'T', syncKey: randomUUID(), turns: [{ runId: randomUUID(), providerId: 'plusvibe', prompt: 'Q', answer: 'A' }] };
+  const owner = randomUUID(), other = randomUUID();
+  const a = await store.importChat(copy, {}, owner);
+  const b = await store.importChat(copy, {}, other);
+  expect(a.id).not.toBe(b.id);
+  await expect(store.importChat(copy, { localId: a.id, last: copy.turns[0].runId }, other)).rejects.toThrow();
+});

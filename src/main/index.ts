@@ -1,3 +1,5 @@
+import { summaryRequest } from '../shared/project-summary';
+import { summarizeProject } from './smart-memory';
 import { suggestFact, analyzeHistory } from './smart-memory';
 import { historyRequest } from '../shared/account';
 import { duckDuckGoSearch } from './providers/duckduckgo-search';
@@ -192,6 +194,21 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
+    const summary = summaryRequest.safeParse(input);
+    if (summary.success) {
+      const { providerId, modelId, target, notes, text } = summary.data;
+      const generation = rendererGeneration;
+      return providers.prepare(providerId, modelId).then(async run => {
+        const model = await run.backgroundModel(backgroundModels?.[providerId]);
+        const { key, baseURL } = run.connection;
+        run.assertCurrent();
+        if (model !== target || key === undefined || quitting || generation !== rendererGeneration) throw Error('Model changed');
+        const draft = await summarizeProject(text, notes, model, key, baseURL, savedLimits.backgroundSeconds);
+        run.assertCurrent();
+        if (quitting || generation !== rendererGeneration) throw Error('Window changed');
+        return { signedIn: false, summary: draft };
+      });
+    }
     const batch = historyRequest.safeParse(input);
     if (!batch.success) return account(input);
     const { owner, providerId, modelId, target, messages } = batch.data;
