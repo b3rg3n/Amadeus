@@ -117,11 +117,11 @@ function App() {
   const [modelRefresh, setModelRefresh] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [projectAction, setProjectAction] = useState<{ id: string; action: 'memory' | 'hide' }>();
-  const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string }>();
+  const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string; cloud?: import('./session-dialog').CloudTitle }>();
   const history = useWorkspace();
   const data = history.workspace;
   const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
-  const cloud = useCloudIndex(cloudOwner, data?.sessions ?? []);
+  const cloud = useCloudIndex(cloudOwner, data?.sessions ?? [], account?.signedIn ? account.sync?.owner : undefined);
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
   const actionProject = data?.projects.find(item => item.id === projectAction?.id);
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
@@ -231,7 +231,7 @@ function App() {
   function openSessionDialog(action: 'rename' | 'delete', id: string) {
     document.getElementById(`actions-${id}`)?.hidePopover();
     history.clearError();
-    setSessionAction({ action, id });
+    setSessionAction({ action, id, cloud: cloud.linked(projectSessions.find(s => s.id === id)) });
   }
 
   function sendMessage() {
@@ -407,14 +407,16 @@ function App() {
           ))}
           {projectSessions.map(item => {
             const status = cloud.status(item);
+            const remote = cloud.linked(item);
+            const mismatch = remote && remote.expectedTitle !== item.title;
             return <div key={item.id} className="session-row">
-              <button type="button" title={status ? `${item.title} · ${status.label}` : item.title}
+              <button type="button" title={status ? `${item.title} · ${status.label}${mismatch ? ` · В аккаунте: ${remote.expectedTitle}` : ''}` : item.title}
                 className={item.id === session?.id ? 'session-active' : 'session-other'}
                 aria-current={item.id === session?.id} disabled={history.busy}
                 onClick={() => cloudOwner && status?.head && item.id !== history.runningId
                   ? void history.pull(cloudOwner, status.head, item)
                   : void history.select({ projectId: item.projectId, sessionId: item.id })}
-              >{status && `${status.icon} `}{item.title}{item.id === history.runningId && ' …'}</button>
+              >{status && `${status.icon} `}{mismatch && '✎ '}{item.title}{item.id === history.runningId && ' …'}</button>
               <button type="button" className="session-more" disabled={history.busy}
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
@@ -614,13 +616,19 @@ function App() {
       <SessionDialog
         action={sessionAction?.action}
         session={targetSession}
+        cloud={sessionAction?.cloud?.owner === cloudOwner ? sessionAction?.cloud : undefined}
         busy={history.busy}
         error={history.error}
         onClose={() => setSessionAction(undefined)}
-        onConfirm={async (title) => {
+        onConfirm={async (title, both) => {
           if (!targetSession) return false;
-          if (sessionAction?.action === 'rename') return history.renameSession(targetSession.id, title);
-          const deleted = await history.deleteSession(targetSession.id);
+          if (sessionAction?.action === 'rename') {
+            const remote = both && sessionAction.cloud?.owner === cloudOwner ? sessionAction.cloud : undefined;
+            const saved = await history.renameSession(targetSession.id, title, remote);
+            if (remote) cloud.reload();
+            return saved;
+          }
+          const deleted = await history.deleteSession(targetSession.id, () => cloud.hide(targetSession));
           if (deleted && targetSession.id === session?.id) attachments.clear();
           return deleted;
         }}

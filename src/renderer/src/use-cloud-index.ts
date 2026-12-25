@@ -5,9 +5,16 @@ import type { Session } from '../../shared/workspace';
 type Head = { id: string; syncKey: string; title: string; lastRunId?: string | null };
 type Index = { owner: string; rows: Map<string, Head>; tracked: Record<string, string> };
 
-export function useCloudIndex(owner: string | undefined, sessions: Session[]) {
+export function useCloudIndex(owner: string | undefined, sessions: Session[], signedInOwner = owner) {
   const [index, setIndex] = useState<Index>();
   const [failed, setFailed] = useState(false);
+  const [revision, refresh] = useState(0);
+  const reload = () => refresh(n => n + 1);
+  const hiddenKey = (key: string) => `hidden-chat:${signedInOwner}:${key}`;
+  function hide(session: Session) {
+    if (!signedInOwner) return;
+    localStorage.setItem(hiddenKey(session.syncKey ?? session.id), '1');
+  }
   useEffect(() => {
     setIndex(undefined);
     setFailed(false);
@@ -45,11 +52,16 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[]) {
     const timer = window.setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
     return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [owner]);
+  }, [owner, revision]);
 
   const current = index?.owner === owner ? index : undefined;
   const existing = new Set(sessions.map(s => s.syncKey ?? s.id));
-  const missing = current ? [...current.rows.values()].filter(row => !existing.has(row.syncKey)) : [];
+  const missing = current ? [...current.rows.values()].filter(row => !existing.has(row.syncKey) && !localStorage.getItem(hiddenKey(row.syncKey))) : [];
+  function linked(session?: Session) {
+    if (!session || !current?.tracked[session.id]) return;
+    const head = current.rows.get(session.syncKey ?? session.id);
+    return head && { owner: current.owner, id: head.id, expectedTitle: head.title };
+  }
   function status(s: Session) {
     const head = current?.rows.get(s.syncKey ?? s.id);
     if (!head || !current?.tracked[s.id]) return;
@@ -59,5 +71,5 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[]) {
     if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
     return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
   }
-  return { missing, status, failed };
+  return { missing, status, failed, linked, hide, reload };
 }

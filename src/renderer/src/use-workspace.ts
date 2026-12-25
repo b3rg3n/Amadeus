@@ -169,15 +169,21 @@ export function useWorkspace() {
     void window.amadeus.updatePreferences({ sessionId, providerId, changes }).catch(() => setHistoryError(true));
   }
 
-  function renameSession(sessionId: string, title: string) {
+  function renameSession(sessionId: string, title: string, cloud?: import('./session-dialog').CloudTitle) {
     return perform(async () => {
+      if (cloud) {
+        const result = await window.amadeus.account({ action: 'data', owner: cloud.owner,
+          request: { op: 'rename-chat', ...cloud, title } });
+        if (!result.data || result.sync?.owner !== cloud.owner) throw new Error();
+      }
       await window.amadeus.renameSession(sessionId, title);
       updateSession(sessionId, (session) => ({ ...session, title }));
-    }, 'Не удалось переименовать сессию.');
+    }, cloud ? 'Не удалось сохранить оба названия. Закрой окно и сверь название в аккаунте: оно могло измениться.' : 'Не удалось переименовать сессию.');
   }
 
-  function deleteSession(sessionId: string) {
+  function deleteSession(sessionId: string, hide: () => void) {
     return perform(async () => {
+      hide();
       const selection = await window.amadeus.deleteSession(sessionId);
       setWorkspace((current) => current && {
         ...current, selection, sessions: current.sessions.filter((session) => session.id !== sessionId),

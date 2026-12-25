@@ -187,6 +187,12 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const name = service === 'polza' ? 'Polza.ai' : 'PlusVibeAPI';
       return data({ op: 'save', target: { kind: 'providers', body: { name, service, key } } });
     }
+    if (input.op === 'rename-chat') {
+      if (!sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
+      const { title, expectedTitle } = input;
+      await authorized(`/sessions/${input.id}/title`, { title, expectedTitle }, 'PATCH');
+      return {};
+    }
     if (input.op === 'pull') {
       if (!workspace || !sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
       const last = input.localId && sync.tracked[input.localId];

@@ -35,6 +35,26 @@ it('pulls into one session, rejects an unexpected owner or sync key and resumes 
   expect((await store.load()).sessions).toHaveLength(1);
 });
 
+it('renames only for the current owner and sends the previously displayed cloud title', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));
+  const owner = randomUUID(), id = randomUUID();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email: 'a@example.org', isAdmin: false }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const request = { op: 'rename-chat', owner, id, expectedTitle: 'Before', title: 'After' };
+  fetchApi.mockClear();
+  expect((await call({ action: 'data', request: { ...request, owner: randomUUID() } })).data).toBeUndefined();
+  expect(fetchApi).not.toHaveBeenCalled();
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  expect((await call({ action: 'data', request })).data).toBeUndefined();
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ action: 'data', request })).data).toEqual({});
+  const [url, options] = fetchApi.mock.calls.at(-1)!;
+  expect(String(url)).toContain(`/sessions/${id}/title`);
+  expect(options.method).toBe('PATCH');
+  expect(JSON.parse(options.body)).toEqual({ expectedTitle: 'Before', title: 'After' });
+});
+
 it('uploads only model preferences and reports stale versions', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));
