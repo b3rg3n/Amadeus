@@ -1,3 +1,4 @@
+import { CloudNotes } from './cloud-project';
 import { useState } from 'react';
 import type { Project, ProjectChange } from '../../shared/workspace';
 import { Dialog } from './dialog';
@@ -9,7 +10,8 @@ const fields = [
   ['plans', 'Планы', 'Следующие задачи и открытые вопросы'],
 ] as const;
 
-export function ProjectDialog({ project, action, busy, error, close, save }: {
+export function ProjectDialog({ project, owner, links, catalog, action, busy, error, close, save }: {
+  owner?: string; links: {id:string; title:string}[]; catalog: {id:string; title:string}[];
   project: Project; action: ProjectChange['action']; busy: boolean; error: string;
   close: () => void; save: (input: ProjectChange) => Promise<boolean>;
 }) {
@@ -30,7 +32,8 @@ export function ProjectDialog({ project, action, busy, error, close, save }: {
       {hide ? <p>Папка и файлы на диске останутся на месте. Открой эту папку снова, чтобы вернуть сессии и память проекта.</p> : <>
         <label><input style={{ display: 'inline', width: 'auto' }} type="checkbox" checked={memory.enabled}
           onChange={e => setMemory({ ...memory, enabled: e.target.checked })} /> Использовать в режиме «Агент»</label>
-        <small>Заметки хранятся только на этом устройстве, отдельно от памяти аккаунта. Если включено, они отправляются выбранной модели в каждой сессии агента этой папки, даже без входа. Не добавляй секреты.</small>
+        <small>Кнопка «Сохранить» записывает заметки на этом устройстве, отдельно от памяти аккаунта. Если включено, они отправляются выбранной модели в каждой сессии агента этой папки, даже без входа. Не добавляй секреты.</small>
+        {owner && <CloudNotes owner={owner} links={links} catalog={catalog} memory={memory} edit={setMemory} project={project} />}
         {fields.map(([key, title, placeholder]) => <label key={key}>{title} · {memory[key].length}/2048
           <textarea rows={3} maxLength={2048} placeholder={placeholder} value={memory[key]}
             onChange={e => setMemory({ ...memory, [key]: e.target.value })} />

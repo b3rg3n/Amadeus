@@ -1,3 +1,4 @@
+import { projectList, cloudProject } from '../shared/account-data';
 import { app, net, safeStorage } from 'electron';
 import { join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
@@ -204,6 +205,18 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const { title, expectedTitle } = input;
       await authorized(`/sessions/${input.id}/title`, { title, expectedTitle }, 'PATCH');
       return {};
+    }
+    if (input.op === 'projects') {
+      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
+      const { id, value } = input;
+      if (!id && !value) return { projects: projectList.parse(await authorized('/projects')) };
+      try {
+        const response = await authorized(id ? `/projects/${id}` : '/projects', value, value ? (id ? 'PUT' : 'POST') : 'GET');
+        return { project: cloudProject.parse(response) };
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 409) throw new Notice('Проект изменился. Сверь версии повторно.');
+        throw e;
+      }
     }
     if (input.op === 'compare') {
       if (owner !== input.owner) throw new Notice('Другой аккаунт.');

@@ -101,5 +101,5 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
     return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
   }
-  return { pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
+  return { catalog: [...(current?.rows.values() ?? [])], pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
 }

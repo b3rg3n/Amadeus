@@ -45,6 +45,12 @@ const revision = z.string().regex(/^[1-9]\d{0,18}$/);
 export const chatChange = z.object({ id, syncKey: id, revision, title: required(120).nullish(), lastRunId: id.nullish(),
   removed: z.boolean(), everywhere: z.boolean() }).refine(c => c.removed || !!c.title);
 export type ChatChange = z.infer<typeof chatChange>;
+export const notesSchema = z.object({ architecture: z.string().max(2048), conventions: z.string().max(2048),
+  progress: z.string().max(2048), plans: z.string().max(2048) });
+export const projectList = z.array(z.object({ id, name: required(120) }));
+const draft = notesSchema.extend({ name: required(120), chats: z.array(id).max(500), revision: id.nullable() });
+export const cloudProject = draft.extend({ id, revision: id });
+export type CloudProject = z.infer<typeof cloudProject>;
 export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('changes'), owner: id, after: z.union([revision, z.literal('0')]) }),
   z.object({ op: z.literal('delete-everywhere'), owner: id, id, revision }),
@@ -53,6 +59,7 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('restore-key'), service: cloudService, owner: id, id, password: z.string().min(1).max(256) }),
   z.object({ op: z.literal('rename-chat'), owner: id, id, expectedTitle: required(120), title: required(120) }),
   z.object({ op: z.literal('upload'), id }),
+  z.object({ op: z.literal('projects'), owner: id, id: id.optional(), value: draft.optional() }),
   z.object({ op: z.literal('compare'), owner: id, id }),
   z.object({ op: z.literal('download'), id }),
   z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional() }),
@@ -66,4 +73,4 @@ export type DataCommand = z.infer<typeof dataCommand>;
 export type Target = z.infer<typeof target>;
 export type Row = z.infer<(typeof rows)[keyof typeof rows]>;
 export type ProfileFields = z.infer<typeof fields>;
-export type AccountData = { comparison?: Snapshot; changes?: ChatChange[]; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
+export type AccountData = { projects?: z.infer<typeof projectList>; project?: CloudProject; comparison?: Snapshot; changes?: ChatChange[]; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };

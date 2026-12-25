@@ -647,7 +647,11 @@ function App() {
       <div className="dialog-layer" ref={setDialogLayer} />
 
       {compared && comparedHead && <CompareChat key={comparedHead.owner + compared.id} owner={comparedHead.owner} id={comparedHead.id} local={compared} close={() => compare(undefined)} open={history.openCopy} />}
-      {actionProject?.path && projectAction && <ProjectDialog key={actionProject.id} project={actionProject} action={projectAction.action}
+      {actionProject?.path && projectAction && <ProjectDialog key={actionProject.id + activeOwner} owner={activeOwner} catalog={cloud.catalog}
+        links={(data?.sessions ?? []).filter(s => s.projectId === actionProject.id).flatMap(s => {
+          const head = cloud.linked(s);
+          return head ? [{ id: head.id, title: s.title }] : [];
+        })} project={actionProject} action={projectAction.action}
         busy={history.busy} error={history.error} save={history.changeProject} close={() => setProjectAction(undefined)} />}
       <SessionDialog
         action={sessionAction?.action}
