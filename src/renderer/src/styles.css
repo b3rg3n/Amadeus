@@ -1723,11 +1723,13 @@ select option:disabled {
   flex: 0 0 min(40vw, 720px); min-width: 0; margin: 8px 8px 8px 0; padding: 14px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 16px; overflow: auto;
 }
-.artifact-studio header, .artifact-studio fieldset > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.artifact-studio header, .artifact-studio section > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .artifact-studio header { justify-content: space-between; }
 .artifact-studio fieldset { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; border: none; margin: 14px 0; padding: 0; gap: 10px; }
-.artifact-studio textarea { width: 100%; min-height: 35vh; font: 14px/1.55 Consolas, monospace; resize: vertical; padding: 12px; tab-size: 2; }
-.artifact-studio :is(button,input,select,textarea) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-.artifact-studio [aria-pressed=true], .artifact-card { border-color: var(--accent); }
+.artifact-studio section { min-width: 0; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.artifact-studio summary { cursor: pointer; margin: 10px 0; }
+.artifact-studio details button { display: block; margin-bottom: 4px; }
+.artifact-studio button { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.artifact-card { border-color: var(--accent); }
 .artifact-card { margin: 8px 0; padding: 12px; max-width: 100%; overflow-wrap: anywhere; }
 @media(max-width: 1050px) { .artifact-studio { position: absolute; inset: 40px 0 0 8px; z-index: 5; } }
