@@ -12,6 +12,23 @@ import {
   type Project, type Selection, type Session, type StartSessionChat, type UpdatePreferences, type Workspace,
 } from '../shared/workspace';
 
+type Outcome = import('../shared/account-data').Snapshot['turns'][number]['outcome'];
+function outcomeOf(turn: Session['turns'][number]): Outcome {
+  if (turn.status === 'running') return 'pending';
+  if (turn.status === 'done') return turn.answer.trim() ? undefined : 'empty';
+  if (turn.status !== 'error') return turn.status;
+  switch (turn.error) {
+    case 'balance': case 'network': case 'quota': case 'timeout': case 'rate-limited': case 'context-limit': case 'agent-limit': return turn.error;
+    default: return 'error';
+  }
+}
+function restoreOutcome(value: Outcome) {
+  if (!value || value === 'empty') return { status: 'done' };
+  if (value === 'cancelled' || value === 'interrupted') return { status: value };
+  if (value === 'pending') throw new Error('Generation pending');
+  return { status: 'error', error: value === 'error' ? undefined : value };
+}
+
 const indexSchema = z.object({ projects: z.array(projectSchema), selection: selectionSchema });
 const localProject: Project = { id: LOCAL_PROJECT_ID, name: 'Локальный чат', path: null };
 function preview(session: Session, prompt: string, file?: string): Partial<Session> {
@@ -119,12 +136,15 @@ export class WorkspaceStore {
   exportChat(id: string) {
     return this.enqueue(() => {
       const session = this.getSession(id);
-      const turns = session.turns.filter(t => t.status === 'done' && t.answer.trim())
-        .map(({ runId, prompt, answer, modelId, providerId, attachments, activity, mode, usage }) => ({
-          ...(mode === 'agent' && { journal: summarizeAgent(activity ?? [], usage) }),
-          runId, prompt, answer, modelId, providerId: providerId ?? PLUSVIBE_PROFILE.id,
+      const turns = session.turns.map(turn => {
+        const { runId, prompt, answer, modelId, providerId, attachments, activity, mode, usage } = turn;
+        const outcome = outcomeOf(turn);
+        return {
+          ...(mode === 'agent' && outcome !== 'pending' && { journal: summarizeAgent(activity ?? [], usage) }),
+          runId, prompt, outcome, answer: outcome === 'pending' || outcome === 'empty' ? '' : answer, modelId, providerId: providerId ?? PLUSVIBE_PROFILE.id,
           ...(attachments?.length ? { localAttachments: structuredClone(attachments) } : {}),
-        }));
+        };
+      });
       return { ...(session.cacheOwner && { cacheOwner: session.cacheOwner }), syncKey: session.syncKey ?? id, title: session.title, turns, skipped: session.turns.length - turns.length };
     });
   }
@@ -179,11 +199,11 @@ export class WorkspaceStore {
       if (pull?.localId) {
         const local = this.getSession(pull.localId);
         if (local.cacheOwner && local.cacheOwner !== cacheOwner) throw new Error("Account changed");
-        const done = local.turns.filter(t => t.status === 'done' && t.answer.trim());
+        const done = local.turns;
         if ((local.syncKey ?? local.id) !== copy.syncKey || !pull.last || done.at(-1)?.runId !== pull.last ||
             local.turns.some(t => t.status === 'running') || done.some((t, i) => {
               const other = copy.turns[i];
-              return !other || t.runId !== other.runId || t.prompt !== other.prompt || t.answer !== other.answer ||
+              return !other || outcomeOf(t) !== (other.outcome ?? undefined) || t.runId !== other.runId || t.prompt !== other.prompt || t.answer !== other.answer ||
                 (t.providerId ?? PLUSVIBE_PROFILE.id) !== other.providerId || t.modelId !== (other.modelId ?? undefined);
             })) throw new Error('History mismatch');
         const extra = copy.turns.slice(done.length);
@@ -201,11 +221,11 @@ export class WorkspaceStore {
         const ids = new Set(local.turns.map(t => t.runId));
         if (extra.some(t => ids.has(t.runId))) throw new Error('Duplicate run');
         const merged = sessionSchema.parse({ ...local, updatedAt: new Date().toISOString(), turns: [
-          ...existing, ...extra.map(({ runId, prompt, answer, providerId, modelId, attachments, journal: cloudJournal }) => ({
+          ...existing, ...extra.map(({ runId, prompt, answer, providerId, modelId, outcome, attachments, journal: cloudJournal }) => ({
           cloudJournal,
             runId, prompt, answer, providerId, modelId: modelId ?? undefined,
             ...(attachments?.length ? { attachments: toCloudAttachments(attachments) } : {}),
-            status: 'done',
+            ...restoreOutcome(outcome),
           })),
         ] });
         await this.saveSession(merged);
@@ -218,11 +238,11 @@ export class WorkspaceStore {
         id: randomUUID(), cacheOwner, syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,
         providerId: PLUSVIBE_PROFILE.id, modelId: '', title: copy.title, titleSource: 'manual',
         updatedAt: new Date().toISOString(),
-        turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId, attachments, journal: cloudJournal }) => ({
+        turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId, outcome, attachments, journal: cloudJournal }) => ({
           cloudJournal,
           runId, prompt, answer, providerId, modelId: modelId ?? undefined,
           ...(attachments?.length ? { attachments: toCloudAttachments(attachments) } : {}),
-          status: 'done',
+          ...restoreOutcome(outcome),
         })),
       });
       await this.saveSession(session);

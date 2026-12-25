@@ -23,7 +23,7 @@ it('appends a remote continuation once, keeping attachments and cancelled turns'
   const copy = await store.exportChat(id);
   const last = randomUUID();
   copy.turns.push({ ...copy.turns[0], runId: last });
-  const updated = await store.importChat(copy, { localId: id, last: ids.runId });
+  const updated = await store.importChat(copy, { localId: id, last: next.runId });
   expect(updated.turns[0].attachments).toEqual(attachments);
   expect(updated.turns[1].status).toBe('cancelled');
   expect((await store.importChat(copy, { localId: id, last })).turns).toHaveLength(3);

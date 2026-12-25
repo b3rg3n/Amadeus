@@ -400,7 +400,7 @@ app.whenReady().then(async () => {
       runBilling = undefined;
       const onSaved = syncAfterSave;
       syncAfterSave = undefined;
-      if (event.type === 'done' && onSaved) void saved.then(() => onSaved(), () => {});
+      if (onSaved) void saved.then(() => onSaved(), () => {});
       void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
@@ -585,6 +585,7 @@ app.whenReady().then(async () => {
           }
         }
         syncAfterSave = account.beginRun(sessionId, runId);
+        void syncAfterSave();
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, { ...searchEngines, amadeus: account.search() });

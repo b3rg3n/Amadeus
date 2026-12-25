@@ -143,6 +143,7 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
                 {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
                 {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
                 {turn.status === 'interrupted' && <p role="status">Ответ прерван.</p>}
+                {turn.status === 'error' && !turn.error && <p role="alert">Ошибка генерации.</p>}
                 {turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
               </article>
             </div>

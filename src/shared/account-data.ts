@@ -75,10 +75,11 @@ export const snapshot = z.object({
   syncKey: id, title: required(120),
   turns: z.array(z.object({
     runId: id, providerId: z.union([id, z.literal('plusvibe')]), modelId: z.string().max(1024).nullish(),
-    prompt: z.string().max(524288), answer: required(524288),
+    prompt: z.string().max(524288), answer: z.string().max(524288),
+    outcome: z.enum(['pending','empty','interrupted','cancelled','error','balance','network','quota','timeout','rate-limited','context-limit','agent-limit']).nullish(),
     journal: journalSchema.optional(),
     attachments: z.array(syncAttachmentSchema).max(20).optional(),
-  })).min(1).max(500)
+  }).refine(t => !!t.outcome || !!t.answer.trim())).min(1).max(500)
     .refine(turns => new Set(turns.map(t => t.runId)).size === turns.length),
 });
 export type Snapshot = z.infer<typeof snapshot>;

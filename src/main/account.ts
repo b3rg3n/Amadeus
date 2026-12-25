@@ -272,6 +272,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       if (input.localId && (!last || sync.pending.includes(input.localId))) throw new Notice('Сначала дождись отправки локальной истории.');
       const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
       if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
+      if (copy.turns.at(-1)?.outcome === 'pending') throw new Notice('Ответ ещё не получен. Открой чат позднее.');
       const imported = await workspace.importChat(copy, { localId: input.localId, last }, input.owner).catch(() => {
         throw new Notice('Не удалось объединить истории. Проверь локальный чат или открой отдельную копию через «Облачные чаты».');
       });
@@ -319,11 +320,13 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       if (input.op === 'download') {
         const copy = snapshot.safeParse(await authorized(`/sessions/${input.id}/snapshot`));
         if (!copy.success) throw new Notice('Сервер вернул неподдерживаемый формат чата.');
+        if (copy.data.turns.at(-1)?.outcome === 'pending') throw new Notice('Ответ ещё не получен. Открой чат позднее.');
         const imported = await workspace.importChat(copy.data, undefined, owner).catch(() => { throw new Notice('Не удалось записать чат на диск.'); });
         sync?.track(imported.id, copy.data);
         return { imported };
       }
       const local = await workspace.exportChat(input.id).catch(() => { throw new Notice('Не удалось прочитать чат.'); });
+      if (local.turns.at(-1)?.outcome === 'pending') throw new Notice('Дождись окончания генерации.');
       const mediaResult = await upload(local, input.id);
       sync?.track(input.id, local);
       return { uploaded: local.turns.length, skipped: local.skipped, ...mediaResult };
@@ -401,17 +404,17 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         runId: turn.runId,
         prompt: turn.prompt,
         ...(!turn.prompt.trim() && { attachmentOnly: true }),
-        answer: turn.answer,
+        outcome: turn.outcome, answer: turn.answer,
         ...(turn.modelId !== undefined ? { modelId: turn.modelId } : {}),
         providerId: turn.providerId,
         ...(attachmentIds.length ? { attachmentIds } : {}),
       });
     }
 
-    if (!preparedTurns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
+    if (!preparedTurns.length) throw new Notice('Нет сообщений для отправки.');
     const body = { title: local.title, turns: preparedTurns };
     if (local.title.trim().length < 1 || local.title.length > 120 || preparedTurns.length > 500 ||
-        preparedTurns.some(t => t.prompt.length > 524288 || t.answer.length > 524288 || !t.answer.trim()))
+        preparedTurns.some(t => t.prompt.length > 524288 || t.answer.length > 524288 || (!t.outcome && !t.answer.trim())))
       throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
     if (Buffer.byteLength(JSON.stringify(body)) > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
     await authorized(`/sessions/sync/${local.syncKey}`, body, 'PUT');

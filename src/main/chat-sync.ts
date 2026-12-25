@@ -6,7 +6,7 @@ import type { Snapshot } from '../shared/account-data';
 const progress = z.object({
   enabled: z.boolean(),
   chats: z.record(z.uuid(), z.object({
-    count: z.int().positive(), last: z.uuid(), pending: z.boolean(), error: z.string().optional(),
+    count: z.int().positive(), last: z.uuid(), pending: z.boolean(), awaiting: z.boolean().optional(), error: z.string().optional(),
   })),
 });
 type Progress = z.infer<typeof progress>;
@@ -16,6 +16,8 @@ export class ChatSync {
   private value: Progress;
   constructor(private readonly path: string) {
     this.value = existsSync(path) ? progress.parse(JSON.parse(readFileSync(path, 'utf8'))) : { enabled: true, chats: {} };
+    // Resume unfinished uploads once after restart; the workspace recovers running turns as interrupted.
+    for (const c of Object.values(this.value.chats)) if (c.awaiting && !c.error) c.pending = true;
   }
 
   private save(next: Progress) {
@@ -34,13 +36,13 @@ export class ChatSync {
   toggle(enabled: boolean) {
     const chats = { ...this.value.chats };
     if (!enabled) for (const [id, c] of Object.entries(chats)) {
-      if (c.pending || c.error) delete chats[id];
+      if (c.pending || c.awaiting || c.error) delete chats[id];
     }
     this.save({ enabled, chats });
   }
 
   track(id: string, { turns }: Chat, pending = false) {
-    const entry = { count: turns.length, last: turns[turns.length - 1].runId, pending };
+    const entry = { count: turns.length, last: turns[turns.length - 1].runId, pending, awaiting: turns.at(-1)?.outcome === 'pending' };
     const chats = { ...this.value.chats };
     delete chats[id];
     chats[id] = entry;
@@ -52,6 +54,7 @@ export class ChatSync {
   accepts(id: string, { turns }: Chat, runId?: string) {
     const previous = this.value.chats[id];
     if (!this.enabled || !turns.length || previous?.error) return false;
+    if (runId && previous?.awaiting && previous.last === runId && previous.count === turns.length && turns.at(-1)?.runId === runId) return true;
     if (!runId) return previous?.pending && previous.count === turns.length && previous.last === turns.at(-1)?.runId;
     return turns.at(-1)?.runId === runId && (previous
       ? previous.count === turns.length - 1 && previous.last === turns.at(-2)?.runId

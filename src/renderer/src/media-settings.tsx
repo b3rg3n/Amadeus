@@ -45,7 +45,7 @@ export function MediaSettings({ owner, consent, run, current }: {
     <details onToggle={e => { if (e.currentTarget.open) void load(0); }}>
       <summary>Облачное хранилище · вложения и журнал</summary>
       <p>При следующем сохранении чата, включая автоматическое, в аккаунт уйдут разрешённые файлы из всей его истории. Отключение не удаляет ранее отправленные файлы. До 20 файлов на сообщение.</p>
-      <p>Сводки всех завершённых ответов агента в сохраняемом чате: до 256 вызовов на ответ, время, статус, поиск и токены. Без команд, аргументов и вывода. Отключение не удаляет сохранённые сводки.</p>
+      <p>Сводки всех запусков агента, включая остановленные, в сохраняемом чате: до 256 вызовов на ответ, время, статус, поиск и токены. Без команд, аргументов и вывода. Отключение не удаляет сохранённые сводки.</p>
       {(Object.keys(labels) as (keyof MediaConsent)[]).map(key => <label key={key} className="sync-toggle">
         <input type="checkbox" checked={!!consent[key]} onChange={e => void run({ action: 'media-consent', owner, consent: { ...consent, [key]: e.currentTarget.checked } })} /> {labels[key]}
       </label>)}

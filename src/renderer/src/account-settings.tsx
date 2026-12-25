@@ -17,10 +17,10 @@ export function AccountSettings({ onUser, chats, destination, ...props }: Transf
 
   function prepare(owner: string) {
     const items = chats.flatMap(({ id, title, turns }) => {
-      const last = turns.filter(t => t.status === 'done' && t.answer.trim()).at(-1)?.runId;
+      const last = turns.filter(t => t.status !== 'running').at(-1)?.runId;
       return last ? [{ id, title, last }] : [];
     });
-    setSummary(items.length ? undefined : 'Нет чатов с завершёнными текстовыми ответами.');
+    setSummary(items.length ? undefined : 'Нет чатов для отправки.');
     setPlan(items.length ? { owner, items } : undefined);
   }
 
@@ -125,15 +125,15 @@ export function AccountSettings({ onUser, chats, destination, ...props }: Transf
           <label className="sync-toggle"><input type="checkbox" checked={state.sync.enabled}
             onChange={e => void run({ action: 'auto-sync', enabled: e.currentTarget.checked })} />
             Автосинхронизация чатов на этом устройстве</label>
-          <p>После каждого ответа в облако сохраняются название, текст диалога и ID запуска, модели и провайдера. В ответах могут быть фрагменты файлов. Журнал остаётся на устройстве. Вложения — по разрешениям ниже.</p>
+          <p>При отправке запроса, затем при завершении, отмене или ошибке в облако сохраняются название, текст диалога и ID запуска, модели и провайдера. В ответах могут быть фрагменты файлов. Частичные ответы тоже сохраняются. Сводки журнала и вложения — по разрешениям ниже.</p>
           {state.mediaConsent && <MediaSettings key={state.sync.owner} owner={state.sync.owner} consent={state.mediaConsent} run={run} current={props.current?.id} />}
           {plan && plan.owner === state.sync.owner ? <div>
-            <p>Отправить в {user.email} чаты из всех проектов ({plan.items.length}), включая переписки без входа, при выключенной синхронизации и под другими аккаунтами на этом устройстве? Сохранятся завершённые пары и все разрешённые вложения. Закрытие окна остановит очередь.</p>
+            <p>Отправить в {user.email} чаты из всех проектов ({plan.items.length}), включая переписки без входа, при выключенной синхронизации и под другими аккаунтами на этом устройстве? Сохранятся также ошибки, отменённые и частичные ответы и все разрешённые вложения. Закрытие окна остановит очередь.</p>
             <button type="button" onClick={() => void sendAll(plan)}>Отправить все</button>
             <button type="button" onClick={() => setPlan(undefined)}>Отмена</button>
           </div> : <button type="button" onClick={() => prepare(state.sync!.owner)}>Синхронизировать все чаты</button>}
           {summary && <p role="status">{summary}</p>}
-          {state.sync.enabled && props.current && state.sync.tracked[props.current.id] !== props.current.turns.filter(t => t.status === 'done' && t.answer.trim()).at(-1)?.runId &&
+          {state.sync.enabled && props.current && state.sync.tracked[props.current.id] !== props.current.turns.filter(t => t.status !== 'running').at(-1)?.runId &&
             <p role="status">Текущий чат пока не синхронизируется.</p>}
           {!!state.sync.pending && <p role="status">Чатов в очереди: {state.sync.pending}. Повторим отправку автоматически. Отключение очистит очередь.</p>}
           {state.sync.error && <p role="alert">{state.sync.error}</p>}

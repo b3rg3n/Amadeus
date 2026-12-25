@@ -144,11 +144,11 @@ it('transfers only finished text, restores a separate local copy and retains the
   await store.recordEvent({ ...cancelled, type: 'cancelled' });
   const transfer = (op: string, id: string) => call({ action: 'data', request: { op, id } });
   fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
-  expect((await transfer('upload', id)).data).toEqual({ uploaded: 1, skipped: 1 });
+  expect((await transfer('upload', id)).data).toEqual({ uploaded: 2, skipped: 0 });
   const [url, options] = fetchApi.mock.calls.at(-1)!;
   expect(url).toContain(`/sessions/sync/${id}`);
   expect(options.method).toBe('PUT');
-  expect(JSON.parse(options.body)).toEqual({ title: 'Hello', turns: [turn] });
+  expect(JSON.parse(options.body)).toEqual({ title: 'Hello', turns: [turn, { runId: cancelled.runId, prompt: 'skip', modelId: 'M', providerId: 'plusvibe', answer: '', outcome: 'cancelled' }] });
   const remote = randomUUID();
   fetchApi.mockResolvedValueOnce(Response.json({ syncKey: id, title, turns: [{ ...turn, activity: ['ignored'] }] }));
   const imported = (await transfer('download', remote)).data?.imported;
@@ -626,4 +626,23 @@ it('syncs only opted-in agent summaries and imports them as passive data', async
   expect(refreshed.turns[0].activity).toBeUndefined();
   expect(refreshed.turns[0].mode).toBeUndefined();
   expect(refreshed.preferences).toBeUndefined();
+});
+
+it.each(['', 'partial'])('finalizes a pending upload after balance error (%s)', async text => {
+  const { call, store, id } = await syncFixture();
+  const ids = { sessionId: id, runId: randomUUID() };
+  const sync = call.beginRun(id, ids.runId);
+  await store.beginChat({ ...ids, prompt: 'Hello', modelId: 'M' });
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await sync();
+  const body = () => JSON.parse(fetchApi.mock.calls.at(-1)![1].body);
+  expect(body().turns).toMatchObject([{ outcome: 'pending', answer: '' }]);
+  if (text) await store.recordEvent({ ...ids, type: 'text', text });
+  await store.recordEvent({ ...ids, type: 'error', reason: 'balance' });
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await sync();
+  expect(body().turns).toMatchObject([{ outcome: 'balance', answer: text, runId: ids.runId }]);
+  fetchApi.mockResolvedValueOnce(Response.json({ ...body(), syncKey: id }));
+  const restored = await call({ action: 'data', request: { op: 'download', id: randomUUID() } });
+  expect(restored.data?.imported?.turns).toMatchObject([{ status: 'error', error: 'balance', answer: text }]);
 });
