@@ -75,13 +75,13 @@ export class WorkspaceStore {
   changeProject(input: import('../shared/workspace').ProjectChange): Promise<void> {
     return this.enqueue(async () => {
       const project = this.getProject(input.projectId);
-      if (!project.path || project.id !== this.selection.projectId) throw new Error('Проект недоступен');
+      if (!project.path) throw new Error('Проект недоступен');
       const hide = input.action === 'hide';
       if (hide && [...this.sessions.values()].some(s => s.projectId === project.id && s.turns.at(-1)?.status === 'running')) {
         throw new Error('Дождитесь завершения ответа');
       }
       const updated = hide ? { ...project, hidden: true } : { ...project, memory: input.memory };
-      const selection = hide ? { projectId: LOCAL_PROJECT_ID, sessionId: this.latestSession(LOCAL_PROJECT_ID)?.id ?? null } : this.selection;
+      const selection = hide && project.id === this.selection.projectId ? { projectId: LOCAL_PROJECT_ID, sessionId: this.latestSession(LOCAL_PROJECT_ID)?.id ?? null } : this.selection;
       await this.saveIndex(this.projects.map(p => p === project ? updated : p), selection);
     });
   }

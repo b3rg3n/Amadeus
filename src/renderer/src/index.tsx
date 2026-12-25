@@ -105,11 +105,12 @@ function App() {
   const [modelCatalog, setCatalog] = useState<ModelCatalogResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [projectAction, setProjectAction] = useState<'memory' | 'hide'>();
+  const [projectAction, setProjectAction] = useState<{ id: string; action: 'memory' | 'hide' }>();
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string }>();
   const history = useWorkspace();
   const data = history.workspace;
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
+  const actionProject = data?.projects.find(item => item.id === projectAction?.id);
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
@@ -326,26 +327,49 @@ function App() {
             <button type="button" aria-pressed={mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
               title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>
           </div>
-          <select aria-label="Проект" value={project?.id ?? ''} disabled={!data || history.busy} onChange={(event) => {
-            const projectId = event.currentTarget.value;
-            if (projectId === 'memory' || projectId === 'hide') {
-              history.clearError();
-              setProjectAction(projectId);
-              return;
-            }
-            if (projectId === 'open-folder') {
+          <button type="button" className="project-trigger" popoverTarget="project-list" disabled={!data || history.busy}
+            aria-label={`Проект: ${project?.name ?? 'Проекты'}`} title={project?.path ?? undefined}>
+            <span>{project?.name ?? 'Проекты'}</span> ▾
+          </button>
+          <div id="project-list" popover="auto" aria-label="Проекты" role="group">
+            {data?.projects.map(item => {
+              const active = item.id === project?.id;
+              const menuId = `project-actions-${item.id}`;
+              const edit = (action: 'memory' | 'hide') => {
+                document.getElementById('project-list')?.hidePopover();
+                history.clearError();
+                setProjectAction({ id: item.id, action });
+              };
+              return <div className="project-row" key={item.id} onContextMenu={event => {
+                if (!item.path) return;
+                event.preventDefault();
+                if (!document.getElementById(menuId)?.matches(':popover-open')) {
+                  event.currentTarget.querySelector<HTMLButtonElement>('.session-more')?.click();
+                }
+              }}>
+                <button type="button" aria-current={active} title={item.path ?? undefined} disabled={history.busy}
+                  onClick={event => {
+                    event.currentTarget.closest<HTMLElement>('#project-list')?.hidePopover();
+                    if (active) return;
+                    const mostRecent = data.sessions.filter(s => s.projectId === item.id).sort(byDate)[0];
+                    void history.select({ projectId: item.id, sessionId: mostRecent?.id ?? null });
+                  }}>{item.name}</button>
+                {item.path && <>
+                  <button type="button" className="session-more" aria-label={`Действия: ${item.name}`}
+                    disabled={history.busy || !!history.runningId} popoverTarget={menuId}>⋯</button>
+                  <div id={menuId} className="session-actions" popover="auto">
+                    <button type="button" disabled={history.busy || !!history.runningId} onClick={() => edit('memory')}>
+                      Память проекта…{item.memory?.enabled ? ' ✓' : ''}</button>
+                    <button type="button" disabled={history.busy || !!history.runningId} onClick={() => edit('hide')}>Убрать из списка…</button>
+                  </div>
+                </>}
+              </div>;
+            })}
+            <button type="button" disabled={history.busy} onClick={event => {
+              event.currentTarget.parentElement?.hidePopover();
               void history.openProject();
-              return;
-            }
-            const mostRecent = data?.sessions.filter((item) => item.projectId === projectId).sort(byDate)[0];
-            void history.select({ projectId, sessionId: mostRecent?.id ?? null });
-          }}>
-            {!data && <option value="">Проекты</option>}
-            {data?.projects.map((item) => <option key={item.id} value={item.id} title={item.path ?? undefined}>{item.name}</option>)}
-            {project?.path && <option disabled={!!history.runningId} value="memory">Память проекта…{project.memory?.enabled ? ' ✓' : ''}</option>}
-            {project?.path && <option disabled={!!history.runningId} value="hide">Убрать из списка…</option>}
-            <option value="open-folder">+ Открыть папку…</option>
-          </select>
+            }}>+ Открыть папку…</button>
+          </div>
           <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
           <button type="button" disabled={history.busy} onClick={() => {
             setAccountView('chats');
@@ -554,7 +578,7 @@ function App() {
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />
 
-      {project?.path && projectAction && <ProjectDialog key={project.id} project={project} action={projectAction}
+      {actionProject?.path && projectAction && <ProjectDialog key={actionProject.id} project={actionProject} action={projectAction.action}
         busy={history.busy} error={history.error} save={history.changeProject} close={() => setProjectAction(undefined)} />}
       <SessionDialog
         action={sessionAction?.action}

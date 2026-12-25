@@ -178,6 +178,25 @@ it('persists only the last context snapshot of a multi-step run', async () => {
   expect(reopened.sessions[0].turns[0]).toMatchObject({ modelId: 'test', usage: { inputTokens: 25, outputTokens: 5 } });
 });
 
+it('edits and hides another folder without switching the active session', async () => {
+  const path = join(root, 'other');
+  await mkdir(path);
+  const { project: { id: projectId } } = await store.openProject(path);
+  const { project } = await store.openProject(root);
+  const session = await store.createSession(project.id);
+  const selection = { projectId: project.id, sessionId: session.id };
+  await store.select(selection);
+  const memory = { enabled: true, architecture: 'Other', conventions: '', progress: '', plans: '' };
+  await store.changeProject({ action: 'memory', projectId, memory });
+  expect((await store.load()).selection).toEqual(selection);
+  expect((await store.projectForSession(session.id)).memory).toBeUndefined();
+  await store.changeProject({ action: 'hide', projectId });
+  const state = await new WorkspaceStore(root, checkpointError).load();
+  expect(state.selection).toEqual(selection);
+  expect(state.projects.some(p => p.id === projectId)).toBe(false);
+  expect((await store.openProject(path)).project.memory).toEqual(memory);
+});
+
 it('hides only the folder shortcut and restores notes and sessions after restart', async () => {
   const path = join(root, 'demo');
   await mkdir(path);
