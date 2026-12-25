@@ -204,7 +204,8 @@ function App() {
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
-      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory).then((sent) => {
+      void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, mode === 'chat' ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
+        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine]).then((sent) => {
         if (!sent) return;
         setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
         attachments.remove(files);

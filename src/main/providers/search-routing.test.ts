@@ -8,6 +8,27 @@ import { polzaSearch } from './polza-search';
 import { plusVibeSearch } from './plusvibe-search';
 
 const local = { ...localRow(), id: 'local' };
+
+it('restores independent search limits and ignores corrupt values', () => {
+  const limits = read({ 'amadeus.search.limits.provider': '{"queries":2,"results":9}',
+    'amadeus.search.limits.duckduckgo': '{"queries":5,"results":10}', 'amadeus.search.limits.plusvibe': '{' }).limits;
+  expect(limits.provider).toEqual({ queries: 2, results: 9 });
+  expect(limits.duckduckgo).toEqual({ queries: 5, results: 10 });
+  expect(limits.plusvibe).toBeUndefined();
+});
+
+it('rejects invalid search budgets at the IPC boundary', () => {
+  const input = { sessionId: crypto.randomUUID(), runId: crypto.randomUUID(), prompt: 'test', modelId: 'm', mode: 'chat', webSearch: 'provider' };
+  for (const [queries, results] of [[6, 1], [1, 11], [0, 5], [1.5, 2], [1, 0]]) {
+    expect(startSessionChatSchema.safeParse({ ...input, searchLimits: { queries, results } }).success).toBe(false);
+  }
+  expect(startSessionChatSchema.parse({ ...input, searchLimits: { queries: 3, results: 8 } }).searchLimits?.queries).toBe(3);
+});
+
+it('passes both limits to the server search tool', () => {
+  expect(polzaSearch.configure([], { queries: 3, results: 8 })).toMatchObject({ max_tool_calls: 3,
+    tools: [{ parameters: { max_uses: 3, max_results: 8 } }] });
+});
 const cloud = { ...local, id: 'cloud', search: { name: 'Polza.ai', defaultMode: 'auto' as const } };
 const read = (values: Record<string, string>) => readSearchPreferences({ getItem: key => values[key] ?? null });
 

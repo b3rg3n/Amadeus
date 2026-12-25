@@ -201,10 +201,29 @@ it.each(['polza', 'plusvibe'] as const)('поиск в чате: изоляци�
     expect(first.stream_options.include_server_tool_events).toBe(true);
     expect(searchWeb).not.toHaveBeenCalled();
   } else {
-    expect(searchWeb).toHaveBeenCalledExactlyOnceWith('test', 'fixture-key', expect.any(AbortSignal));
+    expect(searchWeb).toHaveBeenCalledExactlyOnceWith('test', 'fixture-key', expect.any(AbortSignal), undefined, 5);
     expect(JSON.stringify(first)).not.toContain('fixture-key');
   }
   expect(JSON.stringify(second.tools)).not.toMatch(/polza:web_search|search_public_web/);
+});
+
+it.each([true, false])('поиск учитывает бюджет в пакете и останавливается при ошибке: %s', async failed => {
+  const execute = vi.fn(async (query: string, _signal: AbortSignal, limit?: number) =>
+    failed ? { error: 'HTTP 403' } : { query, results: [] });
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: ['a', 'b', 'c'].map((id, index) => ({
+      id, index, type: 'function', function: { name: 'search_public_web', arguments: JSON.stringify({ query: id }) },
+    })) } }))
+    .mockResolvedValueOnce(stream({ delta: { content: 'Готово.' }, finish_reason: 'stop' }));
+  const { runner, input, events } = fixture(fetchRequest);
+  runner.start(input, { ...fixtureConnection, searchLimits: { queries: 2, results: 7 } }, 'chat', undefined,
+    { kind: 'external', name: 'fixture', execute });
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(execute).toHaveBeenCalledTimes(failed ? 1 : 2);
+  expect(execute).toHaveBeenCalledWith('a', expect.any(AbortSignal), 7);
+  const next = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body));
+  expect(JSON.stringify(next.tools)).not.toContain('search_public_web');
+  expect(JSON.parse(next.messages.at(-1).content)).toHaveProperty('error');
 });
 
 it.each([true, false])('поиск требует согласия и выполняется не более одного раза: %s', async (enabled) => {
@@ -223,7 +242,7 @@ it.each([true, false])('поиск требует согласия и выпол
   const next = JSON.parse(String(fetchRequest.mock.calls[1][1]?.body)).messages;
   expect(JSON.parse(next.at(-1).content)).toHaveProperty('error');
   if (enabled) {
-    expect(searchWeb).toHaveBeenCalledExactlyOnceWith('Electron', 'fixture-key', expect.any(AbortSignal));
+    expect(searchWeb).toHaveBeenCalledExactlyOnceWith('Electron', 'fixture-key', expect.any(AbortSignal), undefined, 5);
     expect(JSON.parse(next.at(-2).content)).toEqual(result);
   } else {
     expect(searchWeb).not.toHaveBeenCalled();

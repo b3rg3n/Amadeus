@@ -8,18 +8,21 @@ export async function handleWeb(ctx: AgentContext, name: string, input: unknown)
   if (name === webSearchTool.function.name) {
     const search = run.search;
     if (!search || search.kind !== 'external') return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
-    if (run.searched) return JSON.stringify({ error: 'Один веб-поиск на сообщение. Используй уже полученные результаты.' });
+    if (run.searchFailed) return JSON.stringify({ error: 'Поиск остановлен после ошибки сервиса.' });
+    if (run.searchesUsed >= run.searchLimits.queries) return JSON.stringify({ error: 'Лимит веб-поиска исчерпан. Используй уже полученные результаты.' });
     const parsed = webSearchSchema.safeParse(input);
     if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
     try {
       const result = await ctx.invokeTool(ids, name, (runSignal) => {
-        run.searched = true;
-        ctx.activity(ids, `Поиск в интернете через ${search.name}`);
-        return search.execute(parsed.data.query, runSignal);
+        run.searchesUsed++;
+        ctx.activity(ids, `Поиск в интернете через ${search.name} · ${run.searchesUsed}/${run.searchLimits.queries}`);
+        return search.execute(parsed.data.query, runSignal, run.searchLimits.results);
       });
+      if ('error' in result) run.searchFailed = true;
       return JSON.stringify(result);
     } catch {
       signal.throwIfAborted();
+      run.searchFailed = true;
       return JSON.stringify({ error: `Не удалось выполнить поиск через ${search.name}.` });
     }
   }

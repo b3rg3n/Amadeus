@@ -4,16 +4,16 @@ import type { ChatCompletionTool } from 'openai/resources/chat/completions';
 export interface ExternalSearch {
   readonly kind: 'external';
   readonly name: string;
-  execute(query: string, signal: AbortSignal): Promise<
+  execute(query: string, signal: AbortSignal, maxResults?: number): Promise<
     | { query: string; results: { title: string; url: string; snippet: string }[] }
     | { error: string }
   >;
 }
 
-// Only offered on the first round. The server must enforce one use per request.
+// Only offered on the first round. The server must enforce the requested budget per request.
 export interface ServerSearch {
   readonly kind: 'server';
-  configure(tools: ChatCompletionTool[]): {
+  configure(tools: ChatCompletionTool[], limits?: import('../../shared/search-settings').SearchLimits): {
     tools: ChatCompletionTool[];
     max_tool_calls?: number;
     stream_options?: { include_usage: true; include_server_tool_events?: boolean };

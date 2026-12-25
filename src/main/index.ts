@@ -494,7 +494,7 @@ app.whenReady().then(async () => {
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, searchEngines);
-          chat.start(storedRequest, { ...connection, limits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start(storedRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => { void nameSession(key).catch(notifyHistoryError); }, plainChat);
         } catch (error) {
           discord.track(runId, 'error');

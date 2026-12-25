@@ -1,4 +1,4 @@
-import { searchEngineSchema } from './search-settings';
+import { searchLimitsSchema, searchEngineSchema } from './search-settings';
 import { providerErrors } from './provider-errors';
 import { z } from 'zod';
 import { attachmentsSchema } from './attachment';
@@ -26,7 +26,7 @@ export type UpdatePreferences = z.infer<typeof updatePreferencesSchema>;
 export const startSessionChatSchema = z.object({
   sharedHistory: z.boolean().optional(),
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
-  mode: chatModeSchema.optional(), webSearch: searchEngineSchema.optional(), autoApproval: autoApprovalSchema.optional(),
+  mode: chatModeSchema.optional(), webSearch: searchEngineSchema.optional(), searchLimits: searchLimitsSchema.optional(), autoApproval: autoApprovalSchema.optional(),
   modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
 }).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length))
   .refine(({ mode, webSearch }) => !webSearch || mode === 'web' || mode === 'chat');

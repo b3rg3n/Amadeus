@@ -35,7 +35,7 @@ function destination(href: string) {
   if (link.pathname === '/l/') return parseMessageLink(link.searchParams.get('uddg'));
 }
 
-function parseResults(query: string, html: string) {
+function parseResults(query: string, html: string, limit: number) {
   if (/anomaly-modal|challenge-form|anomaly\.js/i.test(html)) return blocked;
   const results = [];
   const seen = new Set<string>();
@@ -54,14 +54,14 @@ function parseResults(query: string, html: string) {
     if (!title || !url || url.length > 2048 || seen.has(url)) continue;
     results.push({ title, url, snippet });
     seen.add(url);
-    if (results.length === 5) break;
+    if (results.length === limit) break;
   }
   return results.length || empty ? { query, results } : { error: 'Не удалось разобрать выдачу DuckDuckGo.' };
 }
 
 export const duckDuckGoSearch: ExternalSearch = {
   kind: 'external', name: 'DuckDuckGo',
-  async execute(query, runSignal) {
+  async execute(query, runSignal, limit = 5) {
     runSignal.throwIfAborted();
     const signal = AbortSignal.any([runSignal, AbortSignal.timeout(15_000)]);
     const response = await fetch(endpoint, {
@@ -80,7 +80,7 @@ export const duckDuckGoSearch: ExternalSearch = {
         chunks.push(chunk);
       }
       signal.throwIfAborted();
-      return parseResults(query, Buffer.concat(chunks).toString('utf8'));
+      return parseResults(query, Buffer.concat(chunks).toString('utf8'), limit);
     } finally {
       await response.body?.cancel().catch(() => {});
     }

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseMessageLink } from '../../shared/message-link';
 import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
 
-const MAX_RESULTS = 5;
+
 const MAX_RESPONSE_BYTES = 128 * 1024;
 const endpoint = new URL('/v1/search', PLUSVIBE_PROFILE.baseURL);
 
@@ -31,11 +31,11 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-export async function requestPlusVibeSearch(query: string, key: string, runSignal: AbortSignal, fetchRequest = globalThis.fetch) {
+export async function requestPlusVibeSearch(query: string, key: string, runSignal: AbortSignal, fetchRequest = globalThis.fetch, limit = 5) {
   const response = await fetchRequest(endpoint, {
     method: 'POST', redirect: 'error', signal: AbortSignal.any([runSignal, AbortSignal.timeout(15_000)]),
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query, max_results: MAX_RESULTS, mode: 'turbo' }),
+    body: JSON.stringify({ query, max_results: limit, mode: 'turbo' }),
   });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
@@ -58,7 +58,7 @@ export async function requestPlusVibeSearch(query: string, key: string, runSigna
     if (!url || url.href.length > 2048 || !title || seen.has(url.href)) continue;
     seen.add(url.href);
     results.push({ title, url: url.href, snippet: entry.snippet.trim().slice(0, 1000) });
-    if (results.length === MAX_RESULTS) break;
+    if (results.length === limit) break;
   }
   return { query, results };
 }
@@ -66,12 +66,12 @@ export async function requestPlusVibeSearch(query: string, key: string, runSigna
 export function plusVibeSearch(loadKey: () => Promise<string | undefined>, request = requestPlusVibeSearch): ExternalSearch {
   return {
     kind: 'external', name: PLUSVIBE_PROFILE.name,
-    async execute(query, signal) {
+    async execute(query, signal, limit = 5) {
       signal.throwIfAborted();
       const key = await loadKey();
       signal.throwIfAborted();
       if (!key) return { error: 'PlusVibeAPI search requires a PlusVibeAPI key.' };
-      return request(query, key, signal);
+      return request(query, key, signal, undefined, limit);
     },
   };
 }

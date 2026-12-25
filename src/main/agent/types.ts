@@ -14,7 +14,9 @@ export type ActiveRun = {
   plainChat: boolean;
   projectTools?: ProjectTools;
   search: SearchStrategy;
-  searched: boolean;
+  searchLimits: import('../../shared/search-settings').SearchLimits;
+  searchesUsed: number;
+  searchFailed: boolean;
   autoApproval: AutoApproval;
 };
 

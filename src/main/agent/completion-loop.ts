@@ -15,7 +15,7 @@ import { executeTool } from './tool-executor';
 export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter, limits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
-    : run.mode === 'chat' || run.mode === 'web' ? (run.search && run.search.kind === 'external' && !run.searched ? [webFetchTool, webSearchTool] : [webFetchTool])
+    : run.mode === 'chat' || run.mode === 'web' ? (run.search && run.search.kind === 'external' ? [webFetchTool, webSearchTool] : [webFetchTool])
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
@@ -31,8 +31,8 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     let continuation = false;
     let receiving = false;
     const options = tools && {
-      messages, adapter,
-      tools: run.searched ? tools.filter(tool => tool !== webSearchTool) : tools,
+      messages, adapter, searchLimits: run.searchLimits,
+      tools: run.searchFailed || run.searchesUsed >= run.searchLimits.queries ? tools.filter(tool => tool !== webSearchTool) : tools,
       serverSearch: run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
     };
     for await (const event of stream(key, request, signal, undefined, baseURL, options, limits.responseSeconds)) {

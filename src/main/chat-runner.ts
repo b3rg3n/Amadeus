@@ -1,3 +1,4 @@
+import { DEFAULT_SEARCH, type SearchLimits } from '../shared/search-settings';
 import type { GenerationAdapter } from './providers/generation';
 import type { ChatActivity, ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
 import type { AutoApproval, ChatMode } from '../shared/chat-mode';
@@ -12,7 +13,7 @@ import { complete } from './agent/completion-loop';
 import { EditReview } from './agent/edit-review';
 import type { ActiveRun } from './agent/types';
 
-type ChatConnection = { limits?: import('../shared/run-limits').RunLimits; generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
+type ChatConnection = { searchLimits?: SearchLimits; limits?: import('../shared/run-limits').RunLimits; generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: ActiveRun;
@@ -37,7 +38,8 @@ export class ChatRunner {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
     const run: ActiveRun = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
-      search: !plainChat && (mode === 'web' || mode === 'chat') && search, searched: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
+      search: !plainChat && (mode === 'web' || mode === 'chat') && search,
+      searchLimits: connection.searchLimits ?? DEFAULT_SEARCH, searchesUsed: 0, searchFailed: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
     this.active = run;
     void this.run(request, run, connection, onDone);
   }

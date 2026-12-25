@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DEFAULT_SEARCH, limitsKey, SEARCH_MAX } from '../../shared/search-settings';
 import type { ConnectionProfile } from '../../shared/connections';
 import { allowedSearch, permissionKey, searchEngineSchema, type SearchPreferences } from '../../shared/search-settings';
 
@@ -10,6 +11,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
   function save(next: SearchPreferences) {
     try {
       if (next.engine !== engine) localStorage.setItem('amadeus.search.engine', next.engine);
+      else if (engine !== 'off' && next.limits !== value.limits) localStorage.setItem(limitsKey(engine), JSON.stringify(next.limits[engine]));
       else localStorage.setItem('amadeus.search', JSON.stringify(next.permissions));
       setError(false);
     } catch { setError(true); }
@@ -19,7 +21,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
   return <div className="settings-api-card">
     <h3>Веб-поиск в чате</h3>
     <label>Поисковый движок
-      <select disabled={disabled} value={engine} onChange={event => save({ permissions,
+      <select disabled={disabled} value={engine} onChange={event => save({ ...value,
         engine: searchEngineSchema.safeParse(event.target.value).data ?? 'off' })}>
         <option value="off">Отключён для всех подключений</option>
         <option value="provider">По настройкам провайдера</option>
@@ -28,7 +30,17 @@ export function SearchSettings({ rows, value, change, disabled }: {
       </select>
     </label>
     {engine !== 'off' && <>
-      <p>До одного поиска на сообщение. Модель решает, когда искать. Разрешения сохраняются отдельно для каждого движка.</p>
+      {(['queries', 'results'] as const).map(field => {
+        const limits = value.limits[engine] ?? DEFAULT_SEARCH;
+        return <label key={field}>
+          {field === 'queries' ? 'Максимум поисков на сообщение' : 'Максимум результатов одного поиска'}
+          <select disabled={disabled} value={limits[field]} onChange={event => save({ ...value,
+            limits: { ...value.limits, [engine]: { ...limits, [field]: Number(event.target.value) } } })}>
+            {Array.from({ length: SEARCH_MAX[field] }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+          </select>
+        </label>;
+      })}
+      <p>Модель решает, когда искать. Лимиты сохраняются отдельно для каждого варианта поиска. Сервис может вернуть меньше результатов.</p>
       {engine === 'duckduckgo'
         ? <p>Поисковая фраза отправляется с этого компьютера в DuckDuckGo, в том числе из локального чата. HTML-поиск может потребовать проверку в браузере.</p>
         : <p>Поиск может быть платным.</p>}
@@ -40,7 +52,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
         if (!id || (engine === 'provider' && !row.search)) return null;
         return <div key={id}>
           <label><input type="checkbox" disabled={disabled || row.unavailable} checked={!!allowedSearch(value, row)}
-            onChange={event => save({ engine, permissions: { ...permissions,
+            onChange={event => save({ ...value, permissions: { ...permissions,
               [permissionKey(engine, id)]: event.target.checked ? 'auto' : 'off' } })} />
             {row.name} → {engine === 'provider' ? row.search?.name : engine === 'duckduckgo' ? 'DuckDuckGo' : 'PlusVibeAPI'}</label>
           {engine === 'provider' && row.search?.hint && <p>{row.search.hint}</p>}

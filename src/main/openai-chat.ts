@@ -12,6 +12,7 @@ interface ToolRound {
   tools: ChatCompletionTool[];
   adapter?: GenerationAdapter;
   serverSearch?: ServerSearch;
+  searchLimits?: import('../shared/search-settings').SearchLimits;
 }
 
 type StreamEvent = Extract<ChatEvent, { type: 'text' | 'usage' }>
@@ -55,7 +56,7 @@ export async function* streamOpenAIChat(
     messages: round?.messages ?? messages.map(toCompletionMessage),
     stream: true, stream_options: { include_usage: true },
     ...(round && { tools: round.tools, tool_choice: 'auto' }),
-    ...(round?.serverSearch?.configure(round.tools)),
+    ...(round?.serverSearch?.configure(round.tools, round.searchLimits)),
   }, { signal }).withResponse();
   const warning = round?.adapter?.warning?.(response.headers);
   if (warning) yield { type: 'toolWarning', text: warning };
