@@ -1,0 +1,73 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { z } from 'zod';
+import type { Snapshot } from '../shared/account-data';
+
+// Store only progress, never a second copy of prompts or answers.
+const progress = z.object({
+  enabled: z.boolean(),
+  chats: z.record(z.uuid(), z.object({
+    count: z.int().positive(), last: z.uuid(), pending: z.boolean(), error: z.string().optional(),
+  })),
+});
+type Progress = z.infer<typeof progress>;
+type Chat = Pick<Snapshot, 'turns'>;
+
+export class ChatSync {
+  private value: Progress;
+  constructor(private readonly path: string) {
+    this.value = existsSync(path) ? progress.parse(JSON.parse(readFileSync(path, 'utf8'))) : { enabled: true, chats: {} };
+  }
+
+  private save(next: Progress) {
+    writeFileSync(this.path + '.tmp', JSON.stringify(next), { mode: 0o600 });
+    renameSync(this.path + '.tmp', this.path);
+    this.value = next;
+  }
+
+  get enabled() { return this.value.enabled; }
+  get tracked() {
+    return Object.fromEntries(Object.entries(this.value.chats).map(([id, c]) => [id, c.last]));
+  }
+  get pending() { return Object.keys(this.value.chats).filter(id => this.value.chats[id].pending); }
+  get error() { return Object.values(this.value.chats).find(c => c.error)?.error; }
+
+  toggle(enabled: boolean) {
+    const chats = { ...this.value.chats };
+    if (!enabled) for (const [id, c] of Object.entries(chats)) {
+      if (c.pending || c.error) delete chats[id];
+    }
+    this.save({ enabled, chats });
+  }
+
+  track(id: string, { turns }: Chat, pending = false) {
+    const entry = { count: turns.length, last: turns[turns.length - 1].runId, pending };
+    const chats = { ...this.value.chats };
+    delete chats[id];
+    chats[id] = entry;
+    this.save({ ...this.value, chats });
+  }
+
+  // Local history is append-only. Never include a gap (offline account, disabled sync,
+  // different user or pre-existing local chat) without an explicit manual upload.
+  accepts(id: string, { turns }: Chat, runId?: string) {
+    const previous = this.value.chats[id];
+    if (!this.enabled || !turns.length || previous?.error) return false;
+    if (!runId) return previous?.pending && previous.count === turns.length && previous.last === turns.at(-1)?.runId;
+    return turns.at(-1)?.runId === runId && (previous
+      ? previous.count === turns.length - 1 && previous.last === turns.at(-2)?.runId
+      : turns.length === 1);
+  }
+
+  // A newer local turn may already be saved but not yet processed by the sync queue.
+  pauseRetry(id: string) {
+    const entry = { ...this.value.chats[id], pending: false };
+    this.save({ ...this.value, chats: { ...this.value.chats, [id]: entry } });
+  }
+
+  stop(id: string, error?: string) {
+    const chats = { ...this.value.chats };
+    if (error && chats[id]) chats[id] = { ...chats[id], pending: false, error };
+    else delete chats[id];
+    this.save({ ...this.value, chats });
+  }
+}

@@ -320,6 +320,7 @@ app.whenReady().then(async () => {
   });
 
   let runBilling: BillingSession | undefined;
+  let syncAfterSave: ReturnType<typeof account.beginRun> | undefined;
   const chat = new ChatRunner((event) => {
     const saved = workspace.recordEvent(event);
     if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'editPreview' || event.type === 'editOutcome') {
@@ -329,6 +330,9 @@ app.whenReady().then(async () => {
       discord.track(event.runId, event.type);
       if (runBilling === billing) billing?.service.afterChat();
       runBilling = undefined;
+      const onSaved = syncAfterSave;
+      syncAfterSave = undefined;
+      if (event.type === 'done' && onSaved) void saved.then(() => onSaved(), () => {});
       void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
@@ -498,6 +502,7 @@ app.whenReady().then(async () => {
             publishTitle(sessionId, title);
           }
         }
+        syncAfterSave = account.beginRun(sessionId, runId);
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, searchEngines);

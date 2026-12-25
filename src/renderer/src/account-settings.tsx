@@ -50,6 +50,17 @@ export function AccountSettings({ onUser, ...props }: TransferProps & { onUser: 
     {state?.signedIn && <>
       {user && <>
         <p><b>{user.name}</b> · {user.email}{user.isAdmin && ' · Администратор'}</p>
+        {state.sync && <>
+          <label className="sync-toggle"><input type="checkbox" checked={state.sync.enabled}
+            onChange={e => void run({ action: 'auto-sync', enabled: e.currentTarget.checked })} />
+            Автосинхронизация чатов на этом устройстве</label>
+          <p>После каждого ответа в облако сохраняются название, текст диалога и ID запуска, модели и провайдера. В ответах могут быть фрагменты файлов. Вложения и журнал инструментов остаются на устройстве.</p>
+          <p>Для старых чатов и переписок, продолженных без синхронизации, сначала сохрани чат вручную в разделе «Данные на сервере».</p>
+          {state.sync.enabled && props.current && state.sync.tracked[props.current.id] !== props.current.turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim()).at(-1)?.runId &&
+            <p role="status">Текущий чат пока не синхронизируется.</p>}
+          {!!state.sync.pending && <p role="status">Чатов в очереди: {state.sync.pending}. Повторим отправку автоматически. Отключение очистит очередь.</p>}
+          {state.sync.error && <p role="alert">{state.sync.error}</p>}
+        </>}
         <ServerData {...props} key={user.email} send={request => run({ action: 'data', request })} />
         <button onClick={() => run({ action: 'sessions' })}>Активные сессии</button>
         {state.sessions?.map(s => <p key={s.createdAt}>

@@ -1626,6 +1626,8 @@ select option:disabled {
 .account-card details, .account-card form { margin: 14px 0; }
 .account-card summary { cursor: pointer; }
 .account-card { min-width: 0; }
+.account-card label.sync-toggle { display: flex; align-items: center; cursor: pointer; max-width: none; }
+.account-card .sync-toggle input { width: 18px; height: 18px; flex: none; }
 .server-data { overflow-wrap: anywhere; }
 .server-data article { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .server-data textarea { resize: vertical; font: inherit; }

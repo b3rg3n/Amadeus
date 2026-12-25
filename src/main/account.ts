@@ -4,6 +4,8 @@ import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'nod
 import { z } from 'zod';
 import { avatarPixels, command, profile, sessions, type AccountState } from '../shared/account';
 
+import { ChatSync } from './chat-sync';
+
 const avatarRoute = '/media/avatar';
 
 const pair = z.object({ access_token: z.string().min(1), refresh_token: z.string().length(43), expires_in: z.number() });
@@ -23,11 +25,24 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   let expires = 0;
   let user: AccountState['user'];
   let queue = Promise.resolve();
+  let sync: ChatSync | undefined;
+  let owner: string | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let syncError: string | undefined;
+
+  function resetSync() {
+    clearTimeout(retry);
+    retry = undefined;
+    sync = undefined;
+    owner = undefined;
+    syncError = undefined;
+  }
 
   function forget() {
     rmSync(file, { force: true });
     access = '';
     user = undefined;
+    resetSync();
   }
 
   async function request(path: string, body?: unknown, token?: string, method = body ? 'POST' : 'GET') {
@@ -86,16 +101,13 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         const copy = snapshot.safeParse(await authorized(`/sessions/${input.id}/snapshot`));
         if (!copy.success) throw new Notice('Сервер вернул неподдерживаемый формат чата.');
         const imported = await workspace.importChat(copy.data).catch(() => { throw new Notice('Не удалось записать чат на диск.'); });
+        sync?.track(imported.id, copy.data);
         return { imported };
       }
       const local = await workspace.exportChat(input.id).catch(() => { throw new Notice('Не удалось прочитать чат.'); });
-      if (!local.turns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
-      const copy = snapshot.safeParse(local);
-      if (!copy.success) throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
-      const { syncKey, ...body } = copy.data;
-      if (Buffer.byteLength(JSON.stringify(body)) > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
-      await authorized(`/sessions/sync/${syncKey}`, body, 'PUT');
-      return { uploaded: body.turns.length, skipped: local.skipped };
+      await upload(local);
+      sync?.track(input.id, local);
+      return { uploaded: local.turns.length, skipped: local.skipped };
     }
     if (input.op === 'profile') {
       if (!input.body) return { profile: fields.parse(await authorized('/profile')) };
@@ -117,8 +129,64 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     return {};
   }
 
+  async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>) {
+    if (!local.turns.length) throw new Notice('Нет завершённых текстовых пар для отправки.');
+    const copy = snapshot.safeParse(local);
+    if (!copy.success) throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
+    const { syncKey, ...body } = copy.data;
+    if (Buffer.byteLength(JSON.stringify(body)) > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
+    await authorized(`/sessions/sync/${syncKey}`, body, 'PUT');
+  }
+
+  function scheduleRetry(delay = 30000) {
+    if (!sync?.pending.length || retry || !workspace) return;
+    retry = setTimeout(() => {
+      retry = undefined;
+      const id = sync?.pending[0];
+      if (id) void enqueueSync(sync, id);
+    }, delay);
+    retry.unref();
+  }
+
+  function enqueueSync(source: ChatSync | undefined, id: string, runId?: string) {
+    queue = queue.then(async () => {
+      if (!source?.enabled || source !== sync || !workspace || !existsSync(file)) return;
+      // A manual upload or newer turn can complete while a retry waits in the account queue.
+      if (!runId && !source.pending.includes(id)) return;
+      const local = await workspace.exportChat(id).catch(() => undefined);
+      if (!local || !source.accepts(id, local, runId)) {
+        if (!runId) {
+          if (!local) source.stop(id);
+          else source.pauseRetry(id);
+        }
+        return;
+      }
+      source.track(id, local, true);
+      try {
+        await upload(local);
+        source.track(id, local);
+        syncError = undefined;
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 401) return forget();
+        if (error instanceof Notice) source.stop(id, error.message);
+        else if (error instanceof HttpError && error.status < 500 && ![408, 429].includes(error.status)) {
+          source.stop(id, error.status === 409
+            ? 'Истории разошлись. Открой серверную копию отдельно.'
+            : `Не удалось сохранить чат (HTTP ${error.status}). Попробуй сохранить вручную.`);
+        } else {
+          // Keep the failed item behind other pending chats.
+          scheduleRetry();
+          return;
+        }
+      }
+    }).catch(() => { syncError = 'Не удалось сохранить состояние синхронизации.'; })
+      .finally(() => scheduleRetry(syncError ? 30000 : 1000));
+    return queue;
+  }
+
   function state(message?: string): AccountState {
-    return { signedIn: existsSync(file), user, message };
+    return { signedIn: existsSync(file), user, message: message ?? syncError,
+      sync: sync && { enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } };
   }
 
   async function execute(input: unknown): Promise<AccountState> {
@@ -134,7 +202,12 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         if (existsSync(file)) return state('Сначала выйди из аккаунта.');
         await issue(action, values);
       } else if (!existsSync(file)) return state();
-      else if (parsed.data.action === 'avatar') {
+      else if (parsed.data.action === 'auto-sync') {
+        if (!sync) return state('Сначала открой профиль.');
+        sync.toggle(parsed.data.enabled);
+        syncError = undefined;
+        return state();
+      } else if (parsed.data.action === 'avatar') {
         if (!user) return state('Сначала открой профиль.');
         const { pixels } = parsed.data;
         if (pixels) await authorized(avatarRoute, { pixels }, 'PUT');
@@ -153,6 +226,15 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       }
       const me = await authorized('me');
       user = profile.parse(me);
+      const id = z.uuid().safeParse(me.id);
+      if (workspace && id.success && owner !== id.data) {
+        resetSync();
+        try {
+          sync = new ChatSync(`${file}.${id.data}.sync.json`);
+          owner = id.data;
+          scheduleRetry(1000);
+        } catch { syncError = 'Не удалось прочитать настройки. Автосинхронизация приостановлена.'; }
+      }
       if (me.avatar === `/api/v1${avatarRoute}`) {
         const image = await authorized(avatarRoute);
         user.pixels = avatarPixels.parse(image.pixels);
@@ -179,9 +261,14 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   }
 
   // Serialize rotation and logout so late responses cannot revive a closed session.
-  return (input: unknown) => {
+  function call(input: unknown) {
     const result = queue.then(() => execute(input)).catch(() => state('Ошибка локального хранилища.'));
     queue = result.then(() => {});
     return result;
-  };
+  }
+  function beginRun(id: string, runId: string) {
+    const source = sync?.enabled ? sync : undefined;
+    return () => enqueueSync(source, id, runId);
+  }
+  return Object.assign(call, { beginRun });
 }

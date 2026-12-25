@@ -110,6 +110,70 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }); fetchApi.mockRe
 const pair = () => Response.json({ access_token: 'test', refresh_token: 'a'.repeat(43), expires_in: 900 });
 const me = () => Response.json({ email: 'a@example.org', name: 'A', isAdmin: false, extra: 'private' });
 
+async function syncFixture() {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const store = new WorkspaceStore(dir, vi.fn());
+  const call = createAccount(true, store);
+  const owner = randomUUID();
+  const profile = (id = owner) => Response.json({ id, name: 'A', email: 'a@example.org', isAdmin: false });
+  const login = { action: 'login', email: 'a@example.org', password: 'test-password' };
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile());
+  expect((await call(login)).sync?.enabled).toBe(true);
+  const { id } = await store.createSession(LOCAL_PROJECT_ID);
+  async function turn() {
+    const runId = randomUUID();
+    const ids = { sessionId: id, runId };
+    const finish = call.beginRun(id, runId);
+    await store.beginChat({ ...ids, prompt: 'Hello', modelId: 'M' });
+    await store.recordEvent({ ...ids, type: 'text', text: 'Hi' });
+    await store.recordEvent({ ...ids, type: 'done' });
+    return finish;
+  }
+  const toggle = (enabled: boolean) => call({ action: 'auto-sync', enabled });
+  return { call, toggle, turn, store, id, profile, login };
+}
+
+it('syncs completed chats by default, persists opt-out and never backfills private turns automatically', async () => {
+  const { call, turn, toggle, store, id, profile } = await syncFixture();
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await (await turn())();
+  expect(fetchApi.mock.calls.at(-1)![0]).toContain(`/sessions/sync/${id}`);
+  expect((await toggle(false)).sync?.enabled).toBe(false);
+  await (await turn())();
+  expect(fetchApi).toHaveBeenCalledTimes(3);
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile());
+  expect((await createAccount(true, store)({ action: 'me' })).sync?.enabled).toBe(false);
+  await toggle(true);
+  await (await turn())();
+  expect(fetchApi).toHaveBeenCalledTimes(5);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ action: 'data', request: { op: 'upload', id } })).data?.uploaded).toBe(3);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  await (await turn())();
+  fetchApi.mockResolvedValueOnce(profile());
+  expect((await call({ action: 'me' })).sync?.error).toContain('Истории разошлись');
+});
+
+it('retries transient failures without a new message and drops callbacks across account changes', async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, turn, profile, login } = await syncFixture();
+    fetchApi.mockRejectedValueOnce(new Error('offline'));
+    await (await turn())();
+    fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await vi.advanceTimersByTimeAsync(30000);
+    fetchApi.mockResolvedValueOnce(profile());
+    expect((await call({ action: 'me' })).sync?.pending).toBe(0);
+    expect(fetchApi.mock.calls[3][0]).toBe(fetchApi.mock.calls[2][0]);
+    const finish = await turn();
+    await call({ action: 'forget' });
+    fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile(randomUUID()));
+    await call(login);
+    await finish();
+    expect(fetchApi).toHaveBeenCalledTimes(7);
+  } finally { vi.useRealTimers(); }
+});
+
 it('stays local without a session and rejects unsupported IPC actions', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const call = createAccount();
