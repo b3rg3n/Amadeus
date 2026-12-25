@@ -133,6 +133,22 @@ async function syncFixture() {
   return { call, toggle, turn, store, id, profile, login };
 }
 
+it('guards batch uploads by owner and last completed turn, and allows manual sync while opted out', async () => {
+  const { call, turn, toggle, store, id } = await syncFixture();
+  const owner = (await toggle(false)).sync!.owner;
+  await (await turn())();
+  const last = (await store.exportChat(id)).turns[0].runId;
+  const item = { action: 'batch-upload', owner, id, last };
+  const before = fetchApi.mock.calls.length;
+  expect((await call({ ...item, owner: randomUUID() })).batchResult).toBeUndefined();
+  expect((await call({ ...item, last: randomUUID() })).batchResult).toBe('changed');
+  expect(fetchApi).toHaveBeenCalledTimes(before);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call(item)).batchResult).toBe('conflict');
+  expect(await call(item)).toMatchObject({ batchResult: 'saved', sync: { enabled: false, tracked: { [id]: last } } });
+});
+
 it('syncs completed chats by default, persists opt-out and never backfills private turns automatically', async () => {
   const { call, turn, toggle, store, id, profile } = await syncFixture();
   fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));

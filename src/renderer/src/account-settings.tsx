@@ -1,10 +1,55 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { Session } from '../../shared/workspace';
 import { ServerData, type TransferProps } from './server-data';
 import type { AccountCommand, AccountState } from '../../shared/account';
 
 import { AvatarEditor } from './avatar';
 
-export function AccountSettings({ onUser, ...props }: TransferProps & { onUser: (user: AccountState['user']) => void }) {
+export function AccountSettings({ onUser, chats, ...props }: TransferProps & { chats: Session[]; onUser: (user: AccountState['user']) => void }) {
+  const stop = useRef(false);
+  useEffect(() => () => { stop.current = true; }, []);
+  const [plan, setPlan] = useState<{ owner: string; items: { id: string; last: string; title: string }[] }>();
+  const [progress, setProgress] = useState<string>();
+  const [summary, setSummary] = useState<string>();
+
+  function prepare(owner: string) {
+    const items = chats.flatMap(({ id, title, turns }) => {
+      const last = turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim()).at(-1)?.runId;
+      return last ? [{ id, title, last }] : [];
+    });
+    setSummary(items.length ? undefined : 'Нет чатов с завершёнными текстовыми ответами.');
+    setPlan(items.length ? { owner, items } : undefined);
+  }
+
+  async function sendAll({ owner, items }: NonNullable<typeof plan>) {
+    stop.current = false;
+    setBusy(true);
+    setPlan(undefined);
+    setConfirm(undefined);
+    const failed: string[] = [];
+    let saved = 0;
+    let reason = '';
+    try {
+      for (const [i, { id, last, title }] of items.entries()) {
+        if (stop.current) { reason = 'Остановлено.'; break; }
+        setProgress(`Синхронизация: ${i + 1} из ${items.length}`);
+        const result = await window.amadeus.account({ action: 'batch-upload', owner, id, last });
+        setState(result);
+        onUser(result.user);
+        if (!result.batchResult) { reason = result.message ?? 'Синхронизация прервана.'; break; }
+        if (result.batchResult === 'saved') saved++;
+        else {
+          const why = { conflict: 'конфликт', changed: 'изменён или недоступен', invalid: 'формат или размер' };
+          failed.push(`${title} (${why[result.batchResult]})`);
+        }
+      }
+    } catch { reason = 'Ошибка связи с приложением.'; }
+    finally {
+      setSummary(`Синхронизировано: ${saved} из ${items.length}. ${reason} ${failed.length ? 'Пропущены: ' + failed.join(', ') : ''}`);
+      setProgress(undefined);
+      setBusy(false);
+    }
+  }
   const [state, setState] = useState<AccountState>();
   const [busy, setBusy] = useState(true);
   const [register, setRegister] = useState(false);
@@ -25,7 +70,10 @@ export function AccountSettings({ onUser, ...props }: TransferProps & { onUser: 
   }
   useEffect(() => { void run({ action: 'me' }); }, []);
   const user = state?.user;
-  return <fieldset disabled={busy} className="settings-api-card account-card">
+  return <>
+    {progress && <div><p role="status">{progress}</p>
+      <button type="button" onClick={() => { stop.current = true; }}>Остановить после текущего чата</button></div>}
+    <fieldset disabled={busy} className="settings-api-card account-card">
     {user && <AvatarEditor user={user} save={pixels => void run({ action: 'avatar', pixels })} />}
     <p role="status">{busy ? 'Подключение…' : state?.message}</p>
     {state && !state.signedIn && <>
@@ -55,7 +103,12 @@ export function AccountSettings({ onUser, ...props }: TransferProps & { onUser: 
             onChange={e => void run({ action: 'auto-sync', enabled: e.currentTarget.checked })} />
             Автосинхронизация чатов на этом устройстве</label>
           <p>После каждого ответа в облако сохраняются название, текст диалога и ID запуска, модели и провайдера. В ответах могут быть фрагменты файлов. Вложения и журнал инструментов остаются на устройстве.</p>
-          <p>Для старых чатов и переписок, продолженных без синхронизации, сначала сохрани чат вручную в разделе «Данные на сервере».</p>
+          {plan && plan.owner === state.sync.owner ? <div>
+            <p>Отправить в {user.email} чаты из всех проектов ({plan.items.length}), включая переписки без входа, при выключенной синхронизации и под другими аккаунтами на этом устройстве? Сохранятся только завершённые текстовые пары. Закрытие окна остановит очередь.</p>
+            <button type="button" onClick={() => void sendAll(plan)}>Отправить все</button>
+            <button type="button" onClick={() => setPlan(undefined)}>Отмена</button>
+          </div> : <button type="button" onClick={() => prepare(state.sync!.owner)}>Синхронизировать все чаты</button>}
+          {summary && <p role="status">{summary}</p>}
           {state.sync.enabled && props.current && state.sync.tracked[props.current.id] !== props.current.turns.filter(t => t.status === 'done' && t.prompt.trim() && t.answer.trim()).at(-1)?.runId &&
             <p role="status">Текущий чат пока не синхронизируется.</p>}
           {!!state.sync.pending && <p role="status">Чатов в очереди: {state.sync.pending}. Повторим отправку автоматически. Отключение очистит очередь.</p>}
@@ -89,5 +142,5 @@ export function AccountSettings({ onUser, ...props }: TransferProps & { onUser: 
         <button onClick={() => run({ action: confirm })}>Подтвердить</button>
         <button onClick={() => setConfirm(undefined)}>Отмена</button></div>}
     </>}
-  </fieldset>;
+  </fieldset></>;
 }

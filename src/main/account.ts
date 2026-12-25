@@ -186,7 +186,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
   function state(message?: string): AccountState {
     return { signedIn: existsSync(file), user, message: message ?? syncError,
-      sync: sync && { enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } };
+      sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } : undefined };
   }
 
   async function execute(input: unknown): Promise<AccountState> {
@@ -202,7 +202,22 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         if (existsSync(file)) return state('Сначала выйди из аккаунта.');
         await issue(action, values);
       } else if (!existsSync(file)) return state();
-      else if (parsed.data.action === 'auto-sync') {
+      else if (parsed.data.action === 'batch-upload') {
+        const { id, last } = parsed.data;
+        if (!workspace || !sync || parsed.data.owner !== owner) return state('Аккаунт изменился. Проверь профиль.');
+        const local = await workspace.exportChat(id).catch(() => undefined);
+        if (!local || local.turns.at(-1)?.runId !== last) return { ...state(), batchResult: 'changed' };
+        try {
+          await upload(local);
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) return { ...state(), batchResult: 'conflict' };
+          if (error instanceof Notice || (error instanceof HttpError && [400, 413].includes(error.status)))
+            return { ...state(), batchResult: 'invalid' };
+          throw error;
+        }
+        sync.track(id, local);
+        return { ...state(), batchResult: 'saved' };
+      } else if (parsed.data.action === 'auto-sync') {
         if (!sync) return state('Сначала открой профиль.');
         sync.toggle(parsed.data.enabled);
         syncError = undefined;
