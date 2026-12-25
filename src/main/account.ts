@@ -25,7 +25,8 @@ import type { WorkspaceStore } from './workspace-store';
 import { snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
-  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'>) {
+  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'>,
+  confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string) => Promise<string | undefined>) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
   const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
   let access = '';
@@ -139,6 +140,19 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     }
   }
   async function data(input: DataCommand): Promise<AccountData> {
+    if (input.op === 'copy-key') {
+      const { service } = input;
+      if (!user || input.owner !== owner || !confirmCopy) throw new Notice('Проверь аккаунт.');
+      const key = await confirmCopy(service, user.email, origin);
+      if (!key || owner !== input.owner) throw new Notice('Копирование отменено или ключ недоступен.');
+      const name = service === 'polza' ? 'Polza.ai' : 'PlusVibeAPI';
+      return data({ op: 'save', target: { kind: 'providers', body: { name, service, key } } });
+    }
+    if (input.op === 'inspect') {
+      const value = await authorized(`/providers/${input.id}/${input.resource}`);
+      return input.resource === 'models' ? z.object({ models: z.array(z.string().max(1024)).max(5000) }).parse(value)
+        : z.object({ rub: z.number() }).parse(value);
+    }
     if (input.op === 'upload' || input.op === 'download') {
       if (!workspace) throw new Notice('История недоступна.');
       if (input.op === 'download') {
@@ -318,6 +332,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         user = { ...user, pixels: pixels ?? undefined };
         return state();
       } else if (parsed.data.action === 'data') {
+        if (parsed.data.owner && parsed.data.owner !== owner) return state('Аккаунт изменился.');
         const result = await data(parsed.data.request);
         return { ...state(), data: result };
       } else if (action === 'sessions') {
@@ -359,6 +374,8 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
             return state('Сессия завершена. Войди заново.');
           case 403: return state(action === 'register' ? 'Регистрация отключена.' : 'Доступ запрещён.');
           case 404: return state('Запись или метод API не найдены. Обнови данные.');
+          case 422: return state('Провайдер отклонил доступ или ключ недоступен. Проверь сервис и ключ.');
+          case 502: case 504: return state('Нет ответа от сервиса или формат ответа не поддерживается.');
           case 413: return state('Превышен размер запроса.');
           case 409: return state(action === 'data' ? 'Истории разошлись или копия защищена от изменений. Открой серверную версию отдельно.' : 'Эта почта уже зарегистрирована.');
           case 400: return state('Проверь данные запроса.');

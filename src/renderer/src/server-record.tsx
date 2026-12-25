@@ -15,7 +15,9 @@ export function RecordForm({ target, row, save, cancel }: {
       case 'artifacts': return save({ op: 'save', id, target: { ...target, body: { name, path: get('path'), visibility: Number(get('visibility')) } } });
       case 'providers': {
         const key = values.has('clear') ? '' : get('key') || undefined;
-        return save({ op: 'save', id, target: { ...target, body: { name, key } } });
+        const value = row && 'hasKey' in row && row.service ? row.service : get('service');
+        const service = value === 'plusvibe' || value === 'polza' ? value : undefined;
+        return save({ op: 'save', id, target: { ...target, body: { name, key, service } } });
       }
     }
   }}>
@@ -32,6 +34,11 @@ export function RecordForm({ target, row, save, cancel }: {
       </select></label>
     </>}
     {target.kind === 'providers' && <>
+      <label>Сервис для ключа<select name="service" defaultValue={row && 'hasKey' in row ? row.service ?? '' : ''}
+        disabled={!!(row && 'hasKey' in row && row.service)}>
+        <option value="">Только хранение</option><option value="plusvibe">PlusVibeAPI</option><option value="polza">Polza.ai</option>
+      </select></label>
+      {row && 'hasKey' in row && !row.service && <p>Для привязки к сервису введи ключ заново. Без выбора сервиса можно просто переименовать запись.</p>}
       <label>Новый ключ для отправки на сервер (необязательно)<input name="key" type="password" autoComplete="new-password" maxLength={8192} /></label>
       {row && 'hasKey' in row && row.hasKey && <label><input name="clear" type="checkbox" />Удалить сохранённый ключ</label>}
     </>}

@@ -1,3 +1,4 @@
+import { CloudProviders } from './cloud-providers';
 import { MemoryCards } from './memory-card';
 import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
@@ -692,6 +693,8 @@ function App() {
               {providerError && <p role="alert">{providerError}</p>}
             </div>
             {settingsTab === 'api' && <div className="settings-api-connections">
+              {account?.sync && <CloudProviders key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled} />}
+              <h4>На этом устройстве</h4>
               {connections.map(row => <ConnectionSettings key={`${row.slot}:${row.id}:${row.name}:${row.baseURL}`}
                 row={row} disabled={apiDisabled} setBusy={setConnectionBusy} onSaved={async (next, removed) => {
                   setConnections(rows => rows.map(item => item.slot === next.slot ? next : item));

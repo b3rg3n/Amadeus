@@ -1704,3 +1704,17 @@ select option:disabled {
 }
 .account-card button { margin: 4px 6px 4px 0; }
 .account-card [role=status]:empty { display: none; }
+
+.settings-api-connections fieldset.server-data {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 10px;
+}
+.settings-api-connections .server-data button { margin: 4px 6px 4px 0; }
+.settings-api-connections .server-data label { display: grid; gap: 4px; margin: 8px 0; }
+.settings-api-connections .server-data input:not([type='checkbox']) {
+  color: inherit; background: var(--background-fill); border: 1px solid var(--border);
+  padding: 8px; border-radius: 6px; max-width: 100%; min-width: 0;
+}
+.settings-api-connections > h4 { margin: 10px 14px 0; }

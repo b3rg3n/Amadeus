@@ -17,7 +17,7 @@ export const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('auto-sync'), enabled: z.boolean() }),
   z.object({ action: z.literal('batch-upload'), owner: z.uuid(), id: z.uuid(), last: z.uuid() }),
   z.object({ action: z.literal('avatar'), pixels: avatarPixels.nullable() }),
-  z.object({ action: z.literal('data'), request: dataCommand }),
+  z.object({ action: z.literal('data'), owner: z.uuid().optional(), request: dataCommand }),
   z.object({ action: z.literal('login'), ...credentials }),
   z.object({ action: z.literal('register'), ...credentials, name: z.string().trim().min(1).max(80) }),
   z.object({ action: z.literal('change-password'), currentPassword: password, newPassword: password }),

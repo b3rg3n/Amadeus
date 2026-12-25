@@ -400,3 +400,19 @@ it('keeps the account prompt independent of facts and restricted to chat and age
   await next({ action: 'forget' });
   expect(next.prompt('agent')).toBe('');
 });
+
+it('isolates cloud models, balance and errors from local credentials', async () => {
+  const { call, owner } = await syncFixture();
+  const id = randomUUID();
+  const request = { op: 'inspect', resource: 'models', id };
+  const before = fetchApi.mock.calls.length;
+  await call({ action: 'data', request, owner: randomUUID() });
+  expect(fetchApi.mock.calls.length).toBe(before);
+  fetchApi.mockResolvedValueOnce(Response.json({ models: ['one'], key: 'not for UI' }));
+  expect((await call({ action: 'data', request, owner })).data).toEqual({ models: ['one'] });
+  expect(fetchApi.mock.calls.at(-1)![0]).toContain(`/providers/${id}/models`);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 422 }));
+  expect((await call({ action: 'data', request, owner })).signedIn).toBe(true);
+  fetchApi.mockResolvedValueOnce(Response.json({ rub: 0 }));
+  expect((await call({ action: 'data', request: { ...request, resource: 'balance' }, owner })).data).toEqual({ rub: 0 });
+});

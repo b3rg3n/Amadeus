@@ -629,3 +629,14 @@ it.each([
 });
 
 const fixtureConnection = { baseURL: fixtureProfile.baseURL, generation: plusVibeGeneration, key: 'fixture-key' };
+
+it('sends the account prompt first without changing stored messages', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(stream({ delta: { content: 'ok' }, finish_reason: 'stop' }));
+  const { runner, input, events } = fixture(send);
+  const transient = { ...input, accountPrompt: 'brief' };
+  runner.start(transient, fixtureConnection, 'chat');
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  const body = JSON.parse(String(send.mock.calls[0][1]?.body));
+  expect(body.messages).toEqual([{ role: 'system', content: 'brief' }, ...input.messages]);
+  expect(input.messages).toHaveLength(1);
+});

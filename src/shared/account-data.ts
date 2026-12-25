@@ -8,12 +8,13 @@ export const fields = z.object({
 });
 const chat = z.object({ title: required(512) });
 const message = z.object({ userName: required(128), message: required(524288) });
-const provider = z.object({ name: required(128), key: z.string().max(8192).optional() });
+export const cloudService = z.enum(['plusvibe', 'polza']);
+const provider = z.object({ service: cloudService.optional(), name: required(128), key: z.string().max(8192).optional() });
 const artifact = z.object({ name: required(256), path: required(4096), visibility: z.int().min(0).max(2) });
 export const rows = {
   sessions: chat.extend({ id, syncKey: id.nullish(), createdAt: z.string(), updatedAt: z.string() }),
   messages: message.extend({ id, role: z.string().nullish(), sessionId: id, timestamp: z.string() }),
-  providers: provider.omit({ key: true }).extend({ id, hasKey: z.boolean() }),
+  providers: provider.omit({ key: true }).extend({ id, service: cloudService.nullish(), hasKey: z.boolean() }),
   artifacts: artifact.extend({ id }),
 };
 const target = z.discriminatedUnion('kind', [
@@ -37,6 +38,8 @@ export const snapshot = z.object({
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export const dataCommand = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('inspect'), id, resource: z.enum(['models', 'balance']) }),
+  z.object({ op: z.literal('copy-key'), service: cloudService, owner: id }),
   z.object({ op: z.literal('upload'), id }),
   z.object({ op: z.literal('download'), id }),
   z.object({ op: z.literal('profile'), body: fields.optional() }),
@@ -49,4 +52,4 @@ export type DataCommand = z.infer<typeof dataCommand>;
 export type Target = z.infer<typeof target>;
 export type Row = z.infer<(typeof rows)[keyof typeof rows]>;
 export type ProfileFields = z.infer<typeof fields>;
-export type AccountData = { imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };
+export type AccountData = { models?: string[]; rub?: number; imported?: import('./workspace').Session; uploaded?: number; skipped?: number; profile?: ProfileFields; items?: Row[]; saved?: Row };

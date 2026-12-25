@@ -167,7 +167,14 @@ app.whenReady().then(async () => {
   }
 
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
-  const account = createAccount(undefined, workspace);
+  const account = createAccount(undefined, workspace, async (service, email, origin) => {
+    const result = await withNativeDialog(() => dialog.showMessageBox(window, {
+      type: 'question', buttons: ['Отмена', 'Скопировать'], defaultId: 0, cancelId: 0,
+      message: `Отправить сохранённый ключ ${service} на ${origin} для ${email}?`,
+      detail: 'Будет создана новая серверная запись. Локальный ключ останется на устройстве.',
+    }));
+    if (result.response === 1) return (service === 'polza' ? polza : plusVibe).loadKey();
+  });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
     const batch = historyRequest.safeParse(input);
