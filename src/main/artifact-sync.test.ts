@@ -39,3 +39,19 @@ it('сбой и запоздалый ответ не помечают новую
   expect(shelf.list()[0].snapshot).toBeUndefined();
   expect(shelf.pendingIds()).toEqual([]);
 });
+
+it('отделяет артефакт и не откатывает его при повторном открытии',({onTestFinished})=>{
+  const dir=mkdtempSync(join(tmpdir(),'art-chat-'));
+  onTestFinished(()=>rmSync(dir,{recursive:true,force:true}));
+  const src=new Shelf(join(dir,'source.json'),'origin');
+  const run=randomUUID();
+  const write={op:'write',path:'index.html',content:'first'};
+  const {id}=JSON.parse(src.tool(JSON.stringify(write),run));
+  expect(src.available(randomUUID())).toHaveLength(0);
+  const dest=new Shelf(join(dir,'dest.json'),'dedicated');
+  dest.fork(src.list()[0]);
+  expect(JSON.parse(dest.tool(JSON.stringify(write),randomUUID())).error).toBeTruthy();
+  dest.tool(JSON.stringify({...write,id,content:'updated'}),randomUUID());
+  dest.fork(src.list()[0]);
+  expect(dest.list()[0].draft?.value.files[0].content).toBe('updated');
+});

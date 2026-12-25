@@ -264,3 +264,20 @@ it('separates downloaded copies with the same source key by owner', async () => 
   expect(a.id).not.toBe(b.id);
   await expect(store.importChat(copy, { localId: a.id, last: copy.turns[0].runId }, other)).rejects.toThrow();
 });
+
+it('даёт двум работам разные чаты и не переносит соседние запросы',async()=>{
+  const {id:sessionId}=await store.createSession(LOCAL_PROJECT_ID);
+  const owner=randomUUID();
+  for(const prompt of ['Калькулятор','Пульс']) {
+    const runId=randomUUID(), id=randomUUID();
+    await store.beginChat({sessionId,runId,prompt,modelId:'M'});
+    await store.recordEvent({sessionId,runId,type:'text',text:'готово'});
+    await store.recordEvent({sessionId,runId,type:'done'});
+    const chat=await store.artifactChat(id,prompt,owner,sessionId,runId);
+    expect(chat.turns.map(t=>t.prompt)).toEqual([prompt]);
+    expect(await store.artifactChat(id,prompt,owner)).toEqual(chat);
+    await expect(store.artifactContext(id,randomUUID())).rejects.toThrow();
+  }
+  const restored=await new WorkspaceStore(root,checkpointError).load();
+  expect(restored.sessions.filter(s=>s.artifactChat)).toHaveLength(2);
+});

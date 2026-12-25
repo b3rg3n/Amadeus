@@ -250,6 +250,34 @@ export class WorkspaceStore {
     });
   }
 
+  artifactChat(id: string, title: string, owner?: string, sourceId?: string, run?: string): Promise<Session> {
+    return this.enqueue(async () => {
+      const existing = this.sessions.get(id);
+      if (existing) {
+        if (!existing.artifactChat || existing.cacheOwner !== owner) throw Error('Другой чат');
+        return structuredClone(existing);
+      }
+      const source = sourceId && this.sessions.get(sourceId);
+      const turn = source && (!source.cacheOwner || source.cacheOwner === owner) && source.turns.find(t => t.runId === run);
+      const session = sessionSchema.parse({ id, artifactChat: true, cacheOwner: owner, projectId: LOCAL_PROJECT_ID,
+        title, titleSource: 'manual', providerId: source ? source.providerId : PLUSVIBE_PROFILE.id,
+        modelId: source ? source.modelId : '', updatedAt: new Date().toISOString(),
+        // Only the initiating exchange, never agent privileges, files or project history.
+        turns: turn && turn.status === 'done' ? [{ runId: turn.runId, prompt: turn.prompt, answer: turn.answer,
+          providerId: turn.providerId, modelId: turn.modelId, mode: 'chat', status: 'done' }] : [] });
+      await this.saveSession(session);
+      return structuredClone(session);
+    });
+  }
+
+  artifactContext(id: string, owner?: string) {
+    return this.enqueue(() => {
+      const s = this.getSession(id);
+      if (s.artifactChat && s.cacheOwner !== owner) throw Error('Аккаунт изменился');
+      return !!s.artifactChat;
+    });
+  }
+
   createSession(projectId: string): Promise<Session> {
     return this.enqueue(async () => {
       this.getProject(projectId);

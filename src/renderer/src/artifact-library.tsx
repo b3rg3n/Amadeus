@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Book, Listing } from '../../shared/artifacts';
 
-export function Library({ sessionId, owner, rows, error, update, close, running }: {
-  sessionId: string; owner?: string; rows: Book[]; error: string; update: (books: Book[]) => void; close: () => void; running?: string | null;
+export function Library({ dedicated, launch, sessionId, owner, rows, error, update, close, running }: {
+  dedicated:boolean; launch: (id:string, kind?: 'import' | 'focus', version?: number) => Promise<void>; sessionId: string; owner?: string; rows: Book[]; error: string; update: (books: Book[]) => void; close: () => void; running?: string | null;
 }) {
   const scope = { sessionId, owner };
   const [list, remote] = useState<Listing[]>();
@@ -36,7 +36,7 @@ export function Library({ sessionId, owner, rows, error, update, close, running 
   });
   return <aside className="artifact-studio" aria-label="Артефакты">
     <header><strong>Артефакты</strong><button aria-label="Закрыть" onClick={close}>×</button></header>
-    <fieldset disabled={busy}>
+    <fieldset disabled={busy || !!running}>
       {owner && <nav>
         <button aria-pressed={!list} onClick={() => { remote(undefined); status(''); }}>В чате · {rows.length}</button>
         <button aria-pressed={!!list} onClick={() => fetchList(0)}>В аккаунте</button>
@@ -52,8 +52,13 @@ export function Library({ sessionId, owner, rows, error, update, close, running 
       {!list && rows.map(book => {
         const { value, date } = book.draft ?? book.versions[0];
         const sending = pending.includes(book.id);
+        if (!dedicated) return <section key={book.id}>
+          <button className="art-open" onClick={()=>run(()=>launch(book.id))}>
+            <span>◇</span><div>{value.name}<small>Перейти в чат артефакта</small></div>↗
+          </button>
+        </section>;
         return <section key={book.id}>
-          <button className="art-open" onClick={() => run(async () => { await window.amadeus.artifact({ ...scope, op: 'preview', value }); })}>
+          <button className="art-open" onClick={() => run(async () => { await launch(book.id); })}>
             <span>◇</span><div>{value.name}<small>{sending ? 'Отправка…' : book.snapshot ? 'Снимок отправлен' : 'На устройстве'} · {new Date(date).toLocaleString('ru', {dateStyle:'short',timeStyle:'short'})}</small></div>↗
           </button>
           <div>{book.draft && <button disabled={sending || !!running} onClick={() => run(async () => {
@@ -64,22 +69,19 @@ export function Library({ sessionId, owner, rows, error, update, close, running 
           })}>В аккаунт ↑</button>}</div>
           {!!book.versions.length && <details><summary>Версии на устройстве · {book.versions.length}</summary>
             {book.versions.map(v => <button key={v.date} onClick={() => run(async () => {
-              await window.amadeus.artifact({ ...scope, op: 'preview', value: v.value });
+              await launch(book.id, "focus", v.date);
             })}>{new Date(v.date).toLocaleString()} ↗</button>)}
           </details>}
         </section>;
       })}
       {list?.map(item => <section key={item.id}>
         <button className="art-open" onClick={() => run(async () => {
-          await window.amadeus.artifact({ ...scope, op:'openCloud', id:item.id });
-        })}><span>◇</span><div>{item.name}<small>Снимок · {item.id.slice(0,8)}</small></div>↗</button>
-        <div><button onClick={() => window.confirm('Добавить копию в этот чат? Модель сможет читать исходники.') && run(async () => {
-          await window.amadeus.artifact({ ...scope, op: 'import', id: item.id }); remote(undefined);
-        })}>Добавить в чат</button></div>
+          if (window.confirm('Открыть в отдельном чате артефакта? Модель этого чата сможет читать исходники.')) await launch(item.id, 'import');
+        })}><span>◇</span><div>{item.name}<small>Открыть чат снимка</small></div>↗</button>
       </section>)}
       {list && !list.length && <p>На этой странице нет снимков.</p>}
       {list && (!!offset || list.length === 50) && <div><button disabled={!offset} onClick={() => fetchList(offset-50)}>Назад</button> <button disabled={list.length < 50} onClick={() => fetchList(offset+50)}>Далее</button></div>}
-      <small>Нажми на название, чтобы открыть в отдельном окне. Не вводи пароли и ключи в артефакты.</small>
+      <small>Нажми на название, чтобы открыть рядом с чатом. Не вводи пароли и ключи в артефакты.</small>
     </fieldset>
   </aside>;
 }

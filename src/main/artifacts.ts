@@ -23,7 +23,15 @@ const action = z.discriminatedUnion('op', [
 // Synchronous read/compare/rename: only the main process writes this session file.
 export class Shelf {
   private touched = false;
-  constructor(private file: string) {}
+  constructor(private file: string, readonly context?: 'origin' | 'dedicated') {}
+  fork(row: Book) {
+    const rows = this.list();
+    if (!rows.length) this.persist([row]);
+    else if (rows.length !== 1 || rows[0].id !== row.id) throw Error('Другой артефакт');
+  }
+  available(runId: string) {
+    return this.list().filter(b => this.context !== 'origin' || b.draft?.runId === runId);
+  }
   list() {
     return existsSync(this.file) ? shelf.parse(JSON.parse(readFileSync(this.file, 'utf8'))) : [];
   }
@@ -96,7 +104,7 @@ export class Shelf {
         return JSON.stringify({ error: hints[String(parsed.error.issues[0].path[0])] ?? hints.op });
       }
       const input = parsed.data;
-      const rows = this.list();
+      const rows = this.available(runId);
       if (input.op === 'list') return JSON.stringify(rows.map(b => {
         const { name, files } = (b.draft ?? b.versions[0]).value;
         return { id: b.id, name, paths: files.map(f => f.path) };
@@ -109,6 +117,7 @@ export class Shelf {
         return JSON.stringify(f && f.content.length <= 16000 ? f : { error: f ? 'Файл больше 16000 символов.' : 'Файл не найден. Проверь путь через list.' });
       }
       if (!b && input.path !== 'index.html') return JSON.stringify({ error: 'Сначала создай index.html через write, затем укажи возвращённый id для остальных файлов.' });
+      if (!b && this.context && rows.length) return JSON.stringify({error:'Один артефакт на чат. Для правки используй id из list, для другой работы попроси открыть новый чат.'});
       if (!b && rows.length >= 32) return JSON.stringify({ error: 'Достигнут лимит 32 артефактов сессии.' });
       if (input.name !== undefined && (!input.name.trim() || input.name.trim().length > 120)) return JSON.stringify({ error: 'Название: от 1 до 120 символов.' });
       if (input.content.length > 12000) return JSON.stringify({ error: 'До 12000 символов на write. Раздели код на файлы.' });

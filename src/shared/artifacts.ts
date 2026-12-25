@@ -15,15 +15,17 @@ const scope = z.object({ owner: z.uuid().optional(), sessionId: z.uuid() });
 export const artifactCommand = z.discriminatedUnion('op', [
   scope.extend({ op: z.literal('list') }),
   scope.extend({ op: z.literal('save'), id: z.uuid().optional(), revision: z.uuid().optional(), value: bundle }),
-  scope.extend({ op: z.literal('preview'), value: bundle }),
+  scope.extend({ op: z.literal('preview'), token: z.uuid(), value: bundle }),
+  scope.extend({ op: z.literal('close'), token: z.uuid() }),
+  scope.extend({ op: z.literal('bounds'), token: z.uuid(), rect: z.object({ x:z.number(), y:z.number(), width:z.number(), height:z.number() }).nullable() }),
   scope.extend({ op: z.literal('upload'), id: z.uuid(), revision: z.uuid() }),
   scope.extend({ op: z.literal('auto'), enabled: z.boolean() }),
-  scope.extend({ op: z.literal('openCloud'), id: z.uuid() }),
+  scope.extend({ op: z.literal('focus'), id: z.uuid() }),
   scope.extend({ op: z.literal('cloud'), offset: z.int().nonnegative() }),
   scope.extend({ op: z.literal('import'), id: z.uuid() }),
 ]);
 export type ArtifactCommand = z.infer<typeof artifactCommand>;
-export type ArtifactResult = { auto?: boolean; pending?: string[]; books?: Book[]; list?: Listing[]; id?: string };
+export type ArtifactResult = { chat?: import('./workspace').Session; auto?: boolean; pending?: string[]; books?: Book[]; list?: Listing[]; id?: string };
 export const initial: Bundle = { name: 'Новый артефакт', files: [
   { path: 'index.html', content: '<!doctype html>\n<meta charset="utf-8">\n<link rel="stylesheet" href="style.css">\n<h1>Amadeus</h1>\n<script src="script.js"></script>' },
   { path: 'style.css', content: 'body { font: 16px system-ui; padding: 2rem; }' },

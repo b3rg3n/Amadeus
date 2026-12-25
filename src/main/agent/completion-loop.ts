@@ -19,7 +19,11 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
-  if (tools && run.artifacts && (run.mode === 'chat' || run.mode === 'agent')) tools.push(artifactTool);
+  if (tools && run.artifacts && (run.mode === 'chat' || run.mode === 'agent')) {
+    const dedicated = run.artifacts.context === 'dedicated';
+    tools.push(dedicated ? { ...artifactTool, function: { ...artifactTool.function,
+      description: 'Dedicated chat for ONE existing artifact. Use list first, then read and write with that id for requested changes. Never create another here. Offline relative files only.' } } : artifactTool);
+  }
   if (tools && run.mode === 'agent') tools.push(webFetchTool);
   if (tools && run.search && run.search.kind === 'external') tools.push(webSearchTool);
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
