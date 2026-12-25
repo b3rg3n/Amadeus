@@ -279,3 +279,20 @@ it('separates downloaded copies with the same source key by owner', async () => 
   expect(a.id).not.toBe(b.id);
   await expect(store.importChat(copy, { localId: a.id, last: copy.turns[0].runId }, other)).rejects.toThrow();
 });
+
+it('applies cloud revisions in the selected project and rejects divergent history', async () => {
+  const { project } = await store.openProject(root);
+  const owner = randomUUID(), runId = randomUUID();
+  const turn = { runId, providerId: 'plusvibe', prompt: 'Q', answer: '', outcome: 'balance' as const };
+  const copy = { title: 'T', syncKey: randomUUID(), turns: [turn] };
+  const a = await store.importChat(copy, { projectId: project.id, revision: '1' }, owner);
+  expect(a.projectId).toBe(project.id);
+  expect(a.turns[0].status).not.toBe('done');
+  const pull = { localId: a.id, last: runId, revision: '2' };
+  const updated = await store.importChat({ ...copy, turns: [{ ...turn, journal: { events: [], omitted: 0, inputTokens: 10, outputTokens: 0 } }] }, pull, owner);
+  expect(updated.updatedAt).toBe(a.updatedAt);
+  expect(updated.turns[0].cloudJournal?.inputTokens).toBe(10);
+  expect(updated.appliedFeed).toEqual({ owner, revision: '2' });
+  await expect(store.importChat({ ...copy, turns: [{ ...turn, prompt: 'other' }] }, { ...pull, revision: '3' }, owner)).rejects.toThrow();
+  expect((await store.load()).sessions.find(s => s.id === a.id)?.appliedFeed?.revision).toBe('2');
+});

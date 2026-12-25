@@ -105,7 +105,7 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('projects'), owner: id, id: id.optional(), value: draft.optional() }),
   z.object({ op: z.literal('compare'), owner: id, id }),
   z.object({ op: z.literal('download'), id }),
-  z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional() }),
+  z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional(), projectId: id.optional(), revision: revision.optional() }),
   z.object({ op: z.literal('profile'), body: fields.optional() }),
   z.object({ op: z.literal('expenses'), owner: id, provider: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), currency: z.string().regex(/^[A-Z]{3}$/), dateFrom: z.iso.datetime(), dateTo: z.iso.datetime(), offset: z.int().nonnegative(), entries: expenseRows.optional() }),
   z.object({ op: z.literal('media-quota'), owner: id }),

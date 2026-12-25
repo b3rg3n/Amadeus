@@ -189,13 +189,14 @@ export class WorkspaceStore {
     });
   }
 
-  importChat(copy: import('../shared/account-data').Snapshot, pull?: { localId?: string; last?: string }, cacheOwner?: string): Promise<Session> {
+  importChat(copy: import('../shared/account-data').Snapshot, pull?: { localId?: string; last?: string; revision?: string; projectId?: string }, cacheOwner?: string): Promise<Session> {
     const toCloudAttachments = (items?: import('../shared/account-data').SyncAttachment[]) =>
       items?.length ? items.map(a => ({
         name: a.name, type: 'cloud' as const, mediaId: a.id, kind: a.kind,
         contentType: a.contentType, size: a.size, sha256: a.sha256,
       })) : undefined;
     return this.enqueue(async () => {
+      const appliedFeed = cacheOwner && pull?.revision ? { owner: cacheOwner, revision: pull.revision } : undefined;
       if (pull?.localId) {
         const local = this.getSession(pull.localId);
         if (local.cacheOwner && local.cacheOwner !== cacheOwner) throw new Error("Account changed");
@@ -220,7 +221,7 @@ export class WorkspaceStore {
         });
         const ids = new Set(local.turns.map(t => t.runId));
         if (extra.some(t => ids.has(t.runId))) throw new Error('Duplicate run');
-        const merged = sessionSchema.parse({ ...local, updatedAt: new Date().toISOString(), turns: [
+        const merged = sessionSchema.parse({ ...local, appliedFeed, updatedAt: extra.length ? new Date().toISOString() : local.updatedAt, turns: [
           ...existing, ...extra.map(({ runId, prompt, answer, providerId, modelId, outcome, attachments, journal: cloudJournal }) => ({
           cloudJournal,
             runId, prompt, answer, providerId, modelId: modelId ?? undefined,
@@ -235,7 +236,7 @@ export class WorkspaceStore {
         throw new Error('Already imported');
       // Never restore project paths, tool activity, approvals or executable settings from the API.
       const session = sessionSchema.parse({
-        id: randomUUID(), cacheOwner, syncKey: copy.syncKey, projectId: LOCAL_PROJECT_ID,
+        id: randomUUID(), cacheOwner, appliedFeed, syncKey: copy.syncKey, projectId: pull?.projectId ? this.getProject(pull.projectId).id : LOCAL_PROJECT_ID,
         providerId: PLUSVIBE_PROFILE.id, modelId: '', title: copy.title, titleSource: 'manual',
         updatedAt: new Date().toISOString(),
         turns: copy.turns.map(({ runId, prompt, answer, providerId, modelId, outcome, attachments, journal: cloudJournal }) => ({

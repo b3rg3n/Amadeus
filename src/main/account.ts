@@ -273,8 +273,8 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
       if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
       if (copy.turns.at(-1)?.outcome === 'pending') throw new Notice('Ответ ещё не получен. Открой чат позднее.');
-      const imported = await workspace.importChat(copy, { localId: input.localId, last }, input.owner).catch(() => {
-        throw new Notice('Не удалось объединить истории. Проверь локальный чат или открой отдельную копию через «Облачные чаты».');
+      const imported = await workspace.importChat(copy, { localId: input.localId, last, revision: input.revision, projectId: input.projectId }, input.owner).catch(() => {
+        throw new Notice('Не удалось объединить истории. Проверь локальный чат или открой отдельную копию через «Сравнить с облаком».');
       });
       sync.track(imported.id, copy);
       return { imported };

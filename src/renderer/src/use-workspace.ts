@@ -131,10 +131,10 @@ export function useWorkspace() {
     return select({ projectId: session.projectId, sessionId: session.id });
   }
 
-  function pull(owner: string, head: { id: string; syncKey: string }, local?: Session) {
+  function pull(owner: string, head: { id: string; syncKey: string; revision?: string }, local?: Session, projectId?: string) {
     return perform(async () => {
       const response = await window.amadeus.account({ action: 'data', owner,
-        request: { op: 'pull', id: head.id, syncKey: head.syncKey, owner, localId: local?.id } });
+        request: { op: 'pull', projectId, revision: head.revision, id: head.id, syncKey: head.syncKey, owner, localId: local?.id } });
       const chat = response.data?.imported;
       if (!chat) {
         setError(response.message || 'Облако недоступно.');
