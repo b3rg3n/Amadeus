@@ -3,6 +3,10 @@ import { DICTATION_SAMPLE_RATE, DICTATION_SECONDS, WAV_HEADER_BYTES } from '../.
 export async function recordingToWav(recording: Blob): Promise<ArrayBuffer> {
   const context = new OfflineAudioContext(1, 1, DICTATION_SAMPLE_RATE);
   const audio = await context.decodeAudioData(await recording.arrayBuffer());
+  return encodeWav(audio);
+}
+
+export function encodeWav(audio: Pick<AudioBuffer, 'length' | 'numberOfChannels' | 'getChannelData'>): ArrayBuffer {
   const length = Math.min(audio.length, DICTATION_SAMPLE_RATE * DICTATION_SECONDS);
   const result = new ArrayBuffer(WAV_HEADER_BYTES + length * 2);
   const wav = new DataView(result);

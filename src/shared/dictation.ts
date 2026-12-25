@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+// Limit per WAV frame for the b5907-vulkan-3 worker, not per chat recording.
 export const DICTATION_SECONDS = 60;
 export const DICTATION_SAMPLE_RATE = 16_000;
 export const WAV_HEADER_BYTES = 44;

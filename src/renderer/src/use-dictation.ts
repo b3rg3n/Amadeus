@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { DICTATION_SECONDS, type DictationResult, type DictationSettings } from '../../shared/dictation';
 import { recordingToWav } from './dictation-audio';
 
-type Recording = { recorder?: MediaRecorder; timer?: number };
+import { captureSpeech } from './continuous-dictation';
+
+type Recording = { capture?: ReturnType<typeof captureSpeech>; recorder?: MediaRecorder; timer?: number; stopRequested?: boolean };
+
+function stop(recording: Recording) {
+  if (recording.capture) return recording.capture.stop();
+  if (recording.recorder?.state !== 'recording') return;
+  recording.stopRequested = true;
+  recording.recorder.stop();
+}
 
 export function useDictation() {
   const [available, setAvailable] = useState(false);
@@ -18,6 +27,7 @@ export function useDictation() {
     function stopRecording() {
       const recording = active.current;
       active.current = undefined;
+      recording?.capture?.discard();
       window.clearTimeout(recording?.timer);
       recording?.recorder?.stream.getTracks().forEach((track) => track.stop());
     }
@@ -35,6 +45,7 @@ export function useDictation() {
     const recording = active.current;
     if (!recording) return;
     active.current = undefined;
+    recording.capture?.discard();
     window.clearTimeout(recording.timer);
     recording.recorder?.stream.getTracks().forEach((track) => track.stop());
     await window.amadeus.cancelDictation().catch(() => {});
@@ -90,8 +101,7 @@ export function useDictation() {
     if (closing.current) return;
     const previous = active.current;
     if (previous) {
-      const recorder = previous.recorder;
-      if (owner === nextOwner && recorder?.state === 'recording') recorder.stop();
+      if (owner === nextOwner) stop(previous);
       return;
     }
     if (phase !== 'idle') return;
@@ -104,6 +114,28 @@ export function useDictation() {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      if (nextOwner === 'composer') {
+        let recognized = false;
+        recording.capture = captureSpeech(stream, async audio => {
+          if (active.current !== recording) return;
+          const result = await window.amadeus.transcribeDictation(audio, config);
+          if (active.current !== recording || !result.text.trim()) return;
+          recognized = true;
+          setStats(result.stats);
+          onTranscript(result);
+        }, (message, pending) => {
+          if (active.current !== recording) return;
+          setPhase('transcribing');
+          void pending.then(() => {
+            if (active.current === recording && !recognized) setError('Речь не распознана. Попробуйте ещё раз.');
+          }).catch(error => reportError(recording, error)).finally(() => {
+            if (message && active.current === recording) setError(reason => `${message} ${reason}`.trim());
+            finish(recording);
+          });
+        });
+        setPhase('recording');
+        return;
+      }
       const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
       recording.recorder = recorder;
       const chunks: Blob[] = [];
@@ -114,7 +146,10 @@ export function useDictation() {
         if (active.current === recording) setError('Не удалось записать звук с микрофона.');
         finish(recording);
       };
+      const startedAt = performance.now();
       recorder.onstop = async () => {
+        const elapsed = Math.round((performance.now() - startedAt) / 1000);
+        const unexpected = !recording.stopRequested;
         window.clearTimeout(recording.timer);
         recorder.stream.getTracks().forEach((track) => track.stop());
         if (active.current !== recording) return;
@@ -127,12 +162,15 @@ export function useDictation() {
         } catch (error) {
           reportError(recording, error);
         } finally {
+          if (unexpected && active.current === recording) {
+            setError((reason) => `Запись прервалась через ${elapsed} с. Проверьте подключение микрофона. ${reason}`.trim());
+          }
           finish(recording);
         }
       };
       recorder.start();
       setPhase('recording');
-      recording.timer = window.setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, DICTATION_SECONDS * 1000);
+      recording.timer = window.setTimeout(() => stop(recording), DICTATION_SECONDS * 1000);
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
       if (active.current === recording) {
