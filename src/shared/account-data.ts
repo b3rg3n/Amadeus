@@ -48,7 +48,6 @@ const chat = z.object({ title: required(512) });
 const message = z.object({ userName: required(128), message: required(524288) });
 export const cloudService = z.enum(['plusvibe', 'polza']);
 const provider = z.object({ service: cloudService.optional(), name: required(128), key: z.string().max(8192).optional() });
-const artifact = z.object({ name: required(256), path: required(4096), visibility: z.int().min(0).max(2) });
 const model = z.string().trim().min(1).max(1024);
 const preferences = z.object({ favorites: model.array().max(500).refine(ids => new Set(ids).size === ids.length),
   backgroundModel: model.nullable(), preferencesVersion: id.nullable() });
@@ -57,19 +56,16 @@ export const rows = {
   messages: message.extend({ id, role: z.string().nullish(), sessionId: id, timestamp: z.string() }),
   providers: provider.omit({ key: true }).extend({ id, service: cloudService.nullish(), hasKey: z.boolean(),
     ...preferences.partial().shape, favorites: preferences.shape.favorites.nullish() }),
-  artifacts: artifact.extend({ id }),
 };
 const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sessions') }),
   z.object({ kind: z.literal('providers') }),
-  z.object({ kind: z.literal('artifacts') }),
   z.object({ kind: z.literal('messages'), sessionId: id }),
 ]);
 const write = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sessions'), body: chat }),
   z.object({ kind: z.literal('messages'), sessionId: id, body: message }),
   z.object({ kind: z.literal('providers'), body: provider }),
-  z.object({ kind: z.literal('artifacts'), body: artifact }),
 ]);
 export const snapshot = z.object({
   syncKey: id, title: required(120),

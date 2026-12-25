@@ -86,10 +86,6 @@ const SOLID_BACKGROUND = '#101114';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
-import { readFileSync, existsSync, writeFileSync } from 'node:fs';
-import { Shelf } from './artifacts';
-import { preview, layout, dismiss } from './artifact-preview';
-import { artifactCommand, bundle, listing, type ArtifactResult } from '../shared/artifacts';
 app.whenReady().then(async () => {
   const devServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
   const rendererUrl = new URL(
@@ -195,51 +191,6 @@ app.whenReady().then(async () => {
     providers.invalidate(id);
     keyChanged(id);
     return true;
-  });
-  const shelfFor = (id: string, owner = account.artifactOwner(), context?: "dedicated" | "origin") => new Shelf(join(app.getPath('userData'), `web-${owner ?? 'guest'}-${id}.json`), context);
-  const autoFile = (id: string) => join(app.getPath('userData'), `artifact-auto-${id}.txt`);
-  function autoEnabled(id?: string) {
-    if (!id) return false;
-    try { return !existsSync(autoFile(id)) || readFileSync(autoFile(id), 'utf8') === 'on'; }
-    catch { return false; }
-  }
-  const sendSnapshot = (owner: string) => async (value: import('../shared/artifacts').Bundle) =>
-    listing.parse(await account.artifacts(owner, '', value)).id;
-  ipcMain.handle('amadeus:artifact', async (event, raw): Promise<ArtifactResult> => {
-    assertTrustedSender(event);
-    const cmd = artifactCommand.parse(raw);
-    if (cmd.op === 'close') { dismiss(cmd.token); return {}; }
-    if (cmd.owner !== account.artifactOwner()) throw Error('Аккаунт изменился');
-    const shelf = shelfFor(cmd.sessionId);
-    if (cmd.op === 'preview') { await preview(window, cmd.value, cmd.token); return {}; }
-    if (cmd.op === 'bounds') { layout(window, cmd.token, cmd.rect); return {}; }
-    if (cmd.op === 'focus') {
-      const row = shelf.list().find(b => b.id === cmd.id);
-      if (!row) throw Error('Нет артефакта');
-      const latest = row.draft ?? row.versions[0];
-      const dest = shelfFor(row.id);
-      dest.fork(row);
-      const chat = await workspace.artifactChat(row.id, latest.value.name, cmd.owner, cmd.sessionId, latest.runId);
-      return { chat, books: dest.list() };
-    }
-    if (cmd.op === 'list') return { books: shelf.list(), pending: shelf.pendingIds(), auto: autoEnabled(cmd.owner) };
-    if ((cmd.op === 'save' || cmd.op === 'upload') && cmd.id !== cmd.sessionId) throw Error('Открой чат артефакта');
-    if (cmd.op === 'save') return { id: shelf.save(cmd.value, cmd.id, cmd.revision), books: shelf.list() };
-    if (!cmd.owner) throw Error('Войди в аккаунт');
-    if (cmd.op === 'auto') {
-      writeFileSync(autoFile(cmd.owner), cmd.enabled ? 'on' : 'off');
-      return { auto: cmd.enabled };
-    }
-    if (cmd.op === 'upload') {
-      await shelf.upload(cmd.id, cmd.revision, sendSnapshot(cmd.owner));
-      return { books: shelf.list() };
-    }
-    if (cmd.op === 'cloud') return { list: listing.array().parse(await account.artifacts(cmd.owner, '?offset=' + cmd.offset)) };
-    const value = bundle.parse(await account.artifacts(cmd.owner, '/' + cmd.id));
-    if (cmd.owner !== account.artifactOwner()) throw Error('Аккаунт изменился');
-    const dest = shelfFor(cmd.id);
-    dest.fork({ id: cmd.id, revision: crypto.randomUUID(), snapshot: cmd.id, versions: [{value, date: Date.now()}] });
-    return { chat: await workspace.artifactChat(cmd.id, value.name, cmd.owner), books: dest.list() };
   });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
@@ -438,7 +389,6 @@ app.whenReady().then(async () => {
 
   let runBilling: BillingSession | undefined;
   let syncAfterSave: ReturnType<typeof account.beginRun> | undefined;
-  let artifactRun: { owner?: string; dedicated: boolean; sessionId: string } | undefined;
   const chat = new ChatRunner((event) => {
     const saved = workspace.recordEvent(event);
     if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'editPreview' || event.type === 'editOutcome') {
@@ -451,20 +401,7 @@ app.whenReady().then(async () => {
       const onSaved = syncAfterSave;
       syncAfterSave = undefined;
       if (onSaved) void saved.then(() => onSaved(), () => {});
-      const origin = artifactRun;
-      artifactRun = undefined;
-      void saved.then(async () => {
-        if (!origin || origin.dedicated || origin.sessionId !== event.sessionId) return;
-        const source = shelfFor(event.sessionId, origin.owner);
-        for (const b of source.list().filter(b => b.draft?.runId === event.runId)) {
-          const dest = shelfFor(b.id, origin.owner);
-          dest.fork(b);
-          await workspace.artifactChat(b.id, b.draft!.value.name, origin.owner, event.sessionId, event.runId);
-          if (event.type === 'done' && origin.owner && origin.owner === account.artifactOwner() && autoEnabled(origin.owner)) {
-            void dest.upload(b.id, b.revision, sendSnapshot(origin.owner)).catch(notifyHistoryError);
-          }
-        }
-      }).catch(notifyHistoryError).then(() => {
+      void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });
     }
@@ -606,8 +543,6 @@ app.whenReady().then(async () => {
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const share = request.data.sharedHistory === true;
       if (share !== sharedHistory) return false;
-      const artifactOwner = account.artifactOwner();
-      const dedicated = await workspace.artifactContext(request.data.sessionId, artifactOwner);
       const storedRequest = await workspace.beginChat(request.data, share);
       try {
         assertCurrent();
@@ -655,17 +590,11 @@ app.whenReady().then(async () => {
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, { ...searchEngines, amadeus: account.search() });
           const modelRequest = { ...withFacts(storedRequest, account.memory(), mode, projectMemory), accountPrompt: account.prompt(mode) };
-          const artifacts = shelfFor(sessionId, artifactOwner, dedicated ? 'dedicated' : 'origin');
-          artifactRun = {owner:artifactOwner, dedicated, sessionId};
-          const auto = dedicated && autoEnabled(artifactOwner);
           chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
-              if (auto && artifactOwner && artifactOwner === account.artifactOwner() && autoEnabled(artifactOwner)) {
-                void artifacts.afterAnswer(runId, sendSnapshot(artifactOwner)).catch(notifyHistoryError);
-              }
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});
-            }, plainChat, artifacts);
+            }, plainChat);
         } catch (error) {
           discord.track(runId, 'error');
           throw error;

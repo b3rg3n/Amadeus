@@ -8,10 +8,6 @@ import { handleWeb } from './web-handler';
 
 export async function executeTool(ctx: AgentContext, call: ChatCompletionMessageFunctionToolCall): Promise<string> {
   const { name, arguments: raw } = call.function;
-  const shelf = ctx.run.artifacts;
-  if (name === 'artifact' && shelf && (ctx.run.mode === 'chat' || ctx.run.mode === 'agent')) {
-    return ctx.invokeTool(ctx.run.ids, name, () => shelf.tool(raw, ctx.run.ids.runId));
-  }
   const terminal = name === 'run_terminal' || name === 'run_command';
   const web = name === 'web_fetch' || name === webSearchTool.function.name;
   if (!terminal && !web && !isProjectToolName(name)) {

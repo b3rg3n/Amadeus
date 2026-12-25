@@ -147,14 +147,6 @@ export function useWorkspace() {
     }, 'Не удалось открыть чат.');
   }
 
-  function openArtifact(chat: Session) {
-    return perform(async () => {
-      const selection = await window.amadeus.selectWorkspace({ projectId: chat.projectId, sessionId: chat.id });
-      setWorkspace(current => current && { ...current, selection,
-        sessions: [...current.sessions.filter(s => s.id !== chat.id), chat] });
-    }, 'Не удалось открыть чат артефакта.');
-  }
-
   function createSession() {
     if (!workspace) return;
     const { projectId } = workspace.selection;
@@ -267,5 +259,5 @@ export function useWorkspace() {
     }
   }
 
-  return { openArtifact, workspace, busy, error, clearError: () => setError(''), historyError, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

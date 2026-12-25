@@ -10,6 +10,21 @@ let root: string;
 let store: WorkspaceStore;
 const checkpointError = vi.fn();
 
+it('keeps dedicated artifact sessions on disk but out of chat and sync', async () => {
+  const normal = await store.createSession(LOCAL_PROJECT_ID);
+  const old = await store.createSession(LOCAL_PROJECT_ID);
+  const file = join(root, 'sessions', `${old.id}.json`);
+  const raw = JSON.stringify({ ...old, artifactChat: true });
+  await writeFile(file, raw);
+  const reopened = new WorkspaceStore(root, checkpointError);
+  const snapshot = await reopened.load();
+  expect(snapshot.sessions.map(s => s.id)).toEqual([normal.id]);
+  expect(snapshot.selection.sessionId).toBe(normal.id);
+  expect(snapshot.skippedSessions).toBe(0);
+  await expect(reopened.exportChat(old.id)).rejects.toThrow();
+  expect(await readFile(file, 'utf8')).toBe(raw);
+});
+
 it('appends a remote continuation once, keeping attachments and cancelled turns', async () => {
   const { id } = await store.createSession(LOCAL_PROJECT_ID);
   const ids = { sessionId: id, runId: randomUUID() };
@@ -263,21 +278,4 @@ it('separates downloaded copies with the same source key by owner', async () => 
   const b = await store.importChat(copy, {}, other);
   expect(a.id).not.toBe(b.id);
   await expect(store.importChat(copy, { localId: a.id, last: copy.turns[0].runId }, other)).rejects.toThrow();
-});
-
-it('даёт двум работам разные чаты и не переносит соседние запросы',async()=>{
-  const {id:sessionId}=await store.createSession(LOCAL_PROJECT_ID);
-  const owner=randomUUID();
-  for(const prompt of ['Калькулятор','Пульс']) {
-    const runId=randomUUID(), id=randomUUID();
-    await store.beginChat({sessionId,runId,prompt,modelId:'M'});
-    await store.recordEvent({sessionId,runId,type:'text',text:'готово'});
-    await store.recordEvent({sessionId,runId,type:'done'});
-    const chat=await store.artifactChat(id,prompt,owner,sessionId,runId);
-    expect(chat.turns.map(t=>t.prompt)).toEqual([prompt]);
-    expect(await store.artifactChat(id,prompt,owner)).toEqual(chat);
-    await expect(store.artifactContext(id,randomUUID())).rejects.toThrow();
-  }
-  const restored=await new WorkspaceStore(root,checkpointError).load();
-  expect(restored.sessions.filter(s=>s.artifactChat)).toHaveLength(2);
 });

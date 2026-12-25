@@ -5,7 +5,6 @@ import { usesProjectTools } from '../../shared/chat-mode';
 import { AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../openai-chat';
 import { toolLog } from '../tool-log';
 import { projectToolDefinitions } from '../project-tools';
-import { artifactTool } from '../artifacts';
 import { webFetchTool } from '../web-fetch';
 import { webSearchTool } from '../web-search';
 import { projectCommandTool, systemCommandTool } from '../system-command';
@@ -19,11 +18,6 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
-  if (tools && run.artifacts && (run.mode === 'chat' || run.mode === 'agent')) {
-    const dedicated = run.artifacts.context === 'dedicated';
-    tools.push(dedicated ? { ...artifactTool, function: { ...artifactTool.function,
-      description: 'Dedicated chat for ONE existing artifact. Use list first, then read and write with that id for requested changes. Never create another here. Offline relative files only.' } } : artifactTool);
-  }
   if (tools && run.mode === 'agent') tools.push(webFetchTool);
   if (tools && run.search && run.search.kind === 'external') tools.push(webSearchTool);
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
@@ -31,7 +25,6 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
   const { signal } = run.controller;
   let used = 0, total = 0, estimated = false;
-  let artifactErrors = 0;
   if ((run.mode === 'web' || run.mode === 'commands') && tools) activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
   for (let round = 1; round <= limits.modelRequests; round++) {
@@ -90,11 +83,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
         const content = await executeTool(ctx, call);
         signal.throwIfAborted();
         const result = JSON.parse(content);
-        if (call.function.name === 'artifact' && result.error && ++artifactErrors >= 3) {
-          activity(run.ids, `Артефакт: ${result.error} Остановка после 3 ошибок за ответ, без следующего запроса к модели.`);
-          throw new AgentLimitError();
-        }
-        const log = call.function.name === 'artifact' ? { text: 'Артефакт: ' + (result.error ?? (result.draft ? 'черновик сохранён' : 'данные получены')), tool: undefined } : toolLog(call.function.name, call.function.arguments, result, key);
+        const log = toolLog(call.function.name, call.function.arguments, result, key);
         if (log.tool) {
           log.tool.durationMs = Math.round(performance.now() - started);
           if (call.function.name === 'search_public_web' && run.search && run.search.kind === 'external') {

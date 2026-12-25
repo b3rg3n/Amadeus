@@ -4,7 +4,7 @@ import { RecordForm } from './server-record';
 
 type Send = (request: DataCommand) => Promise<AccountData | undefined>;
 type Page = { target: Target; title: string; offset: number; items: Row[]; locked: boolean };
-const tabs = { sessions: 'Чаты', providers: 'Провайдеры', artifacts: 'Артефакты' } as const;
+const tabs = { sessions: 'Чаты', providers: 'Провайдеры' } as const;
 
 function FactEditor({ facts }: Pick<ProfileFields, 'facts'>) {
   const [rows, setRows] = useState(() => Object.entries(facts).map(([key, value], id) => ({ key, value, id })));
@@ -144,7 +144,6 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
       <h4>{kind === 'messages' ? page.title : tabs[kind]}</h4>
       {kind === 'messages' && <><button onClick={() => load({ kind: 'sessions' }, chatOffset)}>← К чатам</button>
         <p>История с начала чата. Запись сообщения не вызывает модель.</p></>}
-      {kind === 'artifacts' && <p>Только метаданные. Путь не открывает файл, видимость не предоставляет доступ.</p>}
       {kind === 'providers' && <p>Ключи на сервере нельзя использовать для локальных запросов.</p>}
       {!cloudChats && !page.locked && !edit && <button onClick={() => { setRemove(undefined); setEdit('new'); }}>Добавить</button>}
       {edit && <RecordForm target={page.target} row={edit === 'new' ? undefined : edit}
@@ -165,7 +164,6 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
           }}>Открыть новой локальной копией</button>}
           {'message' in row && <><b>{row.role === 'assistant' ? 'Ассистент' : row.role === 'user' ? 'Вы' : row.userName}</b> · {new Date(row.timestamp).toLocaleString()}<p style={{ whiteSpace: 'pre-wrap' }}>{row.message}</p></>}
           {'hasKey' in row && <p>{row.name} · {row.hasKey ? 'ключ сохранён' : 'без ключа'}</p>}
-          {'path' in row && <p>{row.name} · {row.path} · видимость {row.visibility}</p>}
           {!cloudChats && !page.locked && (remove === row.id ? <div>Удалить с сервера{kind === 'sessions' ? ' вместе со всеми сообщениями' : ''}?
             <button onClick={() => mutate({ op: 'delete', target: page.target, id: row.id })}>Да, удалить</button>
             <button onClick={() => setRemove(undefined)}>Отмена</button></div> : <div>

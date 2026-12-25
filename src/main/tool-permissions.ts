@@ -3,10 +3,10 @@ import { webSearchTool } from './web-search';
 
 const readTools = ['list_files', 'search_text', 'read_file'];
 const allowedTools: Record<ChatMode, readonly string[]> = {
-  chat: ['artifact', 'web_fetch', webSearchTool.function.name, 'run_command'],
+  chat: ['web_fetch', webSearchTool.function.name, 'run_command'],
   web: ['web_fetch', webSearchTool.function.name],
   plan: readTools,
-  agent: ['artifact', ...readTools, 'web_fetch', webSearchTool.function.name, 'propose_edit', 'create_file', 'create_directory', 'move_file', 'delete_file', 'run_terminal'],
+  agent: [...readTools, 'web_fetch', webSearchTool.function.name, 'propose_edit', 'create_file', 'create_directory', 'move_file', 'delete_file', 'run_terminal'],
   commands: ['run_command'],
 };
 

@@ -1,4 +1,3 @@
-import { useArtifacts } from './artifacts';
 import { CompareChat } from './compare-chat';
 import { CloudProviders } from './cloud-providers';
 import { uploadModels } from './model-sync';
@@ -123,7 +122,7 @@ function App() {
   const history = useWorkspace();
   const activeOwner = account?.signedIn ? account.sync?.owner : undefined;
   const data = history.workspace && { ...history.workspace, sessions: history.workspace.sessions.filter(s =>
-    s.artifactChat ? s.cacheOwner === activeOwner : !s.syncKey || (s.cacheOwner ? s.cacheOwner === activeOwner : !!activeOwner && !!account?.sync?.tracked[s.id])) };
+    !s.syncKey || (s.cacheOwner ? s.cacheOwner === activeOwner : !!activeOwner && !!account?.sync?.tracked[s.id])) };
   const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
   const cloud = useCloudIndex(cloudOwner, data?.sessions ?? [], account?.signedIn ? account.sync?.owner : undefined);
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
@@ -134,7 +133,6 @@ function App() {
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
-  const artifacts = useArtifacts(session, history.openArtifact, () => {setSidebarOpen(false); setCompactSidebar(false);}, activeOwner, history.runningId);
   const lastAgent = session?.turns.at(-1);
   const [dismissed, dismiss] = useState<string>();
   const [showArchived, setShowArchived] = useState(false);
@@ -425,7 +423,6 @@ function App() {
             }}>+ Открыть папку…</button>
           </div>
           <button type="button" disabled={history.busy} onClick={() => setAccountView('chats')}>Облачные чаты</button>
-          {artifacts.button}
         </div>
         <div className="session-heading">
           <h2>Сессии</h2>
@@ -455,7 +452,7 @@ function App() {
                 onClick={() => cloudOwner && status?.head && item.id !== history.runningId
                   ? void history.pull(cloudOwner, status.head, item)
                   : void history.select({ projectId: item.projectId, sessionId: item.id })}
-              >{status && `${status.icon} `}{mismatch && '✎ '}{item.artifactChat && '◇ '}{item.title}{item.id === history.runningId && ' …'}</button>
+              >{status && `${status.icon} `}{mismatch && '✎ '}{item.title}{item.id === history.runningId && ' …'}</button>
               <button type="button" className="session-more" disabled={history.busy}
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
@@ -539,13 +536,11 @@ function App() {
             <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
             <span title={project?.path ?? undefined}>{project?.path ? `Проект / ${project.name}` : 'Локальный чат'}</span>
           </div>
-          {session?.artifactChat && <button title="Новый чат для другой работы" disabled={history.busy || !!history.runningId} onClick={()=>void history.createSession()}>＋</button>}
-          {artifacts.shortcut}
           {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
           {activeProfile?.billing && <Billing key={providerId} providerId={providerId} />}
         </header>
 
-        <SessionFeed cards={artifacts.cards} user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}
+        <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}
           onDownloadAttachment={activeOwner ? (sessionId, runId, mediaId) => history.downloadAttachment(activeOwner, sessionId, runId, mediaId) : undefined} />
 
         <footer className="composer-dock">
@@ -657,7 +652,6 @@ function App() {
           </form>
         </footer>
       </main>
-      {artifacts.panel}
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />
 
