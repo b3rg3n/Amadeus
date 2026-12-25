@@ -566,7 +566,7 @@ function App() {
             <h2 id="account-title">Аккаунт</h2>
             <button type="button" aria-label="Закрыть аккаунт" onClick={() => setAccountView(undefined)}>×</button>
           </header>
-          <AccountSettings chats={data?.sessions ?? []} onUser={setAccount} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
+          <AccountSettings destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions ?? []} onUser={setAccount} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
         </>}
       </Dialog>
 

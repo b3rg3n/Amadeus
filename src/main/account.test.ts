@@ -254,7 +254,43 @@ it('keeps session offline, rotates once on concurrent restore and clears on logo
   expect((await createAccount()({ action: 'me' })).signedIn).toBe(false);
 });
 
-import { parseSuggestion } from './smart-memory';
+import { parseHistory, parseSuggestion } from './smart-memory';
+import { historyPlan, mergeFacts } from '../renderer/src/history-plan';
+import type { Session } from '../shared/workspace';
+
+it('limits history to tracked completed user prompts and bounds each request', () => {
+  const turns = Array.from({ length: 84 }, (_, i) => ({ runId: String(i), status: 'done', prompt: `text${i}`, answer: 'private' }));
+  turns[0].status = 'error';
+  turns[1].prompt = 'x'.repeat(4100);
+  const chats = [{ id: 'a', turns }, { id: 'other', turns }] as Session[];
+  const plan = historyPlan(chats, { a: '82' });
+  expect(plan.batches.map(b => b.length)).toEqual([40, 40, 1]);
+  expect(plan.batches.flat()).toEqual(turns.slice(2, 83).map(t => t.prompt));
+  expect(plan.skipped).toBe(1);
+});
+
+it('filters invalid and repeated candidates and preserves alternatives', () => {
+  const rows = parseHistory(JSON.stringify(['Москва', 'Питер', 'питер', 'Уфа', ''].map(value => ({ key: 'city', value }))), '{"City":"Москва"}');
+  expect(mergeFacts(rows).map(r => r.value)).toEqual(['Питер', 'Уфа']);
+  expect(rows[0]).toMatchObject({ key: 'City', previous: 'Москва' });
+  expect(() => parseHistory('invalid', '')).toThrow();
+});
+
+it('rejects the entire history selection if a fact changed and saves confirmed items together', async () => {
+  const { call, owner } = await syncFixture();
+  const body = { name: 'A', avatar: '', systemPrompt: '', facts: { city: 'Москва' } };
+  const items = [{ key: 'language', value: 'ru' }, { key: 'city', value: 'Питер', previous: 'Москва' }];
+  const command = { action: 'remember-history', owner, items };
+  fetchApi.mockResolvedValueOnce(Response.json(body));
+  await call({ action: 'memory', owner, enabled: true, smart: true });
+  fetchApi.mockResolvedValueOnce(Response.json({ ...body, facts: { city: 'Уфа' } }));
+  const before = fetchApi.mock.calls.length;
+  expect((await call(command)).remembered).toBeFalsy();
+  expect(fetchApi.mock.calls.length).toBe(before + 1);
+  fetchApi.mockResolvedValueOnce(Response.json(body)).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call(command)).remembered).toBe(true);
+  expect(JSON.parse(call.memory())).toEqual({ language: 'ru', city: 'Питер' });
+});
 
 it('rejects malformed or unchanged suggestions and reuses key spelling', () => {
   const facts = { City: 'Москва' };

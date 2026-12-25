@@ -5,7 +5,9 @@ import type { AccountCommand, AccountState } from '../../shared/account';
 
 import { AvatarEditor } from './avatar';
 
-export function AccountSettings({ onUser, chats, ...props }: TransferProps & { chats: Session[]; onUser: (state: AccountState) => void }) {
+import { HistoryMemory, type HistoryTarget } from './history-memory';
+
+export function AccountSettings({ onUser, chats, destination, ...props }: TransferProps & { destination: HistoryTarget; chats: Session[]; onUser: (state: AccountState) => void }) {
   const stop = useRef(false);
   useEffect(() => () => { stop.current = true; }, []);
   const [plan, setPlan] = useState<{ owner: string; items: { id: string; last: string; title: string }[] }>();
@@ -111,6 +113,9 @@ export function AccountSettings({ onUser, chats, ...props }: TransferProps & { c
           <p>Оба активных режима передают факты провайдеру в режиме «Чат» во всех проектах. Редактор: «Данные на сервере» → «Профиль и память».</p>
           <p>Умная память дополнительно отправляет текст последнего сообщения (до 4096 символов) и названия фактов фоновой модели того же провайдера. Запрос может быть платным. Сохранение только после подтверждения.</p>
           {state.memory.error && <p role="alert">{state.memory.error}</p>}
+          {state.memory.smart && !state.memory.error ? <HistoryMemory key={JSON.stringify([state.sync.owner, destination])}
+            sync={state.sync} chats={chats} destination={destination} update={next => { setState(next); onUser(next); }} />
+            : <button type="button" disabled>Сформировать память из истории · нужна умная память</button>}
         </>}
         {state.sync && <>
           <label className="sync-toggle"><input type="checkbox" checked={state.sync.enabled}

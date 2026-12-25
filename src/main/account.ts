@@ -240,14 +240,18 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         if (existsSync(file)) return state('Сначала выйди из аккаунта.');
         await issue(action, values);
       } else if (!existsSync(file)) return state();
-      else if (parsed.data.action === 'remember') {
-        const { owner: expected, key, value, previous } = parsed.data;
-        if (!smart || owner !== expected) return state('Аккаунт или режим памяти изменился.');
+      else if (parsed.data.action === 'remember' || parsed.data.action === 'remember-history') {
+        if (!smart || owner !== parsed.data.owner) return state('Аккаунт или режим памяти изменился.');
         const latest = fields.parse(await authorized('/profile'));
         updateFacts(latest.facts);
-        const current = Object.hasOwn(latest.facts, key) ? latest.facts[key] : undefined;
-        if (current !== previous || key in Object.prototype) return state('Факт изменился. Проверь профиль.');
-        const facts = { ...latest.facts, [key]: value };
+        const facts = { ...latest.facts };
+        const items = parsed.data.action === 'remember' ? [parsed.data] : parsed.data.items;
+        for (const { key, value, previous } of items) {
+          const match = Object.keys(facts).find(k => k.trim().toLowerCase() === key.toLowerCase());
+          if (key in Object.prototype || (match !== undefined && match !== key) || facts[key] !== previous)
+            return state('Факт изменился. Проверь профиль.');
+          facts[key] = value;
+        }
         try { factContext(facts); } catch { return state('Не хватает места в памяти (8192 символа).'); }
         const body = fields.safeParse({ ...latest, facts });
         if (!body.success) return state('Проверь лимит в 500 фактов.');

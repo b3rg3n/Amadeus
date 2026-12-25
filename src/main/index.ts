@@ -1,4 +1,5 @@
-import { suggestFact } from './smart-memory';
+import { suggestFact, analyzeHistory } from './smart-memory';
+import { historyRequest } from '../shared/account';
 import { duckDuckGoSearch } from './providers/duckduckgo-search';
 import { selectSearch } from './providers/search';
 import { plusVibeSearch } from './providers/plusvibe-search';
@@ -166,7 +167,22 @@ app.whenReady().then(async () => {
   const account = createAccount(undefined, workspace);
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
-    return account(input);
+    const batch = historyRequest.safeParse(input);
+    if (!batch.success) return account(input);
+    const { owner, providerId, modelId, target, messages } = batch.data;
+    const memory = account.startSuggestion();
+    const generation = rendererGeneration;
+    if (!memory || memory.owner !== owner) throw new Error('Память недоступна');
+    return providers.prepare(providerId, modelId).then(async run => {
+      const model = await run.backgroundModel(backgroundModels?.[providerId]);
+      const { key, baseURL } = run.connection;
+      run.assertCurrent();
+      if (model !== target || key === undefined || !memory.current() || quitting || generation !== rendererGeneration)
+        throw new Error('Проверь модель и режим памяти');
+      const candidates = await analyzeHistory(messages, memory.context, model, key, baseURL, savedLimits.backgroundSeconds);
+      if (!memory.current() || generation !== rendererGeneration) throw new Error('Память изменилась');
+      return { signedIn: true, candidates };
+    });
   });
   ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
     assertTrustedSender(event);
