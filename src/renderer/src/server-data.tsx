@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { pageSize, type AccountData, type DataCommand, type ProfileFields, type Row, type Target } from '../../shared/account-data';
 import { RecordForm } from './server-record';
 
@@ -22,11 +22,48 @@ function FactEditor({ facts }: Pick<ProfileFields, 'facts'>) {
 }
 
 export type TransferProps = {
-  cloudChats: boolean;
   current?: import('../../shared/workspace').Session;
   onImport: (session: import('../../shared/workspace').Session) => Promise<boolean>;
 };
-export function ServerData({ send, current, cloudChats, onImport }: TransferProps & { send: Send }) {
+
+export function CloudChats({ onLogin, onImport, onClose }: Pick<TransferProps, 'onImport'> & {
+  onLogin: () => void; onClose: () => void;
+}) {
+  const [busy, setBusy] = useState('Загрузка чатов…');
+  const [error, setError] = useState('');
+  const [login, setLogin] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const send: Send = async request => {
+    setBusy(request.op === 'download' ? 'Скачивание чата…' : 'Загрузка…');
+    setError('');
+    try {
+      const result = await window.amadeus.account({ action: 'data', request });
+      if (!mounted.current) return;
+      if (!result.signedIn) setLogin(true);
+      if (!result.data) setError(result.message || 'Не удалось получить данные с сервера.');
+      return result.data;
+    } catch {
+      setError('Ошибка связи с приложением.');
+    } finally { setBusy(''); }
+  };
+
+  return <fieldset disabled={!!busy} className="settings-api-card account-card">
+    <p role="status">{busy || error}</p>
+    {login ? <button onClick={onLogin}>Войти в аккаунт</button> :
+      <ServerData cloudChats send={send} onImport={async session => {
+        const opened = await onImport(session);
+        if (opened && mounted.current) onClose();
+        return opened;
+      }} />}
+  </fieldset>;
+}
+
+export function ServerData({ send, current, cloudChats, onImport }: TransferProps & { send: Send; cloudChats?: boolean }) {
   const [profile, setProfile] = useState<ProfileFields>();
   const [page, setPage] = useState<Page>();
   const [edit, setEdit] = useState<Row | 'new'>();
@@ -63,8 +100,13 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
     await load(page.target, offset, page.title, deleted ? 'Запись удалена.' : 'Сохранено на сервере.');
   }
   const kind = page?.target.kind;
-  return <details className="server-data" open={cloudChats || undefined}>
-    <summary>Данные на сервере</summary>
+  useEffect(() => {
+    if (cloudChats) void load({ kind: 'sessions' });
+  }, [cloudChats]);
+
+  const Container = cloudChats ? 'div' : 'details';
+  return <Container className="server-data">
+    {!cloudChats && <summary>Данные на сервере</summary>}
     {current && <>
       <p>На сервер отправятся название и завершённые текстовые пары всех провайдеров с ID запуска, модели и провайдера. Вложения и журнал инструментов останутся здесь. В ответах могут быть фрагменты файлов.</p>
       <button disabled={current.turns.some(t => t.status === 'running')} onClick={async () => {
@@ -74,9 +116,11 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
           `Сохранено пар: ${result.uploaded}. Пропущено: ${result.skipped}. Повторная отправка добавляет только новые пары.`);
       }}>Сохранить текст «{current.title}» на сервере</button>
     </>}
-    <button onClick={() => openProfile()}>Профиль и память</button>
-    {(Object.keys(tabs) as (keyof typeof tabs)[]).map(k =>
-      <button key={k} onClick={() => load({ kind: k })}>{tabs[k]}</button>)}
+    {cloudChats ? kind !== 'messages' && <button onClick={() => load({ kind: 'sessions' })}>Обновить список</button> : <>
+      <button onClick={() => openProfile()}>Профиль и память</button>
+      {(Object.keys(tabs) as (keyof typeof tabs)[]).map(k =>
+        <button key={k} onClick={() => load({ kind: k })}>{tabs[k]}</button>)}
+    </>}
     <p role="status">{notice}</p>
     {profile && <form key={JSON.stringify(profile)} onSubmit={e => {
       e.preventDefault();
@@ -102,11 +146,11 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
         <p>История с начала чата. Запись сообщения не вызывает модель.</p></>}
       {kind === 'artifacts' && <p>Только метаданные. Путь не открывает файл, видимость не предоставляет доступ.</p>}
       {kind === 'providers' && <p>Ключи на сервере нельзя использовать для локальных запросов.</p>}
-      {!page.locked && !edit && <button onClick={() => { setRemove(undefined); setEdit('new'); }}>Добавить</button>}
+      {!cloudChats && !page.locked && !edit && <button onClick={() => { setRemove(undefined); setEdit('new'); }}>Добавить</button>}
       {edit && <RecordForm target={page.target} row={edit === 'new' ? undefined : edit}
         save={mutate} cancel={() => setEdit(undefined)} />}
       {!edit && <>
-        {!page.items.length && <p>Нет записей на этой странице.</p>}
+        {!page.items.length && <p>{cloudChats && kind === 'sessions' && !page.offset ? 'На сервере пока нет чатов.' : 'Нет записей на этой странице.'}</p>}
         {page.items.map(row => <article key={row.id}>
           {'title' in row && <button onClick={() => {
             setChatOffset(page.offset);
@@ -116,13 +160,13 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
             setNotice('');
             const result = await send({ op: 'download', id: row.id });
             if (result?.imported) setNotice(await onImport(result.imported)
-              ? 'Копия сохранена. Закрой настройки, чтобы продолжить в «Локальном чате».'
+              ? 'Копия сохранена. Закрой окно, чтобы продолжить в «Локальном чате».'
               : 'Копия сохранена в «Локальном чате». Выбери её в списке сессий.');
           }}>Открыть новой локальной копией</button>}
           {'message' in row && <><b>{row.role === 'assistant' ? 'Ассистент' : row.role === 'user' ? 'Вы' : row.userName}</b> · {new Date(row.timestamp).toLocaleString()}<p style={{ whiteSpace: 'pre-wrap' }}>{row.message}</p></>}
           {'hasKey' in row && <p>{row.name} · {row.hasKey ? 'ключ сохранён' : 'без ключа'}</p>}
           {'path' in row && <p>{row.name} · {row.path} · видимость {row.visibility}</p>}
-          {!page.locked && (remove === row.id ? <div>Удалить с сервера{kind === 'sessions' ? ' вместе со всеми сообщениями' : ''}?
+          {!cloudChats && !page.locked && (remove === row.id ? <div>Удалить с сервера{kind === 'sessions' ? ' вместе со всеми сообщениями' : ''}?
             <button onClick={() => mutate({ op: 'delete', target: page.target, id: row.id })}>Да, удалить</button>
             <button onClick={() => setRemove(undefined)}>Отмена</button></div> : <div>
             <button onClick={() => { setRemove(undefined); setEdit(row); }}>Изменить</button>
@@ -133,5 +177,5 @@ export function ServerData({ send, current, cloudChats, onImport }: TransferProp
         <button disabled={page.items.length < pageSize} onClick={() => load(page.target, page.offset + pageSize, page.title, '', page.locked)}>Далее</button>
       </>}
     </>}
-  </details>;
+  </Container>;
 }

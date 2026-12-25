@@ -2,6 +2,7 @@ import { MemoryCards } from './memory-card';
 import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
+import { CloudChats } from './server-data';
 import { SearchSettings } from './search-settings';
 import { allowedSearch, readSearchPreferences } from '../../shared/search-settings';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -370,13 +371,14 @@ function App() {
               void history.openProject();
             }}>+ Открыть папку…</button>
           </div>
-          <button type="button" disabled={!data || history.busy} onClick={() => void history.createSession()}><span aria-hidden="true">+</span> Новая сессия</button>
-          <button type="button" disabled={history.busy} onClick={() => {
-            setAccountView('chats');
-          }}>Облачные чаты</button>
+          <button type="button" disabled={history.busy} onClick={() => setAccountView('chats')}>Облачные чаты</button>
+        </div>
+        <div className="session-heading">
+          <h2>Сессии</h2>
+          <button type="button" title="Новая сессия" aria-label="Новая сессия" disabled={!data || history.busy}
+            onClick={() => void history.createSession()}>+</button>
         </div>
         <div className="session-list">
-          <h2>Сессии</h2>
           {projectSessions.map((item) => (
             <div key={item.id} className="session-row">
               <button type="button" title={item.title}
@@ -595,13 +597,23 @@ function App() {
         }}
       />
 
-      <Dialog id="account-dialog" className="settings-dialog" labelledBy="account-title" open={!!accountView} onCancel={() => setAccountView(undefined)}>
-        {accountView && <>
+      <Dialog id="cloud-dialog" className="settings-dialog" labelledBy="cloud-title" open={accountView === 'chats'} onCancel={() => setAccountView(undefined)}>
+        {accountView === 'chats' && <>
+          <header className="settings-header">
+            <h2 id="cloud-title">Облачные чаты</h2>
+            <button type="button" aria-label="Закрыть облачные чаты" onClick={() => setAccountView(undefined)}>×</button>
+          </header>
+          <CloudChats onLogin={() => setAccountView('profile')} onImport={history.openCopy} onClose={() => setAccountView(undefined)} />
+        </>}
+      </Dialog>
+
+      <Dialog id="account-dialog" className="settings-dialog" labelledBy="account-title" open={accountView === 'profile'} onCancel={() => setAccountView(undefined)}>
+        {accountView === 'profile' && <>
           <header className="settings-header">
             <h2 id="account-title">Аккаунт</h2>
             <button type="button" aria-label="Закрыть аккаунт" onClick={() => setAccountView(undefined)}>×</button>
           </header>
-          <AccountSettings destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions.filter(chat => data.projects.some(p => p.id === chat.projectId)) ?? []} onUser={setAccount} cloudChats={accountView === 'chats'} current={session} onImport={history.openCopy} />
+          <AccountSettings destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions.filter(chat => data.projects.some(p => p.id === chat.projectId)) ?? []} onUser={setAccount} current={session} onImport={history.openCopy} />
         </>}
       </Dialog>
 
