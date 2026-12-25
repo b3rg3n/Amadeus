@@ -100,6 +100,9 @@ export function AccountSettings({ onUser, chats, destination, ...props }: Transf
     {state?.signedIn && <>
       {user && <>
         <p><b>{user.name}</b> · {user.email}{user.isAdmin && ' · Администратор'}</p>
+        {state.sync && state.memory && <label><input type="checkbox" checked={!!state.memory.promptEnabled}
+          onChange={e => void run({ action: 'prompt', owner: state.sync!.owner, enabled: e.currentTarget.checked })} />
+          Передавать системный промпт профиля провайдеру в «Чате» и «Агенте» на этом устройстве</label>}
         {state.sync && state.memory && <>
           <label>Память в чатах на этом устройстве
             <select value={state.memory.smart ? 'smart' : state.memory.enabled ? 'manual' : 'off'}

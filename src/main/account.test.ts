@@ -383,3 +383,20 @@ it('requires an account for Amadeus Search and filters unsafe links', async () =
   fetchApi.mockResolvedValueOnce(new Response(null, { status: 429 }));
   expect(await call.search().execute('test', signal)).toHaveProperty('error');
 });
+
+it('keeps the account prompt independent of facts and restricted to chat and agent', async () => {
+  const { call, store, profile, owner } = await syncFixture();
+  const body = { name: 'A', avatar: '', systemPrompt: 'hello', facts: { city: 'private' } };
+  expect(call.prompt('agent')).toBe('');
+  fetchApi.mockResolvedValueOnce(Response.json(body));
+  await call({ action: 'prompt', owner, enabled: true });
+  expect(call.prompt('chat')).toBe('hello');
+  expect(call.memory()).toBe('');
+  expect(call.prompt('commands')).toBe('');
+  const next = createAccount(true, store);
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile()).mockResolvedValueOnce(Response.json(body));
+  await next({ action: 'me' });
+  expect(next.prompt('agent')).toBe('hello');
+  await next({ action: 'forget' });
+  expect(next.prompt('agent')).toBe('');
+});

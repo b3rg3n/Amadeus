@@ -39,30 +39,37 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
   let smart = false;
   let revision = 0;
+  let promptEnabled = false;
+  let prompt = '';
+  const promptMarker = () => `${file}.${owner}.prompt-enabled`;
   let memoryEnabled = false;
   let context = '';
   let memoryError: string | undefined;
   const marker = () => `${file}.${owner}.memory-enabled`;
 
-  function updateFacts(facts: Record<string, string>) {
+  function applyProfile({ facts, systemPrompt }: import('../shared/account-data').ProfileFields) {
+    prompt = promptEnabled ? systemPrompt.trim() : '';
     context = '';
     memoryError = undefined;
     if (!memoryEnabled) return;
     context = factContext(facts);
   }
 
-  async function refreshFacts() {
+  async function refreshProfile() {
     context = '';
     memoryError = undefined;
-    if (!memoryEnabled) return;
-    try { updateFacts(fields.parse(await authorized('/profile')).facts); }
+    prompt = '';
+    if (!memoryEnabled && !promptEnabled) return;
+    try { applyProfile(fields.parse(await authorized('/profile'))); }
     catch (error) {
       if (error instanceof HttpError && error.status === 401) throw error;
-      memoryError = 'Память недоступна. Открой профиль для повторной загрузки.';
+      memoryError = 'Контекст профиля недоступен. Открой профиль для повторной загрузки.';
     }
   }
 
   function resetSync() {
+    promptEnabled = false;
+    prompt = '';
     smart = false;
     revision++;
     memoryEnabled = false;
@@ -149,12 +156,12 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     if (input.op === 'profile') {
       if (!input.body) {
         const profile = fields.parse(await authorized('/profile'));
-        updateFacts(profile.facts);
+        applyProfile(profile);
         return { profile };
       }
       const body = { ...input.body, name: input.body.name.trim() };
       await authorized('/profile', body, 'PUT');
-      updateFacts(body.facts);
+      applyProfile(body);
       if (user) user = { ...user, name: body.name };
       return { profile: body };
     }
@@ -228,7 +235,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
   function state(message?: string): AccountState {
     return { signedIn: existsSync(file), user, message: message ?? syncError,
-      memory: owner ? { smart, enabled: memoryEnabled, error: memoryError } : undefined,
+      memory: owner ? { promptEnabled, smart, enabled: memoryEnabled, error: memoryError } : undefined,
       sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } : undefined };
   }
 
@@ -248,7 +255,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       else if (parsed.data.action === 'remember' || parsed.data.action === 'remember-history') {
         if (!smart || owner !== parsed.data.owner) return state('Аккаунт или режим памяти изменился.');
         const latest = fields.parse(await authorized('/profile'));
-        updateFacts(latest.facts);
+        applyProfile(latest);
         const facts = { ...latest.facts };
         const items = parsed.data.action === 'remember' ? [parsed.data] : parsed.data.items;
         for (const { key, value, previous } of items) {
@@ -263,6 +270,15 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         if (!body.success) return state('Проверь лимит в 500 фактов.');
         await data({ op: 'profile', body: body.data });
         return { ...state(), remembered: true };
+      } else if (parsed.data.action === 'prompt') {
+        if (!owner || owner !== parsed.data.owner) return state('Аккаунт изменился.');
+        try {
+          if (parsed.data.enabled) writeFileSync(promptMarker(), '1');
+          else rmSync(promptMarker(), { force: true });
+        } catch { return state('Не удалось изменить настройку промпта.'); }
+        promptEnabled = parsed.data.enabled;
+        await refreshProfile();
+        return state();
       } else if (parsed.data.action === 'memory') {
         if (!owner || owner !== parsed.data.owner) return state('Аккаунт изменился.');
         try {
@@ -272,7 +288,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         revision++;
         memoryEnabled = parsed.data.enabled;
         smart = memoryEnabled && !!parsed.data.smart;
-        await refreshFacts();
+        await refreshProfile();
         return state();
       } else if (parsed.data.action === 'batch-upload') {
         const { id, last } = parsed.data;
@@ -323,10 +339,11 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         } catch { syncError = 'Не удалось прочитать настройки. Автосинхронизация приостановлена.'; }
       }
       if (!id.success) resetSync();
+      promptEnabled = !!owner && existsSync(promptMarker());
       const mode = owner && existsSync(marker()) ? readFileSync(marker(), 'utf8') : '';
       smart = mode === 'smart';
       memoryEnabled = smart || mode === '1';
-      await refreshFacts();
+      await refreshProfile();
       if (me.avatar === `/api/v1${avatarRoute}`) {
         const image = await authorized(avatarRoute);
         user.pixels = avatarPixels.parse(image.pixels);
@@ -392,5 +409,5 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       },
     };
   }
-  return Object.assign(call, { beginRun, startSuggestion, search, memory: () => context });
+  return Object.assign(call, { beginRun, startSuggestion, search, prompt: (mode: string) => mode === 'chat' || mode === 'agent' ? prompt : '', memory: () => context });
 }

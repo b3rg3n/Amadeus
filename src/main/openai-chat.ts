@@ -42,7 +42,7 @@ export function toCompletionMessage(message: ChatMessage): ChatCompletionMessage
 
 export async function* streamOpenAIChat(
   apiKey: string | null,
-  request: ChatRequest,
+  request: ChatRequest & { accountPrompt?: string },
   signal: AbortSignal,
   fetchRequest = globalThis.fetch,
   baseURL: string,
@@ -53,7 +53,10 @@ export async function* streamOpenAIChat(
   const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest);
   const { data: stream, response } = await client.chat.completions.create({
     model: modelId,
-    messages: round?.messages ?? messages.map(toCompletionMessage),
+    messages: [
+      ...(request.accountPrompt ? [{ role: 'system' as const, content: request.accountPrompt }] : []),
+      ...(round?.messages ?? messages.map(toCompletionMessage)),
+    ],
     stream: true, stream_options: { include_usage: true },
     ...(round && { tools: round.tools, tool_choice: 'auto' }),
     ...(round?.serverSearch?.configure(round.tools, round.searchLimits)),

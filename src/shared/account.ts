@@ -12,6 +12,7 @@ export const command = z.discriminatedUnion('action', [
   historyRequest,
   z.object({ action: z.literal('remember-history'), owner: z.uuid(), items: z.array(fact).min(1).max(500) }),
   z.object({ action: z.literal('remember'), owner: z.uuid(), key: z.string().min(1).max(256), value: z.string().min(1).max(240), previous: z.string().max(8192).optional() }),
+  z.object({ action: z.literal('prompt'), owner: z.uuid(), enabled: z.boolean() }),
   z.object({ action: z.literal('memory'), smart: z.boolean().optional(), owner: z.uuid(), enabled: z.boolean() }),
   z.object({ action: z.literal('auto-sync'), enabled: z.boolean() }),
   z.object({ action: z.literal('batch-upload'), owner: z.uuid(), id: z.uuid(), last: z.uuid() }),
@@ -29,7 +30,7 @@ export type AccountState = {
   signedIn: boolean;
   remembered?: boolean;
   candidates?: HistoryFact[];
-  memory?: { smart: boolean; enabled: boolean; error?: string };
+  memory?: { promptEnabled?: boolean; smart: boolean; enabled: boolean; error?: string };
   batchResult?: 'saved' | 'changed' | 'conflict' | 'invalid';
   sync?: { owner: string; enabled: boolean; pending: number; error?: string; tracked: Record<string, string> };
   data?: AccountData;

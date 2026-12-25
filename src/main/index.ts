@@ -549,7 +549,7 @@ app.whenReady().then(async () => {
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, { ...searchEngines, amadeus: account.search() });
-          const modelRequest = withFacts(storedRequest, account.memory(), mode, projectMemory);
+          const modelRequest = { ...withFacts(storedRequest, account.memory(), mode, projectMemory), accountPrompt: account.prompt(mode) };
           chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);
