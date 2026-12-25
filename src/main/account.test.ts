@@ -10,6 +10,27 @@ import { randomUUID } from 'node:crypto';
 
 const fetchApi = vi.fn();
 
+it('restores only the requested account and service without returning the key to IPC', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const restore = vi.fn().mockResolvedValue(true);
+  const call = createAccount(true, new WorkspaceStore(dir, vi.fn()), undefined, restore);
+  const owner = randomUUID(), id = randomUUID();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email: 'a@example.org', isAdmin: false }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const request = { op: 'restore-key', owner, service: 'polza', id, password: 'test-password' };
+  const cmd = { action: 'data', owner, request };
+  await call({ ...cmd, request: { ...request, owner: randomUUID() } });
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  expect((await call(cmd)).signedIn).toBe(true);
+  fetchApi.mockResolvedValueOnce(Response.json({ id, service: 'plusvibe', key: 'example-only' }));
+  await call(cmd);
+  expect(restore).not.toHaveBeenCalled();
+  fetchApi.mockResolvedValueOnce(Response.json({ id, service: 'polza', key: 'example-only' }));
+  const result = await call(cmd);
+  expect(restore).toHaveBeenCalledWith('polza', 'a@example.org', 'example-only');
+  expect(JSON.stringify(result)).not.toContain('example-only');
+});
+
 it('transfers only finished text, restores a separate local copy and retains the original sync key', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const store = new WorkspaceStore(dir, vi.fn());

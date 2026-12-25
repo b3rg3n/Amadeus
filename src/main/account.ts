@@ -26,7 +26,8 @@ import { snapshot, fields, rows, pageSize, type DataCommand, type AccountData } 
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
   workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'>,
-  confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string) => Promise<string | undefined>) {
+  confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string) => Promise<string | undefined>,
+  restore?: (service: 'polza' | 'plusvibe', email: string, key: string) => Promise<boolean>) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
   const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
   let access = '';
@@ -140,6 +141,25 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     }
   }
   async function data(input: DataCommand): Promise<AccountData> {
+    if (input.op === 'restore-key') {
+      if (!user || owner !== input.owner || !restore) throw new Notice('Проверь аккаунт.');
+      const { id, service, password } = input;
+      const response = await authorized(`/providers/${id}/restore`, { service, password }).catch(error => {
+        if (error instanceof HttpError) {
+          if (error.status === 403) throw new Notice('Неверный пароль аккаунта.');
+          if (error.status === 404) throw new Notice('Копия недоступна. Обнови список и проверь версию API.');
+          if (error.status === 422) throw new Notice('Сервер не смог расшифровать копию.');
+        }
+        throw error;
+      });
+      const result = z.object({ id: z.literal(id), service: z.literal(service), key: z.string().min(1).max(4096) }).safeParse(response);
+      if (!result.success || owner !== input.owner) throw new Notice('Копия не подходит для этого подключения.');
+      const saved = await restore(service, user.email, result.data.key).catch(() => {
+        throw new Notice('Проверь формат ключа и доступность защищённого хранилища.');
+      });
+      if (!saved) throw new Notice('Восстановление отменено.');
+      return {};
+    }
     if (input.op === 'copy-key') {
       const { service } = input;
       if (!user || input.owner !== owner || !confirmCopy) throw new Notice('Проверь аккаунт.');

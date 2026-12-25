@@ -23,7 +23,7 @@ export class ProviderKeyStore {
     return this.enqueue(async () => (await this.read()).key);
   }
 
-  save(input: unknown): Promise<KeyStorage> {
+  save(input: unknown, restore?: { confirm: (replace: boolean) => Promise<boolean> }): Promise<KeyStorage> {
     return this.enqueue(async () => {
       const parsed = apiKeySchema.safeParse(input);
       if (!parsed.success) throw new Error('Некорректный API-ключ');
@@ -37,6 +37,10 @@ export class ProviderKeyStore {
         // A key that cannot be encrypted is allowed only in this process's memory.
       }
 
+      if (restore) {
+        if (!encrypted?.length) throw new Error('Шифрование недоступно');
+        if (!await restore.confirm((await this.read()).keyStorage !== 'none')) return 'none';
+      }
       if (!encrypted?.length) {
         await rm(this.filePath, { force: true });
         this.memoryKey = parsed.data;

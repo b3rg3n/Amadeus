@@ -20,6 +20,20 @@ describe('Ключ PlusVibeAPI', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it('preserves the local key on cancellation and encryption failure during restore', async () => {
+    const encryption = mockStorage();
+    const store = new PlusVibeKeyStore(directory, encryption);
+    await store.save(firstKey);
+    const confirm = vi.fn(async () => false);
+    await store.save(secondKey, { confirm });
+    expect(confirm).toHaveBeenCalledWith(true);
+    encryption.isAsyncEncryptionAvailable.mockResolvedValueOnce(false);
+    await expect(store.save(secondKey, { confirm })).rejects.toThrow();
+    expect(await store.loadKey()).toBe(firstKey);
+    await store.save(secondKey, { confirm: async () => true });
+    expect(await new PlusVibeKeyStore(directory, encryption).loadKey()).toBe(secondKey);
+  });
+
   function mockStorage() {
     const records: string[] = [];
     return {

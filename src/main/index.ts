@@ -174,6 +174,21 @@ app.whenReady().then(async () => {
       detail: 'Будет создана новая серверная запись. Локальный ключ останется на устройстве.',
     }));
     if (result.response === 1) return (service === 'polza' ? polza : plusVibe).loadKey();
+  }, async (service, email, key) => {
+    const store = service === 'polza' ? polza : plusVibe;
+    const saved = await store.save(key, { confirm: async replace => {
+      const result = await withNativeDialog(() => dialog.showMessageBox(window, {
+        type: 'question', defaultId: 0, cancelId: 0, buttons: ['Отмена', replace ? 'Заменить' : 'Восстановить'],
+        message: `${replace ? 'Заменить существующий локальный ключ' : 'Установить ключ'} ${service} из аккаунта ${email}?`,
+        detail: 'Ключ останется на устройстве и будет доступен в приложении даже после выхода или смены аккаунта.',
+      }));
+      return result.response === 1 && !quitting;
+    }});
+    if (saved !== 'encrypted') return false;
+    const id = service === 'polza' ? (await polza.profile()).id : PLUSVIBE_PROFILE.id;
+    providers.invalidate(id);
+    keyChanged(id);
+    return true;
   });
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);

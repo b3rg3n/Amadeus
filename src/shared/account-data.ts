@@ -39,6 +39,7 @@ export const snapshot = z.object({
 export type Snapshot = z.infer<typeof snapshot>;
 export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('copy-key'), service: cloudService, owner: id }),
+  z.object({ op: z.literal('restore-key'), service: cloudService, owner: id, id, password: z.string().min(1).max(256) }),
   z.object({ op: z.literal('upload'), id }),
   z.object({ op: z.literal('download'), id }),
   z.object({ op: z.literal('profile'), body: fields.optional() }),
