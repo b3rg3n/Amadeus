@@ -1718,3 +1718,16 @@ select option:disabled {
   padding: 8px; border-radius: 6px; max-width: 100%; min-width: 0;
 }
 .settings-api-connections > h4 { margin: 10px 14px 0; }
+
+.artifact-studio {
+  flex: 0 0 min(40vw, 720px); min-width: 0; margin: 8px 8px 8px 0; padding: 14px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 16px; overflow: auto;
+}
+.artifact-studio header, .artifact-studio fieldset > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.artifact-studio header { justify-content: space-between; }
+.artifact-studio fieldset { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; border: none; margin: 14px 0; padding: 0; gap: 10px; }
+.artifact-studio textarea { width: 100%; min-height: 35vh; font: 14px/1.55 Consolas, monospace; resize: vertical; padding: 12px; tab-size: 2; }
+.artifact-studio :is(button,input,select,textarea) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.artifact-studio [aria-pressed=true], .artifact-card { border-color: var(--accent); }
+.artifact-card { margin: 8px 0; padding: 12px; max-width: 100%; overflow-wrap: anywhere; }
+@media(max-width: 1050px) { .artifact-studio { position: absolute; inset: 40px 0 0 8px; z-index: 5; } }

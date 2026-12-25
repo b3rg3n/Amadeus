@@ -1,3 +1,4 @@
+import { useArtifacts } from './artifacts';
 import { CompareChat } from './compare-chat';
 import { CloudProviders } from './cloud-providers';
 import { uploadModels } from './model-sync';
@@ -133,6 +134,7 @@ function App() {
   const byDate = (first: { updatedAt: string }, second: { updatedAt: string }) => second.updatedAt.localeCompare(first.updatedAt);
   const projectSessions = (data?.sessions ?? []).filter((session) => session.projectId === project?.id).sort(byDate);
   const session = projectSessions.find((item) => item.id === data?.selection.sessionId);
+  const artifacts = useArtifacts(session?.id, activeOwner, history.runningId);
   const lastAgent = session?.turns.at(-1);
   const [dismissed, dismiss] = useState<string>();
   const [showArchived, setShowArchived] = useState(false);
@@ -423,6 +425,7 @@ function App() {
             }}>+ Открыть папку…</button>
           </div>
           <button type="button" disabled={history.busy} onClick={() => setAccountView('chats')}>Облачные чаты</button>
+          {artifacts.button}
         </div>
         <div className="session-heading">
           <h2>Сессии</h2>
@@ -540,7 +543,7 @@ function App() {
           {activeProfile?.billing && <Billing key={providerId} providerId={providerId} />}
         </header>
 
-        <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}
+        <SessionFeed cards={artifacts.cards} user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}
           onDownloadAttachment={activeOwner ? (sessionId, runId, mediaId) => history.downloadAttachment(activeOwner, sessionId, runId, mediaId) : undefined} />
 
         <footer className="composer-dock">
@@ -652,6 +655,7 @@ function App() {
           </form>
         </footer>
       </main>
+      {artifacts.panel}
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />
 

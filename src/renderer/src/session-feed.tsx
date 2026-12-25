@@ -92,11 +92,12 @@ const TurnTimeline = memo(function TurnTimeline({ turn, reviewing, stream }: { s
   });
 });
 
-export function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision, onDownloadAttachment }: {
+export function SessionFeed({ cards, user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision, onDownloadAttachment }: {
   user?: AccountState['user']; systemName: string;
   session?: Session; stream?: AnswerStream; ready: boolean; pendingEdit?: PendingEdit;
   editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
   onEditDecision: (edit: PendingEdit, decision: EditDecision['decision']) => Promise<void>;
+  cards?: (runId: string) => React.ReactNode;
   onDownloadAttachment?: (sessionId: string, runId: string, mediaId: string) => Promise<string | undefined>;
 }) {
   const author = user ?? { name: systemName };
@@ -135,6 +136,7 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
                   </li>)}</ol>
                   {turn.cloudJournal.omitted > 0 && <p>Не вошло в сводку: {turn.cloudJournal.omitted}</p>}
                 </details>}
+                {cards?.(turn.runId)}
                 <TurnTimeline turn={turn} stream={stream?.runId === turn.runId ? stream : undefined} reviewing={pendingEdit?.runId === turn.runId} />
                 {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
