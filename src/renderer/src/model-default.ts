@@ -33,6 +33,15 @@ export function toggleFavorite(providerId: string, ids: string[], id: string, st
   return next;
 }
 
+export function filterModels<T extends { id: string; name?: string }>(catalog: readonly T[], query: string) {
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  if (!terms[0]) return catalog;
+  return catalog.filter(({ id, name }) => {
+    const text = `${id} ${name ?? ''}`.toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
+}
+
 export function favoritesFirst<T extends { id: string }>(catalog: readonly T[], ids: string[]) {
   const rank = new Map(ids.map((id, i) => [id, i]));
   return [...catalog].sort((a, b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length));

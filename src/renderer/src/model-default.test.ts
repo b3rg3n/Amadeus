@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { favoritesFirst, readDefault, readFavorites, resolveModel, toggleFavorite, writeDefault } from './model-default';
+import { favoritesFirst, filterModels, readDefault, readFavorites, resolveModel, toggleFavorite, writeDefault } from './model-default';
+
+it('filters by ID and display name without losing favorite order', () => {
+  const models = favoritesFirst([{ id: 'mini-1' }, { id: 'Mini-2', name: 'Быстрая' }], ['Mini-2']);
+  expect(filterModels(models, ' MINI ').map(m => m.id)).toEqual(['Mini-2', 'mini-1']);
+  expect(filterModels(models, 'быстр   mini')).toEqual([models[0]]);
+  expect(filterModels(models, '   ')).toEqual(models);
+  expect(filterModels(models, 'missing')).toEqual([]);
+});
 
 it('keeps the previous star and persists multiple favorites per connection', () => {
   const data = new Map<string, string>();

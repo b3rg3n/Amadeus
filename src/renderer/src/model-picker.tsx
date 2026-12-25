@@ -1,6 +1,6 @@
 import { providerMessages } from '../../shared/provider-errors';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { favoritesFirst } from './model-default';
+import { favoritesFirst, filterModels } from './model-default';
 import { type ModelCatalogResult } from '../../shared/model-catalog';
 import type { ConnectionProfile } from '../../shared/connections';
 
@@ -44,6 +44,9 @@ export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCat
 
   const models = useMemo(() => result?.ok ? favoritesFirst(result.models, favorites) : [], [result, favorites]);
   useEffect(() => { if (disabled) menu.current?.hidePopover(); }, [disabled]);
+  const [query, setQuery] = useState('');
+  const results = useRef<HTMLDivElement>(null);
+  const visible = useMemo(() => filterModels(models, query), [models, query]);
   const local = profile.fields === 'local' && !profile.replace;
   const manual = profile.manualModel && !models.length;
   let status = '';
@@ -67,21 +70,37 @@ export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCat
         {!manual && <div ref={menu} id={menuId} className="model-options" popover="auto"
           onToggle={event => {
             setOpen(event.currentTarget.matches(':popover-open'));
-            event.currentTarget.scrollTop = 0;
+            setQuery('');
           }} onKeyDown={event => {
             if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
             event.preventDefault();
             const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.model-choice'));
             const index = items.indexOf(event.target as HTMLButtonElement);
-            items[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+            if (index === 0 && event.key === 'ArrowUp') event.currentTarget.querySelector('input')?.focus();
+            else items[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
           }}>
-          {open && models.map(({ id, name }) => <div key={id} className="model-row">
-            <button type="button" className="model-choice" title={name || id} aria-pressed={id === selectedId}
-              disabled={disabled} onClick={() => { menu.current?.hidePopover(); onSelect(id); }}>
-              {id === selectedId ? '✓ ' : ''}{id}
-            </button>
-            {star(id)}
-          </div>)}
+          {open && <>
+            <input type="search" autoFocus aria-label="Поиск модели" placeholder="Поиск по названию или ID…"
+              value={query} onChange={event => {
+                setQuery(event.currentTarget.value);
+                if (results.current) results.current.scrollTop = 0;
+              }} onKeyDown={event => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (query.trim()) results.current?.querySelector<HTMLButtonElement>('.model-choice')?.click();
+              }} />
+            <div className="model-results" ref={results}>
+              {!visible.length && <div role="status">Модели не найдены</div>}
+              {visible.map(({ id, name }) => <div key={id} className="model-row">
+                <button type="button" className="model-choice" title={name || id} aria-pressed={id === selectedId}
+                  disabled={disabled} onClick={() => { menu.current?.hidePopover(); onSelect(id); }}>
+                  {id === selectedId ? '✓ ' : ''}{id}
+                </button>
+                {star(id)}
+              </div>)}
+            </div>
+          </>}
         </div>}
       </div>
       <p role="status">{saveError ? 'Не удалось сохранить избранное.' : status}</p>

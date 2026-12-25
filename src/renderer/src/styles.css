@@ -1092,6 +1092,10 @@ code {
   border-radius: 10px;
   box-shadow: 0 6px 20px #0006;
 }
+.model-options:popover-open { display: flex; flex-direction: column; gap: 5px; }
+.model-options input { flex: none; }
+.model-results { overflow-y: auto; overscroll-behavior: contain; }
+.model-results [role=status] { padding: 8px; color: var(--muted); }
 .model-choice { min-width: 0; flex: 1; text-align: left; }
 .model-row button { border: none; }
 .model-choice[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 25%, var(--panel)); }
