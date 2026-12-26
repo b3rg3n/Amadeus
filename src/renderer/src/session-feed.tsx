@@ -1,4 +1,5 @@
-import { Avatar } from './avatar';
+import { Avatar, feedPhoto } from './avatar';
+import { useMemo } from 'react';
 import kurisu from './kurisu.png?inline';
 import type { AccountState } from '../../shared/account';
 import { providerMessages } from '../../shared/provider-errors';
@@ -122,6 +123,8 @@ export const SessionFeed = memo(function SessionFeed({ user, systemName, session
   onDownloadAttachment?: (sessionId: string, runId: string, mediaId: string) => Promise<string | undefined>;
 }) {
   const author = user ?? { name: systemName };
+  const pixels = session?.turns.length ? user?.pixels : undefined;
+  const photo = useMemo(() => feedPhoto(pixels), [pixels]);
   const { feedRef, contentRef, atEnd, jumpToEnd } = useFeedScroll();
 
   return (
@@ -135,7 +138,9 @@ export const SessionFeed = memo(function SessionFeed({ user, systemName, session
             <div className="chat-turn" key={turn.runId}>
               <article className="message">
                 <h2 className="message-author user-author">
-                  <bdi>{author.name}</bdi><Avatar user={author} />
+                  <bdi>{author.name}</bdi>{photo
+                    ? <span className="account-avatar" aria-hidden="true"><img src={photo} alt="" draggable={false} /></span>
+                    : <Avatar user={author} />}
                 </h2>
                 <div className="message-user">
                   {!turn.prompt.trim() && !turn.attachments?.length && <small>Вложение недоступно</small>}

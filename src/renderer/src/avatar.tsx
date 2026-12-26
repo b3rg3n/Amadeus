@@ -2,13 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import type { AccountState } from '../../shared/account';
 
 const size = 128;
+
+function paint(canvas: HTMLCanvasElement, pixels: string) {
+  const data = Uint8ClampedArray.from(atob(pixels), c => c.charCodeAt(0));
+  canvas.getContext('2d')?.putImageData(new ImageData(data, size, size), 0, 0);
+}
+
+// Share a single image across the feed, without keeping an account-wide cache.
+export function feedPhoto(pixels?: string | null) {
+  if (!pixels || typeof document === 'undefined') return undefined;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  paint(canvas, pixels);
+  return canvas.toDataURL();
+}
 export function Avatar({ user }: { user?: Pick<NonNullable<AccountState['user']>, 'name' | 'pixels'> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pixels = user?.pixels;
   useEffect(() => {
-    if (!pixels) return;
-    const data = Uint8ClampedArray.from(atob(pixels), c => c.charCodeAt(0));
-    canvas.current?.getContext('2d')?.putImageData(new ImageData(data, size, size), 0, 0);
+    if (pixels && canvas.current) paint(canvas.current, pixels);
   }, [pixels]);
   return <span className="account-avatar" aria-hidden="true">
     {pixels ? <canvas width={size} height={size} ref={canvas} /> : user

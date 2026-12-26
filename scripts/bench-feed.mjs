@@ -1,0 +1,54 @@
+// Run with node scripts/bench-feed.mjs. Isolated hidden renderer, synthetic data only.
+import { build } from 'vite';
+import electron from 'electron';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const dir = mkdtempSync(join(tmpdir(), 'feed-bench-'));
+const entry = `
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { SessionFeed } from './src/renderer/src/session-feed.tsx';
+const root = createRoot(document.body.appendChild(document.createElement('div')));
+const session = { id: 'a', turns: Array.from({length:500}, (_,i)=>({runId:String(i),prompt:'Test',answer:'',status:'done'})) };
+const photo = color => btoa(String.fromCharCode(...Array(128*128).fill(color).flat()));
+const red = photo([255,0,0,255]), blue = photo([0,0,255,255]);
+const render = pixels => flushSync(()=>root.render(React.createElement(SessionFeed,{session,user:{name:'Test',pixels},ready:true})));
+const start = performance.now();
+render(red);
+const ms = performance.now()-start;
+const count = () => document.querySelectorAll('.account-avatar canvas').length;
+const canvases = count();
+async function verify(channel) {
+  const nodes = [...document.querySelectorAll('.account-avatar canvas,.account-avatar img')];
+  if(nodes.length!==500) throw Error('missing avatars');
+  const ctx = document.createElement('canvas').getContext('2d');
+  for(const node of [nodes[0],nodes.at(-1)]) {
+    if(node.decode) await node.decode();
+    ctx.drawImage(node,0,0);
+    if(ctx.getImageData(0,0,1,1).data[channel]!==255) throw Error('wrong account');
+  }
+}
+window.check = async()=>{
+  await verify(0); render(blue); await verify(2); render(undefined);
+  if(count() || document.querySelector('.account-avatar img') || document.querySelector('.account-avatar').textContent!=='T') throw Error('stale photo');
+  root.unmount(); return {canvases, mountMs:ms};
+};`;
+try {
+  const id = join(process.cwd(),'feed-bench.jsx');
+  const result = await build({configFile:false,define:{'process.env.NODE_ENV':'"production"'},logLevel:'error',plugins:[{name:'bench',resolveId:s=>s===id?id:null,load:s=>s===id?entry:null}],build:{write:false,lib:{entry:id,formats:['iife'],name:'bench'}}});
+  writeFileSync(join(dir,'bench.js'),[result].flat()[0].output[0].code);
+  writeFileSync(join(dir,'index.html'),`<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:"><body><script src="bench.js"></script>`);
+  writeFileSync(join(dir,'main.cjs'),`const {app,BrowserWindow}=require('electron');
+app.setPath('userData',__dirname);
+app.whenReady().then(async()=>{
+ const win=new BrowserWindow({show:false});
+ win.webContents.on('console-message',event=>console.log(event.message.slice(0,200)));
+ await win.loadFile(__dirname+'/index.html');
+ console.log(await win.webContents.executeJavaScript('window.check()'));app.exit(0);
+}).catch(e=>{console.error(e);app.exit(1)});`);
+  const run = spawnSync(electron,[join(dir,'main.cjs')],{stdio:'inherit',timeout:30000});
+  process.exitCode=run.status??1;
+} finally { rmSync(dir,{recursive:true,force:true,maxRetries:3}); }
