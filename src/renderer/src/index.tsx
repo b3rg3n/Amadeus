@@ -367,6 +367,15 @@ function App() {
     '--surface-opacity': `${appearance.surfaceOpacity}%`,
   } as CSSProperties;
 
+  const renderLocal = (row: ConnectionProfile) => <ConnectionSettings key={`${row.slot}:${row.id}:${row.name}:${row.baseURL}`}
+    row={row} disabled={apiDisabled} setBusy={setConnectionBusy} onSaved={async (next, removed) => {
+      setConnections(rows => rows.map(item => item.slot === next.slot ? next : item));
+      if (provider === next.slot) {
+        setCatalog(undefined);
+        setModelRefresh(value => value + 1);
+      } else if (!removed && next.activateOnSave) await selectProvider(next);
+    }} />;
+
   return (
     <div
       className="app-shell"
@@ -793,7 +802,7 @@ function App() {
               {providerError && <p role="alert">{providerError}</p>}
             </div>
             {settingsTab === 'api' && <div className="settings-api-connections">
-              {account?.sync && <CloudProviders key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled || !settings}
+              {account?.sync ? <CloudProviders renderLocal={renderLocal} key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled || !settings}
                 backgrounds={settings?.backgroundModels ?? {}}
                 onApply={async (id, stars, background) => {
                   if (!settings || apiDisabled) throw new Error();
@@ -812,16 +821,7 @@ function App() {
                 onRestored={async slot => {
                   setConnections(await window.amadeus.connections());
                   if (provider === slot) { setCatalog(undefined); setModelRefresh(value => value + 1); }
-                }} />}
-              <h4>На этом устройстве</h4>
-              {connections.map(row => <ConnectionSettings key={`${row.slot}:${row.id}:${row.name}:${row.baseURL}`}
-                row={row} disabled={apiDisabled} setBusy={setConnectionBusy} onSaved={async (next, removed) => {
-                  setConnections(rows => rows.map(item => item.slot === next.slot ? next : item));
-                  if (provider === next.slot) {
-                    setCatalog(undefined);
-                    setModelRefresh(value => value + 1);
-                  } else if (!removed && next.activateOnSave) await selectProvider(next);
-                }} />)}
+                }} /> : connections.map(renderLocal)}
             </div>}
           </section>
         </>}

@@ -172,11 +172,12 @@ app.whenReady().then(async () => {
   }
 
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
-  const account = createAccount(undefined, workspace, async (service, email, origin) => {
+  const account = createAccount(undefined, workspace, async (service, email, origin, replace) => {
     const result = await withNativeDialog(() => dialog.showMessageBox(window, {
-      type: 'question', buttons: ['Отмена', 'Скопировать'], defaultId: 0, cancelId: 0,
+      type: 'question', buttons: ['Отмена', replace ? 'Обновить копию' : 'Скопировать'], defaultId: 0, cancelId: 0,
       message: `Отправить сохранённый ключ ${service} на ${origin} для ${email}?`,
-      detail: 'Будет создана новая серверная запись. Локальный ключ останется на устройстве.',
+      detail: replace ? `Ключ в записи «${replace.name}» (${replace.id}) будет перезаписан без возможности отмены. Локальный ключ не изменится.`
+        : 'Будет создана новая серверная запись. Локальный ключ останется на устройстве.',
     }));
     if (result.response === 1) return (service === 'polza' ? polza : plusVibe).loadKey();
   }, async (service, email, key) => {

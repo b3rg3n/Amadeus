@@ -104,6 +104,38 @@ it('uploads only model preferences and reports stale versions', async () => {
   expect((await call(cmd)).message).toContain('Обнови список');
 });
 
+it('confirms and rechecks a selected backup before updating only its key', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const confirm = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue('example-only');
+  const call = createAccount(true, new WorkspaceStore(dir, vi.fn()), confirm);
+  const owner = randomUUID(), id = randomUUID(), email = 'a@example.org';
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email, isAdmin: false }));
+  await call({ action: 'login', email, password: 'test-password' });
+  const replace = { id, name: 'Laptop' };
+  const request = { op: 'copy-key', owner, service: 'polza', replace };
+  const cmd = { action: 'data', owner, request };
+  fetchApi.mockClear();
+  await call({ ...cmd, request: { ...request, owner: randomUUID() } });
+  expect(confirm).not.toHaveBeenCalled();
+  await call(cmd);
+  expect(confirm).toHaveBeenCalledWith('polza', email, expect.any(String), replace);
+  expect(fetchApi).not.toHaveBeenCalled();
+  const row = { ...replace, service: 'polza', hasKey: true };
+  for (const change of [{ service: 'plusvibe' }, { name: 'Other' }, { id: randomUUID() }]) {
+    fetchApi.mockResolvedValueOnce(Response.json({ ...row, ...change }));
+    expect((await call(cmd)).data).toBeUndefined();
+  }
+  expect(fetchApi).toHaveBeenCalledTimes(3);
+  fetchApi.mockResolvedValueOnce(Response.json(row)).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const result = await call(cmd);
+  expect(result.data).toEqual({});
+  expect(JSON.stringify(result)).not.toContain('example-only');
+  const [url, init] = fetchApi.mock.calls[4];
+  expect(String(url)).toContain(`/providers/${id}`);
+  expect(init.method).toBe('PATCH');
+  expect(JSON.parse(init.body)).toEqual({ service: 'polza', name: 'Laptop', key: 'example-only' });
+});
+
 it('restores only the requested account and service without returning the key to IPC', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const restore = vi.fn().mockResolvedValue(true);

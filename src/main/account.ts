@@ -40,7 +40,7 @@ import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type Ac
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
   workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds'>>,
-  confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string) => Promise<string | undefined>,
+  confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string, replace?: { id: string; name: string }) => Promise<string | undefined>,
   restore?: (service: 'polza' | 'plusvibe', email: string, key: string) => Promise<boolean>) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
   const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
@@ -255,8 +255,16 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     if (input.op === 'copy-key') {
       const { service } = input;
       if (!user || input.owner !== owner || !confirmCopy) throw new Notice('Проверь аккаунт.');
-      const key = await confirmCopy(service, user.email, origin);
+      const key = await confirmCopy(service, user.email, origin, input.replace);
       if (!key || owner !== input.owner) throw new Notice('Копирование отменено или ключ недоступен.');
+      if (input.replace) {
+        const { id, name } = input.replace;
+        const current = rows.providers.parse(await authorized(`/providers/${id}`));
+        if (owner !== input.owner || current.id !== id || current.service !== service || current.name !== name)
+          throw new Notice('Копия изменилась. Обнови список и выбери запись заново.');
+        await authorized(`/providers/${id}`, { name, service, key }, 'PATCH');
+        return {};
+      }
       const name = service === 'polza' ? 'Polza.ai' : 'PlusVibeAPI';
       return data({ op: 'save', target: { kind: 'providers', body: { name, service, key } } });
     }

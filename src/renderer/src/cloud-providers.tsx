@@ -10,12 +10,14 @@ const labels = { plusvibe: 'PlusVibeAPI', polza: 'Polza.ai' };
 import { readFavorites } from './model-default';
 import { modelLink, setModelLink, syncEvent, uploading } from './model-sync';
 
-export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds, onApply }: {
+export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored, backgrounds, onApply }: {
+  renderLocal: (row: ConnectionProfile) => React.ReactNode;
   owner: string; rows: ConnectionProfile[]; disabled: boolean; onRestored: (slot: string) => Promise<void>;
   backgrounds: Record<string, string>; onApply: (id: string, stars: string[], background?: string | null) => Promise<void>;
 }) {
   const [restore, setRestore] = useState<string>();
   const [providers, setProviders] = useState<Provider[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [offset, setOffset] = useState(0);
@@ -24,6 +26,8 @@ export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds,
 
   async function run(request: DataCommand) {
     setBusy(true);
+    setRestore(undefined);
+    if (request.op === 'list') setLoaded(false);
     setNotice('');
     setRemove(undefined);
     try {
@@ -38,6 +42,7 @@ export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds,
       } else if (request.op === 'list') {
         setProviders((result.data.items ?? []).filter((p): p is Provider => 'hasKey' in p));
         setOffset(request.offset);
+        setLoaded(true);
       } else {
         setEdit(undefined);
         await run({ op: 'list', target, offset: request.op === 'delete' && providers.length === 1 ? Math.max(0, offset - pageSize) : offset });
@@ -103,27 +108,14 @@ export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds,
     window.addEventListener(syncEvent, refresh);
     return () => window.removeEventListener(syncEvent, refresh);
   }, [owner]);
-  const sending = rows.some(r => r.id && uploading(owner, r.id));
-  return <fieldset className="server-data" disabled={busy || disabled || sending} style={{ minWidth: 0 }}>
-    <legend>Копии ключей в аккаунте</legend>
-    {rows.map(r => {
-      const local = r.id;
-      if (!local) return null;
-      const link = modelLink(owner, local);
-      if (!link || providers.some(p => p.id === link.id && p.service === link.service)) return null;
-      return <p key={r.id}>{labels[link.service]}: привязанная запись не на этой странице или удалена. <button type="button" onClick={() => setModelLink(owner, local)}>Отвязать</button></p>;
-    })}
-    <p>Запросы к моделям идут напрямую с устройства. Восстановленные ключи остаются на нём даже после выхода из аккаунта. Для старых копий без сервиса укажи сервис и ключ заново.</p>
-    {notice && <p role="status">{notice}</p>}
-    {busy && <p>Загрузка…</p>}
-    {edit ? <RecordForm target={target} row={edit === 'new' ? undefined : edit} save={request => run(request)} cancel={() => setEdit(undefined)} /> : <>
-      <button type="button" onClick={() => setEdit('new')}>+ Добавить в облако</button>
-      <button type="button" onClick={() => load(offset)}>Обновить</button>
-      {rows.map(({ slot, storage }) => (slot === 'polza' || slot === 'plusvibe') && (storage === 'encrypted' || storage === 'memory') &&
-        <button type="button" key={slot} onClick={() => run({ op: 'copy-key', owner, service: slot })}>Скопировать ключ {labels[slot]} в облако…</button>)}
-      {providers.map(row => <article key={row.id}>
+  function record(row: Provider, canCopy = false) {
+    const service = row.service;
+    return <article key={row.id}>
         <p><b>{row.name}</b> · {row.service ? labels[row.service] : 'только хранение'} · {row.hasKey ? 'ключ сохранён' : 'нет ключа'}</p>
+        <small>{row.id}</small>
         {modelSettings(row)}
+        {service && canCopy && <button type="button" onClick={() => run({ op: 'copy-key', owner, service,
+          replace: { id: row.id, name: row.name } })}>Обновить копию с устройства…</button>}
         {row.service && row.hasKey && (restore === row.id ? <form onSubmit={event => {
           event.preventDefault();
           const password = String(new FormData(event.currentTarget).get('password') ?? '');
@@ -138,7 +130,44 @@ export function CloudProviders({ owner, rows, disabled, onRestored, backgrounds,
         <button type="button" onClick={() => setEdit(row)}>Изменить</button>
         {remove === row.id ? <><button type="button" onClick={() => run({ op: 'delete', target, id: row.id })}>Да, удалить с сервера</button>
           <button type="button" onClick={() => setRemove(undefined)}>Отмена</button></> : <button type="button" onClick={() => setRemove(row.id)}>Удалить…</button>}
-      </article>)}
+      </article>;
+  }
+  const sending = rows.some(r => r.id && uploading(owner, r.id));
+  return <fieldset className="server-data" disabled={busy || disabled || sending} style={{ minWidth: 0 }}>
+    <legend>Подключения и резервные копии</legend>
+    {loaded && rows.map(r => {
+      const local = r.id;
+      if (!local) return null;
+      const link = modelLink(owner, local);
+      if (!link || providers.some(p => p.id === link.id && p.service === link.service)) return null;
+      return <p key={r.id}>{labels[link.service]}: привязанная запись не на этой странице или удалена. <button type="button" onClick={() => setModelLink(owner, local)}>Отвязать</button></p>;
+    })}
+    <p>Запросы к моделям идут напрямую с устройства. Восстановленные ключи остаются на нём даже после выхода из аккаунта. Для старых копий без сервиса укажи сервис и ключ заново.</p>
+    {notice && <p role="status">{notice}</p>}
+    {busy && <p>Загрузка…</p>}
+    {edit ? <RecordForm target={target} row={edit === 'new' ? undefined : edit} save={request => run(request)} cancel={() => setEdit(undefined)} /> : <>
+      <button type="button" onClick={() => setEdit('new')}>+ Добавить в облако</button>
+      <button type="button" onClick={() => load(offset)}>Обновить список</button>
+      {rows.map(row => {
+        const { slot, storage } = row;
+        if (slot !== 'polza' && slot !== 'plusvibe') return renderLocal(row);
+        const canCopy = storage === 'encrypted' || storage === 'memory';
+        const copies = providers.filter(p => p.service === slot);
+        const count = copies.filter(p => p.hasKey).length;
+        const partial = offset > 0 || providers.length === pageSize;
+        return <section key={slot}>
+          {renderLocal(row)}
+          <p>{!loaded ? 'Статус копий неизвестен.' : <>
+            Копий ключа {partial ? 'на странице' : 'в аккаунте'}: {count}.
+            {count > 0 && (canCopy ? ' Ключи не сравниваются. После замены обнови нужную копию вручную.'
+              : ' Можно восстановить ключ из аккаунта.')}
+          </>}</p>
+          {canCopy && loaded && <button type="button" onClick={() => run({ op: 'copy-key', owner, service: slot })}>
+            Создать новую копию {labels[slot]}…</button>}
+          {loaded && copies.map(p => record(p, canCopy))}
+        </section>;
+      })}
+      {loaded && providers.filter(p => !p.service || !rows.some(r => r.slot === p.service)).map(p => record(p))}
       {(offset > 0 || providers.length === pageSize) && <>
         <button type="button" disabled={!offset} onClick={() => load(offset - pageSize)}>Назад</button>
         <button type="button" disabled={providers.length < pageSize} onClick={() => load(offset + pageSize)}>Далее</button>
