@@ -12,6 +12,7 @@ export class BillingService {
   private snapshot: BillingSnapshot = { status: 'unavailable', readings: {} };
   private pending?: { controller: AbortController; promise: Promise<void> };
   private timer?: ReturnType<typeof setTimeout>;
+  private settlement?: ReturnType<typeof setTimeout>;
   private lastStartedAt = -Infinity;
 
   constructor(
@@ -35,20 +36,32 @@ export class BillingService {
   }
 
   afterChat(): void {
+    this.scheduleCheck(2_000);
+    // A manual refresh can precede settlement. Keep one final check for the latest charge.
+    clearTimeout(this.settlement);
+    this.settlement = setTimeout(() => {
+      this.settlement = undefined;
+      this.scheduleCheck(0);
+    }, 60_000);
+  }
+
+  private scheduleCheck(minDelay: number): void {
     if (this.timer) return;
-    const delay = Math.max(2_000, AUTO_REFRESH_INTERVAL - (performance.now() - this.lastStartedAt));
+    const delay = Math.max(minDelay, AUTO_REFRESH_INTERVAL - (performance.now() - this.lastStartedAt));
     this.timer = setTimeout(() => {
       this.timer = undefined;
       // A summary started before the charge may still be in flight.
       const active = this.pending;
       if (!active) void this.refresh();
       else void active.promise.then(() => {
-        if (!active.controller.signal.aborted && !this.pending) this.afterChat();
+        if (!active.controller.signal.aborted && !this.pending) this.scheduleCheck(2_000);
       });
     }, delay);
   }
 
   reset(): void {
+    clearTimeout(this.settlement);
+    this.settlement = undefined;
     clearTimeout(this.timer);
     this.timer = undefined;
     this.pending?.controller.abort();

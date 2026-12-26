@@ -59,3 +59,9 @@ describe('Схема настроек', () => {
     expect(getWindowMaterial(settingsSchema.parse({}), true)).toBe('none');
   });
 });
+
+it('preserves the title preference across settings round trips and upgrades', () => {
+  const old = settingsSchema.parse({});
+  expect(old.aiTitles).toBe(true);
+  expect(settingsSchema.parse(JSON.parse(JSON.stringify({ ...old, aiTitles: false }))).aiTitles).toBe(false);
+});

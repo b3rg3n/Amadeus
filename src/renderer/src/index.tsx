@@ -659,6 +659,9 @@ function App() {
                 disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
               /> : <span>{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
               <div className="composer-input-tools">
+              {session && <ContextMeter fullHistory={settings?.fullHistory} sharedHistory={settings?.sharedHistory} turns={session.turns} modelId={modelId} providerId={providerId}
+                limit={selectedModel?.contextWindow}
+                draft={draft} files={attachments.files} />}
               <button type="button" className="attach-button" aria-label="Прикрепить файлы" title="Прикрепить файлы"
                 disabled={!session || attachments.loading} onClick={() => fileInput.current?.click()}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
@@ -683,9 +686,6 @@ function App() {
                   <path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6" />
                 </svg>
               </button>}
-              {session && <ContextMeter fullHistory={settings?.fullHistory} sharedHistory={settings?.sharedHistory} turns={session.turns} modelId={modelId} providerId={providerId}
-                limit={selectedModel?.contextWindow}
-                draft={draft} files={attachments.files} />}
               {history.runningId ? (
                 <button type="button" className="accent-button" disabled={history.stopping} onClick={history.stop}>Стоп</button>
               ) : (
@@ -778,10 +778,10 @@ function App() {
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
-            {settings ? <AdvancedSettings full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
+            {settings ? <AdvancedSettings aiTitles={settings.aiTitles} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
               target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
                 options: settings.generation?.[optionsKey], reasoning: catalog.find(m => m.id === modelId)?.capabilities.reasoning } : undefined}
-              save={(limits, sharedHistory, fullHistory, options) => saveSettings({ ...settings, limits, sharedHistory, fullHistory,
+              save={(limits, sharedHistory, fullHistory, aiTitles, options) => saveSettings({ ...settings, aiTitles, limits, sharedHistory, fullHistory,
                 generation: options ? updateGeneration(settings.generation, optionsKey, options) : settings.generation })} /> : 'Настройки недоступны'}
           </section>
           <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>

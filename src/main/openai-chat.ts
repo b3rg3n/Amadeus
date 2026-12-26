@@ -106,7 +106,7 @@ export async function* streamOpenAIChat(
   }
   if (finishReason === 'length') throw new GenerationStopped('output-limit');
   if (finishReason === 'content_filter') throw new GenerationStopped('content-filter');
-  if (!finishReason) throw new Error('Поток завершился без результата');
+  if (!finishReason) throw new GenerationStopped('incomplete-stream');
   if (finishReason === 'tool_calls') {
     const ordered = [...calls.entries()].sort(([a], [b]) => a - b);
     const ids = new Set(ordered.map(([, call]) => call.id));

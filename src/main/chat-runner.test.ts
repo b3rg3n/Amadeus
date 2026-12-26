@@ -153,3 +153,17 @@ it('не запускает генерацию без ключа выбранн�
   expect(stream).not.toHaveBeenCalled();
   expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', reason: 'no-key' }));
 });
+
+it('reports a truncated stream once without repeating the paid request', async () => {
+  const events: ChatEvent[] = [];
+  const chunk = { choices: [{ index: 0, delta: { content: 'partial' }, finish_reason: null }] };
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(new Response('data: ' + JSON.stringify(chunk) + '\n\n', {
+    headers: { 'content-type': 'text/event-stream' },
+  }));
+  const runner = new ChatRunner(event => events.push(event),
+    (key, input, signal, _, url) => streamOpenAIChat(key, input, signal, fetchRequest, url));
+  runner.start(request(), fixtureConnection);
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'incomplete-stream' }));
+  expect(events.filter(e => e.type !== 'activity').map(e => e.type)).toEqual(['text', 'error']);
+  expect(fetchRequest).toHaveBeenCalledOnce();
+});

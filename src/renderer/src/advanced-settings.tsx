@@ -34,9 +34,9 @@ function GenerationFields({ target }: { target: ModelTarget }) {
   </>;
 }
 
-export function AdvancedSettings({ full, shared, value, busy, save, target }: {
+export function AdvancedSettings({ aiTitles, full, shared, value, busy, save, target }: {
   target?: ModelTarget;
-  full?: boolean; shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean, fullHistory: boolean, options?: GenerationOptions) => Promise<void>;
+  aiTitles: boolean; full?: boolean; shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean, fullHistory: boolean, aiTitles: boolean, options?: GenerationOptions) => Promise<void>;
 }) {
   const [complete, setComplete] = useState(!!full);
   const [sharing, setSharing] = useState(shared);
@@ -62,12 +62,14 @@ export function AdvancedSettings({ full, shared, value, busy, save, target }: {
     });
     if (!options.success) return setError('Проверь температуру и уровень рассуждения.');
     setError('');
-    try { await save(parsed.data, sharing, complete, target ? options.data : undefined); } catch { setError('Не удалось сохранить настройки.'); }
+    try { await save(parsed.data, sharing, complete, form.has('aiTitles'), target ? options.data : undefined); } catch { setError('Не удалось сохранить настройки.'); }
   }}>
     <strong>Генерация ответа</strong>
     {target ? <fieldset disabled={busy} style={{ display: 'grid', gap: 10, border: 0, padding: 0, minWidth: 0 }}>
       <GenerationFields key={target.key} target={target} />
     </fieldset> : <small>Выбери модель в чате, чтобы настроить генерацию.</small>}
+    <label><input type="checkbox" name="aiTitles" defaultChecked={aiTitles} disabled={busy} /> Создавать названия чатов с помощью ИИ</label>
+    <small>После первого ответа отправляется отдельный запрос, который может стоить денег. Если отключить, останется начало сообщения. Умная память настраивается отдельно.</small>
     <strong>Тайм-ауты запросов</strong>
     {field('responseSeconds')}{field('backgroundSeconds')}
     <strong>Лимиты на одно сообщение</strong>

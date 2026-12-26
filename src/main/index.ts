@@ -114,6 +114,7 @@ app.whenReady().then(async () => {
   discord.setEnabled(initialSettings.discordRpcEnabled);
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
   let fullHistory = 'fullHistory' in initialSettings ? initialSettings.fullHistory : undefined;
+  let aiTitles: boolean = initialSettings.aiTitles;
   let sharedHistory = initialSettings.sharedHistory;
   let savedLimits = initialSettings.limits;
   let generationOptions = 'generation' in initialSettings ? initialSettings.generation : undefined;
@@ -269,6 +270,7 @@ app.whenReady().then(async () => {
     if (!quitting) discord.setEnabled(saved.discordRpcEnabled);
     const previousDictation = savedDictation;
     fullHistory = saved.fullHistory;
+    aiTitles = saved.aiTitles;
     sharedHistory = saved.sharedHistory;
     savedLimits = saved.limits;
     generationOptions = saved.generation;
@@ -604,13 +606,14 @@ app.whenReady().then(async () => {
           }
         }
         async function nameSession(key: string | null) {
+          if (!aiTitles) return;
           const prompt = await workspace.titlePrompt(sessionId, runId);
           if (!prompt || quitting || generation !== rendererGeneration) return;
           // Naming is optional: retain the local preview if the provider refuses it.
           let title: string | undefined;
           try {
             const titleModel = await backgroundModel(selectedBackground);
-            if (!titleModel || quitting || generation !== rendererGeneration) return;
+            if (!aiTitles || !titleModel || quitting || generation !== rendererGeneration) return;
             checkBackground();
             title = await generateTitle(prompt, titleModel, key, connection.baseURL, undefined, limits.backgroundSeconds, signal).finally(refreshCharges);
             checkBackground();

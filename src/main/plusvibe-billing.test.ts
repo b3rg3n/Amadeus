@@ -71,7 +71,7 @@ it('cancels a scheduled balance check on reset', async () => {
   const service = new BillingService(async () => 'fixture', vi.fn(), load);
   service.afterChat();
   service.reset();
-  await vi.advanceTimersByTimeAsync(30_000);
+  await vi.advanceTimersByTimeAsync(90_000);
   expect(load).not.toHaveBeenCalled();
 });
 
@@ -90,4 +90,27 @@ it('discards old-key results and makes no request after key removal', async () =
   await oldRefresh;
   expect(fetchRequest).toHaveBeenCalledTimes(1);
   expect(publish).toHaveBeenCalledExactlyOnceWith({ status: 'no-key', readings: {} });
+});
+
+it('recovers stale readings once after the latest charge even after manual refresh', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  const fetchRequest = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ balanceRub: 10 }))
+    .mockRejectedValueOnce(new Error('summary offline'))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ balanceRub: 9 }));
+  const publish = vi.fn();
+  const service = new BillingService(async () => 'fixture', publish, loadPlusVibeBilling, fetchRequest);
+  await service.refresh();
+  service.afterChat();
+  await vi.advanceTimersByTimeAsync(5_000);
+  service.afterChat();
+  await service.refresh();
+  expect(publish.mock.calls.at(-1)?.[0].readings.balance).toMatchObject({ value: 10, stale: true });
+  await vi.advanceTimersByTimeAsync(59_999);
+  expect(fetchRequest).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(2);
+  expect(publish.mock.calls.at(-1)?.[0].readings.balance.value).toBe(9);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(fetchRequest).toHaveBeenCalledTimes(4);
 });

@@ -7,6 +7,7 @@ export const MIN_SURFACE_OPACITY = 20;
 export const MAX_SURFACE_OPACITY = 100;
 
 export const DEFAULT_SETTINGS = {
+  aiTitles: true,
   sharedHistory: false,
   limits: DEFAULT_LIMITS,
   discordRpcEnabled: false,
@@ -37,6 +38,7 @@ export function updateGeneration(current: Settings['generation'], key: string, o
 export const settingsSchema = z.object({
   generation: z.record(z.string(), generationSchema).optional(),
   fullHistory: z.boolean().optional(),
+  aiTitles: z.boolean().default(DEFAULT_SETTINGS.aiTitles),
   sharedHistory: z.boolean().default(false),
   limits: runLimitsSchema.default(DEFAULT_LIMITS),
   discordRpcEnabled: z.boolean().default(DEFAULT_SETTINGS.discordRpcEnabled),
