@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Snapshot } from '../shared/account-data';
 
 const checkpoint = z.object({
-  revision: z.string().regex(/^[1-9]\d{0,18}$/), offset: z.int().min(0).max(500), digest: z.string().length(64),
+  revision: z.string().regex(/^[1-9]\d{0,18}$/), offset: z.int().min(0).max(2000), digest: z.string().length(64),
 });
 type Checkpoint = z.infer<typeof checkpoint>;
 

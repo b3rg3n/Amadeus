@@ -134,6 +134,10 @@ export class WorkspaceStore {
     });
   }
 
+  pullPrefix(id: string) {
+    return this.enqueue(() => this.getSession(id).turns.map(({ runId, prompt, answer }) => ({ runId, prompt, answer })));
+  }
+
   exportChat(id: string, expectedUpdate?: string) {
     return this.enqueue(() => {
       const session = this.getSession(id);

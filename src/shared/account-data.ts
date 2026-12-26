@@ -82,7 +82,7 @@ export const snapshot = z.object({
     outcome: z.enum(['pending','empty','interrupted','cancelled','error','balance','network','quota','timeout','rate-limited','context-limit','agent-limit']).nullish(),
     journal: journalSchema.optional(),
     attachments: z.array(syncAttachmentSchema).max(20).optional(),
-  }).refine(t => !!t.outcome || !!t.answer.trim())).min(1).max(500)
+  }).refine(t => !!t.outcome || !!t.answer.trim())).min(1).max(2000)
     .refine(turns => new Set(turns.map(t => t.runId)).size === turns.length),
 });
 export type Snapshot = z.infer<typeof snapshot>;

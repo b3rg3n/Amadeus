@@ -39,7 +39,7 @@ import type { WorkspaceStore } from './workspace-store';
 import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
-  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds'>>,
+  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds' | 'pullPrefix'>>,
   confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string, replace?: { id: string; name: string }) => Promise<string | undefined>,
   restore?: (service: 'polza' | 'plusvibe', email: string, key: string) => Promise<boolean>,
   onTransfer?: (update: import('../shared/account').ChatTransfer) => void) {
@@ -308,7 +308,30 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       return transfer(input.localId ?? input.syncKey, 'pull', async report => {
         const last = input.localId && source.tracked[input.localId];
         if (input.localId && (!last || source.blocked(input.localId))) throw new Notice('Локальная история не отправлена. Проверь очередь или сравни копии.');
-        const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
+        const prefix = input.localId && workspace.pullPrefix ? await workspace.pullPrefix(input.localId) : [];
+        const hash = createHash('sha256');
+        for (const t of prefix) {
+          for (const field of [t.runId, t.prompt, t.answer]) hash.update(`${field.length}:`).update(field);
+        }
+        const digest = hash.digest('hex');
+        const query = prefix.length ? `?offset=${prefix.length}&digest=${digest}` : '';
+        if (owner !== input.owner || sync !== source) throw new Notice('Аккаунт изменился.');
+        const response = await authorized(`/sessions/${input.id}/snapshot${query}`);
+        let data: unknown = response;
+        // Old servers and mismatched prefixes return an ordinary full snapshot.
+        if (response && typeof response === 'object' && 'prefix' in response) {
+          const delta = z.object({
+            digest: z.literal(digest), prefix: z.array(z.object({ runId: z.uuid(),
+              attachments: z.unknown(), journal: z.unknown() }).passthrough()).length(prefix.length),
+            turns: z.array(z.unknown()),
+          }).parse(response);
+          const restored = delta.prefix.map((meta, i) => {
+            if (meta.runId !== prefix[i].runId) throw new Notice('Обнови список чатов.');
+            return { ...meta, ...prefix[i], attachments: meta.attachments ?? undefined, journal: meta.journal ?? undefined };
+          });
+          data = { ...response, turns: [...restored, ...delta.turns] };
+        }
+        const copy = snapshot.parse(data);
         if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
         if (copy.turns.at(-1)?.outcome === 'pending') throw new Notice('Ответ ещё не получен. Открой чат позднее.');
         report(0.7);
@@ -500,9 +523,9 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
     if (!preparedTurns.length) throw new Notice('Нет сообщений для отправки.');
     const body = { title: local.title, turns: preparedTurns };
-    if (local.title.trim().length < 1 || local.title.length > 120 || preparedTurns.length > 500 ||
+    if (local.title.trim().length < 1 || local.title.length > 120 || preparedTurns.length > 2000 ||
         preparedTurns.some(t => t.prompt.length > 524288 || t.answer.length > 524288 || (!t.outcome && !t.answer.trim())))
-      throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
+      throw new Notice('Проверь формат и размер истории: до 2000 пар, до 524288 символов на сообщение.');
     const bytes = Buffer.byteLength(JSON.stringify(body));
     if (bytes > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
     const path = `/sessions/sync/${local.syncKey}`;

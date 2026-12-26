@@ -32,6 +32,14 @@ it('pulls into one session, rejects an unexpected owner or sync key and resumes 
   const result = await call({ action: 'data', request: { ...request, localId } });
   expect(result.sync?.tracked[localId]).toBe(last);
   expect(result.data?.imported?.turns).toHaveLength(2);
+  const { createHash } = await import('node:crypto');
+  const digest = createHash('sha256').update(`36:${turn.runId}1:Q1:A36:${last}1:Q1:A`).digest('hex');
+  const prefix = [turn.runId, last].map(runId => ({ runId, providerId: turn.providerId, attachments: null, journal: null }));
+  const tail = { ...turn, runId: randomUUID(), answer: 'Новый ответ' };
+  fetchApi.mockResolvedValueOnce(Response.json({ ...copy, digest, prefix, turns: [tail] }));
+  const merged = await call({ action: 'data', request: { ...request, localId } });
+  expect(String(fetchApi.mock.calls.at(-1)?.[0])).toContain(`snapshot?offset=2&digest=${digest}`);
+  expect(merged.data?.imported?.turns.map(t => t.answer)).toEqual(['A', 'A', tail.answer]);
   expect((await store.load()).sessions).toHaveLength(1);
 });
 
