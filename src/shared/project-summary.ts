@@ -3,7 +3,12 @@ import { notesSchema } from './account-data';
 import type { Session } from './workspace';
 
 export const summaryRequest = z.object({ action: z.literal('project-summary'), providerId: z.string().min(1),
-  modelId: z.string().min(1), target: z.string().min(1), notes: notesSchema, text: z.string().min(1).max(12000) });
+  modelId: z.string().min(1), target: z.string().min(1), projectId: z.uuid(),
+  ticket: z.uuid(), text: z.string().min(1).max(12000) });
+export const summaryPreview = summaryRequest.omit({ ticket: true, text: true }).extend({
+  action: z.literal('project-preview'), notes: notesSchema,
+  parts: z.array(summaryRequest.shape.text), reset: z.boolean().optional(),
+});
 export type Notes = z.infer<typeof notesSchema>;
 export type Destination = Pick<z.infer<typeof summaryRequest>, 'providerId' | 'modelId' | 'target'> & { name: string };
 

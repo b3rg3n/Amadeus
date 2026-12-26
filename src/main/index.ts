@@ -1,4 +1,5 @@
-import { summaryRequest } from '../shared/project-summary';
+import { ProjectProgress } from './project-progress';
+import { summaryRequest, summaryPreview } from '../shared/project-summary';
 import { summarizeProject } from './smart-memory';
 import { suggestFact, analyzeHistory } from './smart-memory';
 import { historyRequest, historyPreview } from '../shared/account';
@@ -194,22 +195,26 @@ app.whenReady().then(async () => {
     keyChanged(id);
     return true;
   });
+  const projectProgress = new ProjectProgress(app.getPath('userData'), encryption);
   const historyProgress = new HistoryProgress(app.getPath('userData'), encryption);
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
-    const summary = summaryRequest.safeParse(input);
+    const summary = summaryRequest.or(summaryPreview).safeParse(input);
     if (summary.success) {
-      const { providerId, modelId, target, notes, text } = summary.data;
+      const { providerId, modelId, target, projectId } = summary.data;
+      const owner = account.projectOwner();
       const generation = rendererGeneration;
       return providers.prepare(providerId, modelId).then(async run => {
         const model = await run.backgroundModel(backgroundModels?.[providerId]);
         const { key, baseURL } = run.connection;
-        run.assertCurrent();
-        if (model !== target || key === undefined || quitting || generation !== rendererGeneration) throw Error('Model changed');
-        const draft = await summarizeProject(text, notes, model, key, baseURL, savedLimits.backgroundSeconds);
-        run.assertCurrent();
-        if (quitting || generation !== rendererGeneration) throw Error('Window changed');
-        return { signedIn: false, summary: draft };
+        const check = () => {
+          run.assertCurrent();
+          if (model !== target || owner !== account.projectOwner() || quitting || generation !== rendererGeneration)
+            throw Error('Project context changed');
+        };
+        if (key === undefined) throw Error('Model unavailable');
+        return projectProgress.run({ owner, projectId, providerId, target, baseURL }, summary.data, check,
+          (text, notes) => summarizeProject(text, notes, target, key, baseURL, savedLimits.backgroundSeconds));
       });
     }
     const batch = historyRequest.or(historyPreview).safeParse(input);

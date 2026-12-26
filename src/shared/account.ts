@@ -1,4 +1,4 @@
-import { summaryRequest, type Notes } from './project-summary';
+import { summaryRequest, summaryPreview, type Notes } from './project-summary';
 import { z } from 'zod';
 import { dataCommand, mediaConsentSchema, type AccountData, type MediaConsent } from './account-data';
 
@@ -13,7 +13,7 @@ export const historyPreview = historyRequest.omit({ messages: true, historyScope
   action: z.literal('history-preview'), batches: z.array(historyRequest.shape.messages), reset: z.boolean().optional(),
 });
 export const command = z.discriminatedUnion('action', [
-  historyRequest, historyPreview, summaryRequest,
+  historyRequest, historyPreview, summaryRequest, summaryPreview,
   z.object({ action: z.literal('fact-filter'), owner: z.uuid(), selective: z.boolean(), pins: z.array(z.string().min(1).max(256)).max(500) }),
   z.object({action:z.literal('media-progress'), owner:z.uuid()}),
   z.object({ action: z.literal('remember-history'), owner: z.uuid(), items: z.array(fact).min(1).max(500) }),
@@ -37,6 +37,7 @@ export type AccountState = {
   signedIn: boolean;
   remembered?: boolean;
   summary?: Notes;
+  projectProgress?: { ticket: string; next: number; persistent: boolean };
   candidates?: HistoryFact[];
   pendingHistory?: string[][];
   persistentHistory?: boolean;

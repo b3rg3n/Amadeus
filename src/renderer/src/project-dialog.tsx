@@ -36,7 +36,7 @@ export function ProjectDialog({ project, sessions, destination, owner, links, ca
           onChange={e => setMemory({ ...memory, enabled: e.target.checked })} /> Использовать в режиме «Агент»</label>
         <small>Кнопка «Сохранить» записывает заметки на этом устройстве, отдельно от памяти аккаунта. Если включено, они отправляются выбранной модели в каждой сессии агента этой папки, даже без входа. Не добавляй секреты.</small>
         {owner && <CloudNotes owner={owner} links={links} catalog={catalog} memory={memory} edit={setMemory} project={project} />}
-        <ProjectAnalysis projectId={project.id} sessions={sessions} destination={destination} memory={memory} apply={draft => setMemory({ ...draft, enabled: memory.enabled })} />
+        <ProjectAnalysis key={JSON.stringify([owner, project.id, destination.providerId, destination.target])} projectId={project.id} sessions={sessions} destination={destination} memory={memory} apply={draft => setMemory({ ...draft, enabled: memory.enabled })} />
         {!!project.versions?.length && <details><summary>Предыдущие заметки на устройстве</summary>
           {project.versions.map(v => <button type="button" key={v.at} onClick={() => setMemory({ ...v.notes, enabled: memory.enabled })}>В редактор · {new Date(v.at).toLocaleString()}</button>)}
         </details>}

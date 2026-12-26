@@ -699,5 +699,5 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       },
     };
   }
-  return Object.assign(call, { beginRun, startSuggestion, search, prompt: (mode: string) => mode === 'chat' || mode === 'agent' ? prompt : '', factFilter: () => filter, memory: () => context });
+  return Object.assign(call, { projectOwner: () => owner, beginRun, startSuggestion, search, prompt: (mode: string) => mode === 'chat' || mode === 'agent' ? prompt : '', factFilter: () => filter, memory: () => context });
 }

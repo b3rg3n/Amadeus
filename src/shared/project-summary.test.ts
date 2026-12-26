@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { batches, summaryRequest } from './project-summary';
+import { batches, summaryPreview } from './project-summary';
 import type { Session } from './workspace';
 
 it('limits analysis to completed agent text of one project and splits long turns intact', () => {
@@ -17,9 +17,9 @@ it('limits analysis to completed agent text of one project and splits long turns
 });
 
 it('only sends the text and the four notes, not switches or paths', () => {
-  const input = { action:'project-summary', providerId:'p', modelId:'m', target:'m', text:'example', path:'private',
+  const input = { action:'project-preview', projectId:'f4b67d11-a260-44f3-9494-2e15c7174675', providerId:'p', modelId:'m', target:'m', parts:['example'], path:'private',
     notes:{ enabled:true, architecture:'', conventions:'', progress:'', plans:'' } };
-  const parsed = summaryRequest.parse(input);
+  const parsed = summaryPreview.parse(input);
   expect(parsed).not.toHaveProperty('path');
   expect(parsed.notes).not.toHaveProperty('enabled');
 });

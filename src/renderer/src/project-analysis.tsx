@@ -8,7 +8,7 @@ export function ProjectAnalysis({ projectId, sessions, destination, memory, appl
   projectId: string; sessions: Session[]; destination: Destination; memory: Notes; apply: (notes: Notes) => void;
 }) {
   const [selected, choose] = useState<string[]>([]);
-  const [checkpoint, setPoint] = useState<{ next: number; draft: Notes; parts: string[]; destination: Destination }>();
+  const [checkpoint, setPoint] = useState<{ next: number; ticket: string; persistent: boolean; draft: Notes; parts: string[]; destination: Destination; seed: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const stop = useRef(false);
@@ -18,17 +18,30 @@ export function ProjectAnalysis({ projectId, sessions, destination, memory, appl
   const target = checkpoint?.destination ?? destination;
   const next = checkpoint?.next ?? 0;
   const tokens = Math.ceil(parts.slice(next).reduce((sum,text) => sum + text.length,0) / 3 + (parts.length-next) * 1600);
+  const scope = { projectId, providerId: target.providerId, target: target.target, modelId: target.modelId };
+  const seed = JSON.stringify(notesSchema.parse(memory));
+  async function preview(reset = false) {
+    if (reset && !window.confirm('Удалить весь локальный прогресс этого проекта для текущей модели? Заметки в редакторе останутся.')) return;
+    setBusy(true); setError('');
+    try {
+      const r = await window.amadeus.account({ action: 'project-preview', ...scope, notes: notesSchema.parse(memory), parts, reset });
+      if (!r.projectProgress) throw Error();
+      setPoint(reset ? undefined : { ...r.projectProgress, draft: notesSchema.parse(r.summary), parts, destination: target, seed });
+    } catch { setError('Не удалось проверить прогресс. Проверь доступность модели и локального хранилища.'); }
+    finally { setBusy(false); }
+  }
   async function run() {
-    if (!window.confirm(`Отправить заметки и тексты агентных диалогов (${parts.length-next} пак.) через ${target.name} модели ${target.target}? В текстах могут быть секреты и код. Запросы могут быть платными.`)) return;
+    if (!checkpoint || !window.confirm(`Отправить заметки и тексты агентных диалогов (${parts.length-next} пак.) через ${target.name} модели ${target.target}? В текстах могут быть секреты и код. Запросы могут быть платными.`)) return;
     setBusy(true); setError(''); stop.current = false;
-    let draft = checkpoint?.draft ?? notesSchema.parse(memory);
+    let ticket = checkpoint.ticket;
     try {
       for (let i = next; i < parts.length && !stop.current; i++) {
-        const r = await window.amadeus.account({ action: 'project-summary', providerId: target.providerId, target: target.target, modelId: target.modelId, notes: draft, text: parts[i] });
-        draft = notesSchema.parse(r.summary);
-        setPoint({ next: i + 1, draft, parts, destination: target });
+        const r = await window.amadeus.account({ action: 'project-summary', ...scope, ticket, text: parts[i] });
+        if (!r.projectProgress) throw Error();
+        ticket = r.projectProgress.ticket;
+        setPoint({ ...checkpoint, ...r.projectProgress, draft: notesSchema.parse(r.summary) });
       }
-    } catch { setError('Не удалось обработать пакет. Проверь модель и подключение. Можно повторить с этого пакета.'); }
+    } catch { setError('Не удалось обработать пакет. Проверь модель и подключение, затем проверь прогресс заново.'); }
     finally { setBusy(false); }
   }
   return <details><summary>Сформировать память проекта · {eligible.length} сессий</summary>
@@ -40,15 +53,19 @@ export function ProjectAnalysis({ projectId, sessions, destination, memory, appl
       </label>)}</div></>}
     <p>{target.name} · {target.target || 'выбери модель'} · {next}/{parts.length} пакетов. Осталось примерно {tokens} входных токенов, до {(parts.length-next)*3000} выходных.</p>
     <details><summary>Просмотреть исходный текст</summary><pre style={{maxHeight:200, overflow:'auto', whiteSpace:'pre-wrap'}}>{parts.join('\n———\n')}</pre></details>
-    <small>Каждый пакет получает обновлённые заметки предыдущего. Прогресс доступен до закрытия окна.</small>
-    {busy ? <button type="button" onClick={() => { stop.current = true; }}>Остановить после пакета</button> : next < parts.length && <button type="button" disabled={!target.modelId || !target.target} onClick={() => void run()}>{next ? 'Продолжить' : 'Отправить на анализ…'}</button>}
+    <small>Каждый пакет обновляет предыдущие заметки. Для продолжения выбери те же сессии и проверь прогресс. Новый анализ заменит прежнюю цепочку после первого успешного запроса.</small>
+    {checkpoint && <p>{checkpoint.persistent ? 'Черновики сохраняются на устройстве в зашифрованном виде.' : 'Новый прогресс — только до закрытия приложения.'} Осталось запросов: {parts.length-next}.</p>}
+    {busy && checkpoint && <button type="button" onClick={() => { stop.current = true; }}>Остановить после пакета</button>}
+    {!busy && !checkpoint && <button type="button" disabled={!parts.length || !target.modelId || !target.target} onClick={() => void preview()}>Проверить прогресс без отправки</button>}
+    {!busy && checkpoint && (checkpoint.seed !== seed ? <p>Заметки изменились. Вернись к выбору и проверь прогресс заново.</p> : next < parts.length && <button type="button" onClick={() => void run()}>{next ? 'Продолжить' : 'Отправить на анализ…'}</button>)}
     {error && <p role="alert">{error}</p>}
-    {checkpoint && !busy && <>
+    {checkpoint && !busy && next > 0 && checkpoint.seed === seed && <>
       {(Object.keys(labels) as (keyof Notes)[]).map(k => memory[k] === checkpoint.draft[k] ? null : <details key={k} open>
         <summary>{labels[k]}</summary><div style={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}><del>{memory[k]}</del><br/><ins>{checkpoint.draft[k]}</ins></div>
       </details>)}
-      <button type="button" onClick={() => apply(checkpoint.draft)}>Подставить в редактор</button>
-      <button type="button" onClick={() => { setPoint(undefined); setError(''); }}>Сбросить анализ</button>
+      <button type="button" onClick={() => { apply(checkpoint.draft); setPoint(undefined); }}>Подставить в редактор</button>
     </>}
+    {checkpoint && !busy && <button type="button" onClick={() => { setPoint(undefined); setError(''); }}>Вернуться к выбору</button>}
+    {!busy && target.target && <button type="button" onClick={() => void preview(true)}>Удалить локальный прогресс</button>}
   </details>;
 }
