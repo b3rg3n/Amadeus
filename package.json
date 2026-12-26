@@ -2,7 +2,7 @@
   "name": "amadeus",
   "productName": "Amadeus",
   "description": "Настольное приложение для чата и работы с проектами через OpenAI-совместимые API",
-  "version": "1.0.0-rc3",
+  "version": "1.0.0-rc4",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
@@ -33,7 +33,11 @@
         {
           "from": "whisper",
           "to": "whisper",
-          "filter": ["mac/whisper-worker", "ggml-base-q5_1.bin", "LICENSE-whisper.txt"]
+          "filter": [
+            "mac/whisper-worker",
+            "ggml-base-q5_1.bin",
+            "LICENSE-whisper.txt"
+          ]
         }
       ],
       "identity": "-",

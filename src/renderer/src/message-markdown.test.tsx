@@ -15,6 +15,21 @@ it('reuses only stable preview blocks across chunk boundaries and resets on repl
   expect(scanPreview('new', prev).blocks).toEqual([{ text: 'new' }]);
 });
 
+it('resumes open fences across split lines and invalidates replaced code', () => {
+  const prefix = 'Intro\n\nMore\n```ts\r\n';
+  const initial = scanPreview(prefix + 'old\r\npartial');
+  expect(initial.resume).toBeDefined();
+  for (const body of ['old\r\npartial', 'new\r\n', '']) {
+    let state = initial;
+    const text = prefix + body + '\n```x\n```\r\nNext\n\n~~~js\nabc\n~~~\nEnd';
+    for (let i = prefix.length + body.length; i <= text.length; i++) {
+      const chunk = text.slice(0, i);
+      state = scanPreview(chunk, state);
+      expect(state).toEqual(scanPreview(chunk));
+    }
+  }
+});
+
 it('keeps completed preview blocks stable as the tail grows', () => {
   const prefix = 'First\n\nSecond\n\n~~~~ts\nconst x = 1;\n\n~~~\n~~~~\n';
   const blocks = previewBlocks(prefix);

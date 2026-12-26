@@ -111,7 +111,12 @@ export function previewBlocks(text: string) {
   return scanPreview(text).blocks;
 }
 
-type Preview = { prefix: string; count: number; blocks: { text: string; fence?: { label?: string; open: boolean } }[] };
+type Fence = { marker: string; label?: string };
+type Preview = {
+  prefix: string; count: number;
+  blocks: { text: string; fence?: { label?: string; open: boolean } }[];
+  resume?: { source: string; offset: number; start: number; fence: Fence };
+};
 
 export function scanPreview(text: string, previous?: Preview): Preview {
   const cached = previous && text.slice(0, previous.prefix.length) === previous.prefix ? previous : undefined;
@@ -119,13 +124,20 @@ export function scanPreview(text: string, previous?: Preview): Preview {
   const blocks = cached ? cached.blocks.slice(0, cached.count) : [];
   text = text.slice(prefix.length);
   let count = blocks.length, boundary = 0;
-  let start = 0;
-  let fence: { marker: string; label?: string } | undefined;
+  // Keep complete lines inside an open fence. Always revisit the partial last
+  // line: it may become a closing marker (or stop being one) on the next frame.
+  const saved = cached?.resume;
+  const resume = saved && text.slice(0, saved.offset) === saved.source ? saved : undefined;
+  let start = resume?.start ?? 0;
+  let fence = resume?.fence;
+  if (resume && cached) blocks.push(...cached.blocks.slice(cached.count, -1));
   function paragraph(end: number) {
     const value = text.slice(start, end);
     if (value.trim()) blocks.push({ text: value });
   }
-  for (const line of text.matchAll(/^(?:(`{3,}|~{3,})([^\r\n]*)|[ \t]*)\r?(?:\n|$)/gm)) {
+  const lines = /^(?:(`{3,}|~{3,})([^\r\n]*)|[ \t]*)\r?(?:\n|$)/gm;
+  lines.lastIndex = resume?.offset ?? 0;
+  for (const line of text.matchAll(lines)) {
     const marker = line[1];
     const info = line[2]?.trim();
     const next = line.index + line[0].length;
@@ -147,7 +159,12 @@ export function scanPreview(text: string, previous?: Preview): Preview {
   }
   if (fence) blocks.push({ text: text.slice(start), fence: { label: fence.label, open: true } });
   else paragraph(text.length);
-  return { blocks, count, prefix: prefix + text.slice(0, boundary) };
+  const result: Preview = { blocks, count, prefix: prefix + text.slice(0, boundary) };
+  if (fence) {
+    const offset = text.lastIndexOf('\n') + 1;
+    result.resume = { source: text.slice(boundary, offset), offset: offset - boundary, start: start - boundary, fence };
+  }
+  return result;
 }
 
 export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming }: { text: string; streaming: boolean }) {
