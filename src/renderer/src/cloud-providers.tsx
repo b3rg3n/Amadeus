@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { modelStatus, pullModels, sameModels } from './model-sync';
 import { pageSize, type DataCommand, type Row } from '../../shared/account-data';
 import type { ConnectionProfile } from '../../shared/connections';
 import { RecordForm } from './server-record';
@@ -15,6 +16,11 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
   owner: string; rows: ConnectionProfile[]; disabled: boolean; onRestored: (slot: string) => Promise<void>;
   backgrounds: Record<string, string>; onApply: (id: string, stars: string[], background?: string | null) => Promise<void>;
 }) {
+  const current = useRef<{ backgrounds: typeof backgrounds; disabled: boolean; onApply: typeof onApply } | null>(null);
+  useLayoutEffect(() => {
+    current.current = { backgrounds, disabled, onApply };
+    return () => { current.current = null; };
+  }, [backgrounds, disabled, onApply]);
   const [restore, setRestore] = useState<string>();
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -61,10 +67,16 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
     const same = row.favorites && JSON.stringify(row.favorites) === JSON.stringify(favorites)
       && (row.backgroundModel ?? null) === backgroundModel;
     const link = modelLink(owner, id);
-    const linked = link?.id === row.id;
+    const linked = link?.id === row.id && link.service === service;
     const active = linked && !link.paused && same && row.preferencesVersion === link.preferencesVersion;
+    const snapshot = row.favorites && row.preferencesVersion ? { id: row.id, service,
+      favorites: row.favorites, backgroundModel: row.backgroundModel ?? null, preferencesVersion: row.preferencesVersion } : undefined;
+    const state = linked && snapshot ? modelStatus(link, { favorites, backgroundModel }, snapshot) : undefined;
+    const status = state === 'conflict' ? 'конфликт изменений' : state === 'remote' ? 'изменены в аккаунте'
+      : state === 'local' ? 'изменены на устройстве' : 'нужна сверка';
     return <details style={{ overflowWrap: 'anywhere' }}>
-      <summary>Настройки моделей{linked ? uploading(owner, id) ? ' · отправка…' : active ? ' · автосохранение' : ' · нужна сверка' : same ? ' · совпадают' : ''}</summary>
+      <summary>Настройки моделей{linked ? uploading(owner, id) ? ' · отправка…' : active ? ' · автосохранение' : ` · ${status}` : same ? ' · совпадают' : ''}</summary>
+      {state === 'conflict' && <p role="alert">Изменились обе копии. Выбери, какую оставить: замена затронет и избранное, и фоновую модель.</p>}
       <p>Автосохранение отправляет изменения звёздочек и фоновой модели с этого устройства. Для включения сначала выровняй настройки вручную. Ключ не передаётся.</p>
       {linked && !active && <p>Обнови список, сравни настройки и включи автосохранение заново.</p>}
       {linked && <button type="button" onClick={() => setModelLink(owner, id)}>Отключить автосохранение</button>}
@@ -82,13 +94,15 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
             await run({ op: 'model-preferences', owner, id: row.id, service, favorites, backgroundModel,
               preferencesVersion: row.preferencesVersion ?? null });
           }}>Сохранить в аккаунт…</button>}
-        {row.favorites && <button type="button" onClick={async () => {
-          if (!row.favorites || !window.confirm(`Заменить локальное избранное и фоновую модель ${labels[service]} показанной копией «${row.name}»? Настройки останутся на устройстве после выхода.`)) return;
+        {snapshot && <button type="button" disabled={uploading(owner, id)} onClick={async () => {
+          if (!window.confirm(`Заменить локальное избранное и фоновую модель ${labels[service]} показанной копией «${row.name}»? Настройки останутся на устройстве после выхода.`)) return;
           setBusy(true);
           try {
-            await onApply(id, row.favorites, row.backgroundModel);
-            setNotice('Настройки моделей применены.');
-          } catch { setNotice('Не удалось сохранить настройки моделей на устройстве.'); }
+            const ok = await pullModels(owner, id, offset, snapshot, () => !!current.current && !current.current.disabled
+              && sameModels({ favorites, backgroundModel }, { favorites: readFavorites(id), backgroundModel: current.current.backgrounds[id] ?? null }),
+              () => current.current!.onApply(id, snapshot.favorites, snapshot.backgroundModel));
+            setNotice(ok ? 'Настройки моделей применены.' : 'Не удалось подтвердить актуальность копий. Обнови список и сравни настройки заново.');
+          } catch { setNotice('Не удалось проверить или сохранить настройки моделей.'); }
           finally { setBusy(false); }
         }}>Применить на устройстве…</button>}
       </>}

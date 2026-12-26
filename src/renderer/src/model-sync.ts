@@ -19,6 +19,38 @@ export function sameModels(a: Models, b: Models) {
   return a.backgroundModel === b.backgroundModel && JSON.stringify(a.favorites) === JSON.stringify(b.favorites);
 }
 
+type Snapshot = Omit<Link, 'paused'>;
+export function modelStatus(base: Link, local: Models, remote: Snapshot) {
+  if (base.id !== remote.id || base.service !== remote.service) return 'unlinked';
+  if (sameModels(local, remote)) return 'same';
+  const here = !sameModels(base, local);
+  const there = !sameModels(base, remote);
+  return here && there ? 'conflict' : here ? 'local' : 'remote';
+}
+
+// Re-read the displayed page after confirmation. A moved or deleted row requires a refresh too.
+export async function pullModels(owner: string, local: string, offset: number, shown: Snapshot,
+  unchanged: () => boolean, apply: () => Promise<void>) {
+  const base = modelLink(owner, local);
+  const stable = () => !uploading(owner, local) && unchanged()
+    && JSON.stringify(modelLink(owner, local)) === JSON.stringify(base);
+  if (!stable()) return false;
+  const result = await window.amadeus.account({ action: 'data', owner,
+    request: { op: 'list', target: { kind: 'providers' }, offset } });
+  const row = result.data?.items?.find(item => 'hasKey' in item && item.id === shown.id);
+  if (result.sync?.owner !== owner || !row || !('hasKey' in row) || row.service !== shown.service
+    || !row.favorites || row.preferencesVersion !== shown.preferencesVersion
+    || !sameModels(shown, { favorites: row.favorites, backgroundModel: row.backgroundModel ?? null })
+    || !stable()) return false;
+  await apply();
+  // Keep an existing active opt-in, never create or resume one implicitly.
+  if (base && !base.paused && base.id === shown.id && base.service === shown.service
+    && !uploading(owner, local) && JSON.stringify(modelLink(owner, local)) === JSON.stringify(base)) {
+    setModelLink(owner, local, shown);
+  }
+  return true;
+}
+
 // Only explicit local edits trigger uploads. Never export changes made under another account.
 export async function uploadModels(owner: string | undefined, local: string, before: Models, next: Models) {
   if (!owner) return;
