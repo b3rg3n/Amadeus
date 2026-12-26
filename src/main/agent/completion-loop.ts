@@ -6,7 +6,7 @@ import { AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../
 import { toolLog } from '../tool-log';
 import { projectToolDefinitions } from '../project-tools';
 import { webFetchTool } from '../web-fetch';
-import { webSearchTool } from '../web-search';
+import { searchTool } from '../web-search';
 import { projectCommandTool, systemCommandTool } from '../system-command';
 import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { AgentContext } from './types';
@@ -20,7 +20,8 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
   if (tools && run.mode === 'agent') tools.push(webFetchTool);
-  if (tools && run.search && run.search.kind === 'external') tools.push(webSearchTool);
+  const webSearchTool = run.search && run.search.kind === 'external' ? searchTool(run.search.maxQueryLength) : undefined;
+  if (tools && webSearchTool) tools.push(webSearchTool);
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
   if (tools && run.mode === 'agent' && process.platform === 'win32') tools.push(projectCommandTool);
   const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];

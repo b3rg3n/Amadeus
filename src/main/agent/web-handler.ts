@@ -10,8 +10,8 @@ export async function handleWeb(ctx: AgentContext, name: string, input: unknown)
     if (!search || search.kind !== 'external') return JSON.stringify({ error: 'Поиск не включён для этого сообщения.' });
     if (run.searchFailed) return JSON.stringify({ error: 'Поиск остановлен после ошибки сервиса.' });
     if (run.searchesUsed >= run.searchLimits.queries) return JSON.stringify({ error: 'Лимит веб-поиска исчерпан. Используй уже полученные результаты.' });
-    const parsed = webSearchSchema.safeParse(input);
-    if (!parsed.success) return JSON.stringify({ error: 'Аргументы не соответствуют схеме инструмента' });
+    const parsed = webSearchSchema(search.maxQueryLength).safeParse(input);
+    if (!parsed.success) return JSON.stringify({ error: `Нужна поисковая фраза от 1 до ${search.maxQueryLength ?? 1000} символов.` });
     try {
       const result = await ctx.invokeTool(ids, name, (runSignal) => {
         run.searchesUsed++;
@@ -20,7 +20,7 @@ export async function handleWeb(ctx: AgentContext, name: string, input: unknown)
       });
       if ('error' in result) {
         run.searchFailed = true;
-        ctx.activity(ids, search.name + ' · ошибка поиска');
+        ctx.activity(ids, search.name + ' · ' + result.error);
       } else ctx.activity(ids, search.name + ' · результатов: ' + result.results.length);
       return JSON.stringify(result);
     } catch {

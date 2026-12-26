@@ -70,7 +70,7 @@ export function plusVibeSearch(loadKey: () => Promise<string | undefined>, reque
       signal.throwIfAborted();
       const key = await loadKey();
       signal.throwIfAborted();
-      if (!key) return { error: 'PlusVibeAPI search requires a PlusVibeAPI key.' };
+      if (!key) return { error: 'Для поиска нужен ключ PlusVibeAPI.' };
       return request(query, key, signal, undefined, limit);
     },
   };

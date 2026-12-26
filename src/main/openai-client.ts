@@ -60,7 +60,12 @@ export function classifyResponse(status?: number, body?: unknown): ProviderError
   }
 }
 
+export class GenerationStopped extends Error {
+  constructor(readonly reason: 'output-limit' | 'content-filter') { super(reason); }
+}
+
 export function classifyProviderError(error: unknown): ProviderError {
+  if (error instanceof GenerationStopped) return error.reason;
   if (error instanceof APIConnectionTimeoutError || (error instanceof Error && error.name === 'TimeoutError')) return 'timeout';
   if (error instanceof APIConnectionError) return 'network';
   if (error instanceof APIError) return classifyResponse(error.status, error.error ?? error.message);

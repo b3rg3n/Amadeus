@@ -539,6 +539,23 @@ it('only includes enabled workspace notes in transient agent prompts', () => {
   expect(request.messages[0].content).toBe('hello');
 });
 
+it('проверяет лимит Amadeus Search до отправки и различает ошибки сервера', async () => {
+  const { call } = await syncFixture();
+  const search = call.search();
+  const signal = new AbortController().signal;
+  expect(search.maxQueryLength).toBe(512);
+  const before = fetchApi.mock.calls.length;
+  expect(await search.execute('я'.repeat(513), signal)).toHaveProperty('error');
+  expect(fetchApi).toHaveBeenCalledTimes(before);
+  for (const [status, hint] of [[502, 'SearXNG'], [504, 'время'], [429, 'лимит']] as const) {
+    fetchApi.mockResolvedValueOnce(new Response('private-data', { status }));
+    const result = await search.execute('я'.repeat(512), signal);
+    expect(result).toEqual({ error: expect.stringContaining(hint) });
+    expect(JSON.stringify(result)).not.toContain('private-data');
+  }
+  expect(fetchApi).toHaveBeenCalledTimes(before + 3);
+});
+
 it('requires an account for Amadeus Search and filters unsafe links', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));

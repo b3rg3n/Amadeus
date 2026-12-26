@@ -255,12 +255,13 @@ it.each([true, false])('агент сохраняет инструменты п�
     .mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
   const { runner, input, events } = fixture(fetchRequest);
   runner.start(input, fixtureConnection, 'agent', new ProjectTools(process.cwd()),
-    enabled && { kind: 'external', name: 'Amadeus Search', execute });
+    enabled && { kind: 'external', name: 'Amadeus Search', maxQueryLength: 512, execute });
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   const [first, next] = fetchRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
   const names = first.tools.map((tool: { function: { name: string } }) => tool.function.name);
   expect(names).toEqual(expect.arrayContaining(['read_file', 'web_fetch']));
   expect(names.includes('search_public_web')).toBe(enabled);
+  if (enabled) expect(first.tools[names.indexOf('search_public_web')].function.parameters.properties.query.maxLength).toBe(512);
   expect(execute).toHaveBeenCalledTimes(enabled ? 1 : 0);
   expect(JSON.stringify(next.tools)).not.toContain('search_public_web');
   if (enabled) expect(events).toContainEqual(expect.objectContaining({ type: 'activity',
@@ -669,3 +670,18 @@ it.each(['contextTokens','taskTokens','budgetRub'] as const)('останавли
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'agent-limit' }));
   expect(fetchRequest).not.toHaveBeenCalled();
 });
+
+it.each([['length', 'output-limit'], ['content_filter', 'content-filter']] as const)(
+  'не выполняет инструмент после остановки %s и сохраняет полученный текст', async (finish_reason, reason) => {
+    const execute = vi.fn();
+    const fetchRequest = vi.fn<typeof fetch>().mockResolvedValueOnce(stream({ finish_reason, delta: {
+      content: 'Часть ответа', tool_calls: [{ index: 0, type: 'function', id: 'search',
+        function: { name: 'search_public_web', arguments: '{"query":"Electron"}' } }],
+    } }));
+    const { runner, input, events } = fixture(fetchRequest);
+    runner.start(input, fixtureConnection, 'agent', new ProjectTools(process.cwd()), { kind: 'external', name: 'Test', execute });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', reason }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'text', text: 'Часть ответа' }));
+    expect(execute).not.toHaveBeenCalled();
+    expect(fetchRequest).toHaveBeenCalledOnce();
+  });

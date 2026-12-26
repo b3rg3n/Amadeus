@@ -2,7 +2,7 @@ import type { ServerSearch } from './providers/search';
 import { DEFAULT_LIMITS, maximum } from '../shared/run-limits';
 import { type ChatEvent, type ChatMessage, type ChatRequest } from '../shared/chat';
 import type { GenerationAdapter } from './providers/generation';
-import { createOpenAIClient } from './openai-client';
+import { createOpenAIClient, GenerationStopped } from './openai-client';
 import type { ChatCompletionContentPart, ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
 
 export class AgentLimitError extends Error {}
@@ -102,6 +102,8 @@ export async function* streamOpenAIChat(
       yield { sessionId, runId, type: 'usage', ...details, inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens };
     }
   }
+  if (finishReason === 'length') throw new GenerationStopped('output-limit');
+  if (finishReason === 'content_filter') throw new GenerationStopped('content-filter');
   if (!finishReason) throw new Error('Поток завершился без результата');
   if (finishReason === 'tool_calls') {
     const ordered = [...calls.entries()].sort(([a], [b]) => a - b);

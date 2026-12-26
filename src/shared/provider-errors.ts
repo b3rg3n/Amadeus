@@ -1,7 +1,7 @@
 export const providerErrors = [
   'no-key', 'unauthorized', 'forbidden', 'rate-limited', 'network', 'unavailable',
   'balance', 'quota', 'context-limit', 'invalid-request', 'unsupported-parameters',
-  'not-found', 'payload-too-large', 'timeout', 'overloaded', 'gateway',
+  'not-found', 'payload-too-large', 'timeout', 'overloaded', 'gateway', 'output-limit', 'content-filter',
 ] as const;
 export type ProviderError = typeof providerErrors[number];
 
@@ -21,5 +21,7 @@ export const providerMessages: Record<ProviderError, string> = {
   'payload-too-large': 'Запрос слишком большой. Сократите текст или уменьшите вложения.',
   timeout: 'Истекло время ожидания ответа провайдера. Попробуйте ещё раз.',
   overloaded: 'Провайдер перегружен. Повторите запрос позже.',
+  'output-limit': 'Генерация остановлена по лимиту токенов. Ответ может быть неполным.',
+  'content-filter': 'Провайдер остановил генерацию из-за фильтра содержимого.',
   gateway: 'Ошибка шлюза провайдера. Повторите запрос позже.',
 };

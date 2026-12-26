@@ -14,6 +14,16 @@ import { observeFacts } from './fact-log';
 import type { ExternalSearch } from './providers/search';
 import { parseMessageLink } from '../shared/message-link';
 
+const maxQueryLength = 512;
+const searchErrors: Record<number, string> = {
+  400: 'Amadeus Search отклонил параметры поиска.',
+  401: 'Войди в Amadeus заново для поиска.',
+  403: 'Нет доступа к Amadeus Search.',
+  429: 'Достигнут лимит Amadeus Search. Повтори через минуту.',
+  502: 'Сервер Amadeus не получил корректный ответ от SearXNG.',
+  503: 'Поиск SearXNG недоступен на сервере Amadeus.',
+  504: 'Истекло время ожидания ответа поиска.',
+};
 const searchPage = z.object({ results: z.array(z.object({
   title: z.string().max(300), url: z.string().max(2048), snippet: z.string().max(1000),
 })).max(10) });
@@ -678,20 +688,22 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   function search(): ExternalSearch {
     const current = owner;
     return {
-      kind: 'external', name: 'Amadeus Search',
+      kind: 'external', name: 'Amadeus Search', maxQueryLength,
       execute(query, signal, limit = 5) {
         const result = queue.then(async () => {
           signal.throwIfAborted();
           if (!current || current !== owner) return { error: 'Для поиска войди в свой аккаунт Amadeus.' };
           try {
+            if (!query.trim() || query.length > maxQueryLength) return { error: 'Нужна фраза от 1 до 512 символов.' };
             const page = await authorized('/search', { query, limit }, 'POST', signal);
             const { results } = searchPage.parse(page);
             return { query, results: results.filter(hit => parseMessageLink(hit.url)).slice(0, limit) };
           } catch (error) {
             signal.throwIfAborted();
-            if (error instanceof HttpError && error.status === 429)
-              return { error: 'Достигнут лимит Amadeus Search. Повтори через минуту.' };
-            return { error: 'Amadeus Search недоступен. Проверь подключение и вход в аккаунт.' };
+            if (error instanceof HttpError) return { error: searchErrors[error.status] ?? 'Ошибка сервера Amadeus Search.' };
+            if (error instanceof Error && error.name === 'TimeoutError') return { error: searchErrors[504] };
+            if (error instanceof z.ZodError || error instanceof SyntaxError) return { error: searchErrors[502] };
+            return { error: 'Не удалось связаться с Amadeus Search.' };
           }
         });
         queue = result.then(() => {}, () => {});

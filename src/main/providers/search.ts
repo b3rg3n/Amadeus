@@ -3,6 +3,7 @@ import type { ChatCompletionTool } from 'openai/resources/chat/completions';
 
 export interface ExternalSearch {
   readonly kind: 'external';
+  readonly maxQueryLength?: number;
   readonly name: string;
   execute(query: string, signal: AbortSignal, maxResults?: number): Promise<
     | { query: string; results: { title: string; url: string; snippet: string }[] }
