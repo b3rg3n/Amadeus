@@ -1,7 +1,7 @@
-name: macOS RC
+name: macOS release
 on:
   push:
-    tags: ['macos-v*-rc*']
+    tags: ['macos-v*']
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,7 @@ jobs:
         if: github.event_name == 'push'
         run: |
           version=$(node -p 'require("./package.json").version')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]
           [[ "$GITHUB_REF_NAME" == "macos-v$version" ]]
       - run: npm ci
       - run: npm run typecheck
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: macOS-arm64
-      - name: Publish macOS preview only
+      - name: Publish macOS release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -78,7 +78,9 @@ jobs:
           version=${GITHUB_REF_NAME#macos-v}
           image="Amadeus-$version-macOS-arm64.dmg"
           sha256sum "$image" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
+          flags=()
+          if [[ $version == *-rc* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --latest=false \
             --title "Amadeus $version — macOS (Apple Silicon)" \
-            --notes 'Только Apple Silicon (arm64). Тестовая сборка без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. Локальная диктовка Whisper Base Q5_1: Metal или CPU. Требуется разрешение на микрофон. Обновления через загрузку DMG в приложении и ручную замену Amadeus в Applications.' \
+            --notes 'Только Apple Silicon (arm64). Сборка без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. Локальная диктовка Whisper Base Q5_1: Metal или CPU. Требуется разрешение на микрофон. Обновления через загрузку DMG в приложении и ручную замену Amadeus в Applications.' \
             "$image" SHA256SUMS.txt

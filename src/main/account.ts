@@ -495,7 +495,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         const hex = createHash('sha256').update(JSON.stringify([owner, local.syncKey, turn.runId, index, sha256])).digest('hex');
         const mediaId = `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-8${hex.slice(17,20)}-${hex.slice(20,32)}`;
         try {
-          if (bytes.length > 32 * 1024 * 1024) throw new HttpError(413);
           if (attachmentIds.length >= 20) throw new Notice('До 20 файлов на сообщение.');
           const response = await authorizedRaw(`/media/${mediaId}?name=${encodeURIComponent(file.name)}`, 'PUT', bytes);
           const saved = mediaItemSchema.parse(await response.json());
@@ -506,7 +505,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
           report(0.12 + 0.58 * current / (total + 1));
         } catch (error) {
           if (!(error instanceof HttpError) || ![400,409,413,507].includes(error.status)) throw error;
-          const why = error.status === 413 ? 'лимит файла 32 МиБ' : error.status === 507 ? 'заполнена квота' : `HTTP ${error.status}`;
+          const why = error.status === 413 ? 'сервер отклонил файл из-за размера (HTTP 413)' : error.status === 507 ? 'заполнена квота' : `HTTP ${error.status}`;
           throw new Notice(`Не сохранено: ${file.name} (${why}). Повтори сохранение чата.`);
         }
       }
