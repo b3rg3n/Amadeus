@@ -8,9 +8,12 @@ const credentials = { email: z.string().trim().email().max(254), password };
 export const avatarPixels = z.string().length(87384).regex(/^[A-Za-z0-9+/]+==$/);
 const fact = z.object({ key: z.string().trim().min(1).max(256), value: z.string().trim().min(1).max(240), previous: z.string().max(8192).optional() });
 export type HistoryFact = z.infer<typeof fact>;
-export const historyRequest = z.object({ action: z.literal('history-facts'), owner: z.uuid(), providerId: z.string().min(1), modelId: z.string().min(1), target: z.string().min(1), messages: z.array(z.string().min(1).max(4096)).min(1).max(40).refine(items => JSON.stringify(items).length <= 6000) });
+export const historyRequest = z.object({ action: z.literal('history-facts'), historyScope: z.string().length(64), owner: z.uuid(), providerId: z.string().min(1), modelId: z.string().min(1), target: z.string().min(1), messages: z.array(z.string().min(1).max(4096)).min(1).max(40).refine(items => JSON.stringify(items).length <= 6000) });
+export const historyPreview = historyRequest.omit({ messages: true, historyScope: true }).extend({
+  action: z.literal('history-preview'), batches: z.array(historyRequest.shape.messages), reset: z.boolean().optional(),
+});
 export const command = z.discriminatedUnion('action', [
-  historyRequest, summaryRequest,
+  historyRequest, historyPreview, summaryRequest,
   z.object({ action: z.literal('fact-filter'), owner: z.uuid(), selective: z.boolean(), pins: z.array(z.string().min(1).max(256)).max(500) }),
   z.object({action:z.literal('media-progress'), owner:z.uuid()}),
   z.object({ action: z.literal('remember-history'), owner: z.uuid(), items: z.array(fact).min(1).max(500) }),
@@ -35,6 +38,9 @@ export type AccountState = {
   remembered?: boolean;
   summary?: Notes;
   candidates?: HistoryFact[];
+  pendingHistory?: string[][];
+  persistentHistory?: boolean;
+  historyScope?: string;
   memory?: { filter?: { selective: boolean; pins: string[] }; promptEnabled?: boolean; smart: boolean; enabled: boolean; error?: string };
   batchResult?: 'saved' | 'changed' | 'conflict' | 'invalid';
   sync?: { owner: string; enabled: boolean; pending: number; error?: string; tracked: Record<string, string> };

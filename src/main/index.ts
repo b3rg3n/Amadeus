@@ -1,7 +1,8 @@
 import { summaryRequest } from '../shared/project-summary';
 import { summarizeProject } from './smart-memory';
 import { suggestFact, analyzeHistory } from './smart-memory';
-import { historyRequest } from '../shared/account';
+import { historyRequest, historyPreview } from '../shared/account';
+import { HistoryProgress } from './history-progress';
 import { duckDuckGoSearch } from './providers/duckduckgo-search';
 import { selectSearch } from './providers/search';
 import { plusVibeSearch } from './providers/plusvibe-search';
@@ -193,6 +194,7 @@ app.whenReady().then(async () => {
     keyChanged(id);
     return true;
   });
+  const historyProgress = new HistoryProgress(app.getPath('userData'), encryption);
   ipcMain.handle('amadeus:account', (event, input: unknown) => {
     assertTrustedSender(event);
     const summary = summaryRequest.safeParse(input);
@@ -210,9 +212,10 @@ app.whenReady().then(async () => {
         return { signedIn: false, summary: draft };
       });
     }
-    const batch = historyRequest.safeParse(input);
+    const batch = historyRequest.or(historyPreview).safeParse(input);
     if (!batch.success) return account(input);
-    const { owner, providerId, modelId, target, messages } = batch.data;
+    const request = batch.data;
+    const { owner, providerId, modelId, target } = request;
     const memory = account.startSuggestion();
     const generation = rendererGeneration;
     if (!memory || memory.owner !== owner) throw new Error('Память недоступна');
@@ -222,9 +225,15 @@ app.whenReady().then(async () => {
       run.assertCurrent();
       if (model !== target || key === undefined || !memory.current() || quitting || generation !== rendererGeneration)
         throw new Error('Проверь модель и режим памяти');
-      const candidates = await analyzeHistory(messages, memory.context, model, key, baseURL, savedLimits.backgroundSeconds);
-      if (!memory.current() || generation !== rendererGeneration) throw new Error('Память изменилась');
-      return { signedIn: true, candidates };
+      const scope = { owner, providerId, target, baseURL };
+      const check = () => {
+        run.assertCurrent();
+        if (!memory.current() || quitting || generation !== rendererGeneration) throw Error('Память изменилась');
+      };
+      if (request.action === 'history-preview')
+        return historyProgress.run(scope, memory.context, request.batches, check, undefined, request.reset);
+      return historyProgress.run(scope, memory.context, [request.messages], check, () =>
+        analyzeHistory(request.messages, '', model, key, baseURL, savedLimits.backgroundSeconds), false, request.historyScope);
     });
   });
   ipcMain.handle(GET_SYSTEM_NAME_CHANNEL, (event): string => {
