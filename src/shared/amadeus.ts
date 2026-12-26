@@ -96,6 +96,7 @@ export interface AmadeusApi {
   selectWorkspace(selection: Selection): Promise<Selection>;
   createSession(projectId: string): Promise<Session>;
   updatePreferences(input: UpdatePreferences): Promise<void>;
+  chatBackup(action: 'export' | 'restore'): Promise<{ message: string; reload?: boolean } | undefined>;
   renameSession(sessionId: string, title: string): Promise<void>;
   deleteSession(sessionId: string): Promise<Selection>;
   onSuggestion(listener: (item: import('./account').Suggestion) => void): () => void;

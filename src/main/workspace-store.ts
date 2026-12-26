@@ -1,3 +1,4 @@
+import { restoreCandidate } from './chat-backup';
 import { summarizeAgent } from '../shared/agent-journal';
 import { requestHistory } from '../shared/history';
 import { randomUUID } from 'node:crypto';
@@ -248,6 +249,23 @@ export class WorkspaceStore {
       });
       await this.saveSession(session);
       return structuredClone(session);
+    });
+  }
+
+  restoreChats(chats: import('./chat-backup').PortableChat[]) {
+    return this.enqueue(async () => {
+      const known = new Set([...this.sessions.values()].map(s => s.restoredFrom));
+      let added = 0, failed = 0;
+      for (const copy of chats) {
+        const session = restoreCandidate(copy, this.sessions.get(copy.id));
+        if (!session || known.has(session.restoredFrom)) continue;
+        try {
+          await this.saveSession(session);
+          known.add(session.restoredFrom);
+          added++;
+        } catch { failed++; }
+      }
+      return { added, failed, skipped: chats.length - added - failed };
     });
   }
 

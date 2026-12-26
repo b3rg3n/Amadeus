@@ -5,6 +5,53 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LOCAL_PROJECT_ID, startSessionChatSchema } from '../shared/workspace';
 import { WorkspaceStore } from './workspace-store';
+import { decodeBackup, encodeBackup } from './chat-backup';
+
+async function completedChat() {
+  const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId, runId: randomUUID() };
+  await store.beginChat({ ...ids, modelId: 'M', prompt: 'Вопрос', attachments: [{ name: 'a', type: 'text', content: 'file-data' }] });
+  await store.recordEvent({ ...ids, type: 'text', text: 'Ответ' });
+  await store.recordEvent({ ...ids, type: 'done' });
+  return (await store.load()).sessions.find(s => s.id === sessionId)!;
+}
+
+it('restores a deleted chat with fresh IDs and skips a repeat after restart', async () => {
+  const s = await completedChat();
+  const chats = decodeBackup(encodeBackup([s], true)!.text);
+  expect(await store.restoreChats(chats)).toMatchObject({ skipped: 1 });
+  await store.deleteSession(s.id);
+  expect(await store.restoreChats(chats)).toEqual({ added: 1, skipped: 0, failed: 0 });
+  const restarted = new WorkspaceStore(root, checkpointError);
+  expect(await restarted.restoreChats(chats)).toMatchObject({ added: 0, skipped: 1 });
+  const restored = (await restarted.load()).sessions.find(x => x.restoredFrom)!;
+  expect(restored.id).not.toBe(s.id);
+  expect(restored.turns[0].runId).not.toBe(s.turns[0].runId);
+  expect(restored.turns[0]).toMatchObject({ answer: 'Ответ', attachments: [{ content: 'file-data' }] });
+});
+
+it('keeps a changed original and adds a separate text-only copy', async () => {
+  const s = await completedChat();
+  const { text } = encodeBackup([s], false)!;
+  expect(text).not.toContain('file-data');
+  await store.renameSession(s.id, 'Новое');
+  expect(await store.restoreChats(decodeBackup(text))).toMatchObject({ added: 1 });
+  expect((await store.load()).sessions.find(x => x.id === s.id)?.title).toBe('Новое');
+});
+
+it('rejects modified and future backups before restore', async () => {
+  const { text } = encodeBackup([await completedChat()], false)!;
+  expect(() => decodeBackup(text.replace('Ответ', 'Ошибка'))).toThrow();
+  expect(() => decodeBackup(JSON.stringify({ ...JSON.parse(text), version: 2 }))).toThrow();
+});
+
+it('excludes cloud caches, artifacts, active chats and attachment account metadata', async () => {
+  const s = await completedChat();
+  expect(encodeBackup([{ ...s, syncKey: randomUUID() }, { ...s, cacheOwner: randomUUID() },
+    { ...s, artifactChat: true }, { ...s, turns: [{ ...s.turns[0], status: 'running' }] }], true)).toBeUndefined();
+  Object.assign(s.turns[0].attachments![0], { mediaOwner: randomUUID(), mediaId: randomUUID() });
+  expect(encodeBackup([s], true)!.text).not.toContain('media');
+});
 
 let root: string;
 let store: WorkspaceStore;

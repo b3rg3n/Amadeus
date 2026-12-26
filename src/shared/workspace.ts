@@ -47,6 +47,7 @@ export const sessionSchema = z.object({
   appliedFeed: z.object({ owner: z.uuid(), revision: z.string() }).optional(),
   cacheOwner: z.uuid().optional(),
   artifactChat: z.boolean().optional(),
+  restoredFrom: z.string().optional(),
   syncKey: z.uuid().optional(),
   projectId: z.uuid(),
   providerId: z.string().min(1),

@@ -103,6 +103,7 @@ const amadeus: AmadeusApi = {
   selectWorkspace: (selection) => ipcRenderer.invoke(SELECT_WORKSPACE_CHANNEL, selection),
   createSession: (projectId) => ipcRenderer.invoke(CREATE_SESSION_CHANNEL, projectId),
   updatePreferences: (input) => ipcRenderer.invoke(UPDATE_PREFERENCES_CHANNEL, input),
+  chatBackup: action => ipcRenderer.invoke('amadeus:chatBackup', action),
   renameSession: (sessionId, title) => ipcRenderer.invoke(RENAME_SESSION_CHANNEL, { sessionId, title }),
   deleteSession: (sessionId) => ipcRenderer.invoke(DELETE_SESSION_CHANNEL, sessionId),
   onSuggestion(listener) {

@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { DEFAULT_SETTINGS, generationKey, getWindowMaterial, updateGeneration, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
+import { ChatBackup } from './chat-backup';
 import { AdvancedSettings } from './advanced-settings';
 import { AppearanceSettings } from './appearance-settings';
 import { CommitButton } from './commit-button';
@@ -780,6 +781,7 @@ function App() {
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
+            <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
             {settings ? <AdvancedSettings aiTitles={settings.aiTitles} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
               target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
                 options: settings.generation?.[optionsKey], reasoning: catalog.find(m => m.id === modelId)?.capabilities.reasoning } : undefined}

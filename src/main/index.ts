@@ -398,6 +398,16 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     return workspace.updatePreferences(updatePreferencesSchema.parse(input));
   });
+  ipcMain.handle('amadeus:chatBackup', async (event, action: unknown) => {
+    assertTrustedSender(event);
+    try {
+      const { backupDialog } = await import('./backup-dialog');
+      return await withNativeDialog(() => backupDialog(window, workspace, action));
+    } catch (error) {
+      return { message: error instanceof RangeError ? 'Копия превышает 64 МиБ. Попробуйте без вложений.' :
+        'Не удалось обработать копию. Проверьте доступ к файлу, формат и целостность данных.' };
+    }
+  });
   ipcMain.handle(RENAME_SESSION_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
     const { sessionId, title } = renameSessionSchema.parse(input);
