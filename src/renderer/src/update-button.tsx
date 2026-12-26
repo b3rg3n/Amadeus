@@ -31,6 +31,7 @@ export function UpdateButton({ label, settings = false }: { label: string; setti
   const retryDownload = phase === 'error' && !!version;
   const action = phase === 'available' || retryDownload ? 'download' : phase === 'ready' ? 'install' : 'check';
   const [problem, hint] = {
+    rateLimit: ['Лимит GitHub', 'GitHub временно ограничил число запросов. Попробуй проверить обновления позже.'],
     network: ['Нет связи', 'Не удалось связаться с GitHub. Проверь подключение к интернету.'],
     missing: ['Нет файла', 'Файлы релиза пока недоступны на GitHub. Попробуй позже.'],
     integrity: ['Файл повреждён', 'Контрольная сумма не совпала. Установка заблокирована.'],

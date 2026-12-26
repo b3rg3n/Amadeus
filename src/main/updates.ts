@@ -5,6 +5,8 @@ import type { UpdateState } from '../shared/amadeus';
 function reason(error: unknown): NonNullable<UpdateState['reason']> {
   const { code, statusCode, message } = (error ?? {}) as NodeJS.ErrnoException & { statusCode?: number };
   const text = `${code ?? ''} ${String(message ?? error).slice(0, 500)}`;
+  if (text.includes('ERR_RELEASE_RATE_LIMIT')) return 'rateLimit';
+  if (/fetch failed|TimeoutError|operation was aborted due to timeout/i.test(text)) return 'network';
   if (/ENOSPC|DISK_FULL/i.test(text)) return 'space';
   if (/EPERM|EACCES/i.test(text)) return 'access';
   if (/checksum|sha512 mismatch|sha256 mismatch/i.test(text)) return 'integrity';

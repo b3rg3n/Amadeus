@@ -73,9 +73,29 @@ it.each([['404', 'missing'], ['sha512 checksum mismatch', 'integrity']])(
   },
 );
 
+it.each(['1.0.0-rc10', '1.0.0-rc11'])('limits the rc9 SemVer exception to the pinned %s check', async version => {
+  const { client } = setup();
+  client.currentVersion = { version: '1.0.0-rc9', compare: () => 1 };
+  const app = client as unknown as AppUpdater;
+  const ota = updates(app, vi.fn(), 'rc', vi.fn(), async () => version);
+  client.checkForUpdates.mockImplementationOnce(async () => ({ isUpdateAvailable: app.allowDowngrade, updateInfo: { version } }));
+  await ota.check();
+  expect(client.setFeedURL).toHaveBeenCalledWith(windowsFeed(version));
+  expect(ota.current()).toEqual({ phase: 'available', version });
+  expect(app.allowDowngrade).toBe(false);
+});
+
+it.each([['ERR_RELEASE_RATE_LIMIT', 'rateLimit'], ['fetch failed', 'network']])('reports RC feed failure %s', async (message, reason) => {
+  const { client } = setup();
+  const ota = updates(client as unknown as AppUpdater, vi.fn(), 'rc', vi.fn(), async () => { throw Error(message); });
+  await ota.check();
+  expect(ota.current()).toEqual({ phase: 'error', reason });
+  expect(client.checkForUpdates).not.toHaveBeenCalled();
+});
+
 function setup() {
   const client = Object.assign(new EventEmitter(), {
-    setFeedURL: vi.fn(), currentVersion: { version: '1.0.0-rc7', compare: () => -1 },
+    setFeedURL: vi.fn(), currentVersion: { version: '1.0.0-rc7', compare: (): number => -1 },
     checkForUpdates: vi.fn(async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.0.0' } })),
     downloadUpdate: vi.fn(async () => ['setup.exe']), quitAndInstall: vi.fn(),
     autoDownload: true, autoInstallOnAppQuit: true,
