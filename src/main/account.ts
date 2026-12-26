@@ -41,7 +41,8 @@ import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type Ac
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
   workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds'>>,
   confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string, replace?: { id: string; name: string }) => Promise<string | undefined>,
-  restore?: (service: 'polza' | 'plusvibe', email: string, key: string) => Promise<boolean>) {
+  restore?: (service: 'polza' | 'plusvibe', email: string, key: string) => Promise<boolean>,
+  onTransfer?: (update: import('../shared/account').ChatTransfer) => void) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
   const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
   let access = '';
@@ -302,16 +303,20 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     }
     if (input.op === 'pull') {
       if (!workspace || !sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
-      const last = input.localId && sync.tracked[input.localId];
-      if (input.localId && (!last || sync.blocked(input.localId))) throw new Notice('Локальная история не отправлена. Проверь очередь или сравни копии.');
-      const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
-      if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
-      if (copy.turns.at(-1)?.outcome === 'pending') throw new Notice('Ответ ещё не получен. Открой чат позднее.');
-      const imported = await workspace.importChat(copy, { localId: input.localId, last, revision: input.revision, projectId: input.projectId }, input.owner).catch(() => {
-        throw new Notice('Не удалось объединить истории. Проверь локальный чат или открой отдельную копию через «Сравнить с облаком».');
+      const source = sync;
+      return transfer(input.localId ?? input.syncKey, 'pull', async report => {
+        const last = input.localId && source.tracked[input.localId];
+        if (input.localId && (!last || source.blocked(input.localId))) throw new Notice('Локальная история не отправлена. Проверь очередь или сравни копии.');
+        const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
+        if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
+        if (copy.turns.at(-1)?.outcome === 'pending') throw new Notice('Ответ ещё не получен. Открой чат позднее.');
+        report(0.7);
+        const imported = await workspace.importChat(copy, { localId: input.localId, last, revision: input.revision, projectId: input.projectId }, input.owner).catch(() => {
+          throw new Notice('Не удалось объединить истории. Проверь локальный чат или открой отдельную копию через «Сравнить с облаком».');
+        });
+        source.track(imported.id, copy);
+        return { imported };
       });
-      sync.track(imported.id, copy);
-      return { imported };
     }
     if (input.op === 'expenses') {
       if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
@@ -361,6 +366,19 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const imported = await workspace.hydrateAttachment(input.sessionId, input.runId, input.mediaId, hydrated);
       return { imported };
     }
+    if (input.op === 'replace-cloud') {
+      if (!workspace || owner !== input.owner) throw new Notice('Аккаунт изменился.');
+      const local = await workspace.exportChat(input.id, input.updatedAt).catch(() => { throw new Notice('Локальная история изменилась. Сравни версии заново.'); });
+      if (local.syncKey !== input.syncKey || local.skipped || local.turns.some(t => t.outcome === 'pending'))
+        throw new Notice('Нельзя заменить историю. Дождись окончания ответа и сравни версии заново.');
+      try {
+        const media = await upload(local, input.id, input.revision);
+        return { uploaded: local.turns.length, ...media };
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 409) throw new Notice('Версия изменилась или вложения недоступны. Открой сравнение заново.');
+        throw error;
+      }
+    }
     if (input.op === 'upload' || input.op === 'download') {
       if (!workspace) throw new Notice('История недоступна.');
       if (input.op === 'download') {
@@ -374,7 +392,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const local = await workspace.exportChat(input.id).catch(() => { throw new Notice('Не удалось прочитать чат.'); });
       if (local.turns.at(-1)?.outcome === 'pending') throw new Notice('Дождись окончания генерации.');
       const mediaResult = await upload(local, input.id);
-      sync?.track(input.id, local);
       return { uploaded: local.turns.length, skipped: local.skipped, ...mediaResult };
     }
     if (input.op === 'profile') {
@@ -401,13 +418,38 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     return {};
   }
 
+  async function transfer<T>(id: string, direction: 'upload' | 'pull', task: (report: (fraction: number) => void) => Promise<T>) {
+    const account = owner;
+    function report(progress: number | 'error' | 'done') {
+      if (account && owner === account) {
+        try { onTransfer?.({ owner: account, id, direction, progress }); }
+        catch { /* A closing window must not interrupt a transfer. */ }
+      }
+    }
+    report(0.12);
+    try {
+      const result = await task(report);
+      report('done');
+      return result;
+    } catch (error) {
+      report('error');
+      throw error;
+    }
+  }
+
   let mediaProgress: AccountState['mediaProgress'];
-  async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId: string) {
-    try { return await sendChat(local, sessionId); }
+  async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId: string, revision?: string) {
+    try {
+      return await transfer(sessionId, 'upload', async report => {
+        const result = await sendChat(local, sessionId, report, revision);
+        sync?.track(sessionId, local);
+        return result;
+      });
+    }
     finally { mediaProgress = undefined; }
   }
 
-  async function sendChat(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId?: string) {
+  async function sendChat(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId: string, report: (fraction: number) => void, revision?: string) {
     if (local.cacheOwner && local.cacheOwner !== owner) throw new Notice('Другой аккаунт.');
     if (removedChats.has(`${owner}:${local.syncKey}`)) throw new Notice('Эта копия удалена из аккаунта. История останется на устройстве.');
     const files = local.turns.flatMap(t => t.localAttachments ?? []);
@@ -438,6 +480,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
           assignments.push({ mediaOwner: owner, runId: turn.runId, index, mediaId, size: bytes.length, sha256 });
           attachmentIds.push(mediaId);
           uploadedMedia++;
+          report(0.12 + 0.58 * current / (total + 1));
         } catch (error) {
           if (!(error instanceof HttpError) || ![400,409,413,507].includes(error.status)) throw error;
           const why = error.status === 413 ? 'лимит файла 32 МиБ' : error.status === 507 ? 'заполнена квота' : `HTTP ${error.status}`;
@@ -462,8 +505,11 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         preparedTurns.some(t => t.prompt.length > 524288 || t.answer.length > 524288 || (!t.outcome && !t.answer.trim())))
       throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
     if (Buffer.byteLength(JSON.stringify(body)) > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
-    await authorized(`/sessions/sync/${local.syncKey}`, body, 'PUT');
-    if (assignments.length && sessionId) await workspace?.recordAttachmentIds?.(sessionId, assignments);
+    report(0.7);
+    const suffix = revision ? `/replace/${revision}` : '';
+    await authorized(`/sessions/sync/${local.syncKey}${suffix}`, body, 'PUT');
+    report(0.95);
+    if (assignments.length) await workspace?.recordAttachmentIds?.(sessionId, assignments);
     return uploadedMedia ? { uploadedMedia } : {};
   }
 
@@ -493,7 +539,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       source.track(id, local, true);
       try {
         await upload(local, id);
-        source.track(id, local);
         syncError = undefined;
       } catch (error) {
         if (error instanceof HttpError && error.status === 401) return forget();
@@ -600,7 +645,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
             return { ...state(error instanceof Notice ? error.message : undefined), batchResult: 'invalid' };
           throw error;
         }
-        sync.track(id, local);
         return { ...state(), batchResult: 'saved' };
       } else if (parsed.data.action === 'auto-sync') {
         if (!sync) return state('Сначала открой профиль.');
@@ -616,8 +660,14 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         return state();
       } else if (parsed.data.action === 'data') {
         if (parsed.data.owner && parsed.data.owner !== owner) return state('Аккаунт изменился.');
-        const result = await data(parsed.data.request);
-        return { ...state(), data: result };
+        try {
+          const result = await data(parsed.data.request);
+          return { ...state(), data: result };
+        } catch (error) {
+          if (parsed.data.request.op === 'upload' && error instanceof HttpError && error.status === 409)
+            return { ...state('Истории разошлись. Сравни версии в меню чата.'), data: { conflict: true } };
+          throw error;
+        }
       } else if (action === 'sessions') {
         return { ...state(), sessions: sessions.parse(await authorized(action)) };
       } else if (action !== 'me') {

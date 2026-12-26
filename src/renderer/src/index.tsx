@@ -5,6 +5,7 @@ import { MemoryCards } from './memory-card';
 import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
+import { ChatIndicator, useTransfers } from './chat-transfer';
 import { useCloudIndex } from './use-cloud-index';
 import { visibleSessions } from './feed-cache';
 import { LOCAL_PROJECT_ID } from '../../shared/workspace';
@@ -138,6 +139,7 @@ function App() {
     sessions: visibleSessions(history.workspace.sessions, activeOwner, account?.sync?.tracked) };
   const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
   const cloud = useCloudIndex(cloudOwner, data?.sessions ?? [], account?.signedIn ? account.sync?.owner : undefined);
+  const transfer = useTransfers(account?.signedIn ? account.sync?.owner : undefined, cloud.reload, cloud.checked);
   const project = data?.projects.find((item) => item.id === data.selection.projectId);
   const binding = cloudOwner && project?.path && localStorage.getItem(`project-link:${cloudOwner}:${project.id}`);
   const [links, setLinks] = useState<{ owner: string; id: string; chats: string[] }>();
@@ -246,7 +248,7 @@ function App() {
       void history.renameSession(session.id, expectedTitle);
       return;
     }
-    const head = status?.head ?? (!status?.icon && remoteSession.lastRunId === session.turns.at(-1)?.runId &&
+    const head = status?.head ?? (!status?.waiting && !status?.error && remoteSession.lastRunId === session.turns.at(-1)?.runId &&
       (session.appliedFeed?.owner !== cloudOwner || session.appliedFeed.revision !== revision)
       ? { id, revision, syncKey: session.syncKey ?? session.id } : undefined);
     if (head && attempted.current !== key) {
@@ -486,7 +488,7 @@ function App() {
                 onClick={() => {
                   if (!project.path || window.confirm(`Открыть историю в проекте «${project.name}»? Проверь сообщения перед работой с агентом.`))
                     void history.pull(cloudOwner, head, undefined, project.id);
-                }}>↓ {head.title}</button>
+                }}><ChatIndicator event={transfer(head.syncKey)} download />{head.title}</button>
             </div>
           ))}
           {archived.length > 0 && <button type="button" onClick={() => setShowArchived(v => !v)}>
@@ -502,12 +504,24 @@ function App() {
                 onClick={() => cloudOwner && status?.head && item.id !== history.runningId
                   ? void history.pull(cloudOwner, status.head, item)
                   : void history.select({ projectId: item.projectId, sessionId: item.id })}
-              >{status?.icon && `${status.icon} `}{mismatch && '✎ '}{item.title}{item.id === history.runningId && ' …'}</button>
+              ><ChatIndicator event={transfer(item.id)} download={!!status?.head}
+                waiting={status?.waiting && !status.generating && !status.head} error={status?.error ? status.label : undefined} />{item.title}{item.id === history.runningId && ' …'}</button>
               <button type="button" className="session-more" disabled={history.busy}
                 aria-label={`Действия: ${item.title}`} popoverTarget={`actions-${item.id}`}>⋯</button>
               <div id={`actions-${item.id}`} popover="auto" className="session-actions">
-                {cloudOwner && remote && !status?.icon && <button type="button" disabled={history.busy || !!history.runningId}
+                {cloudOwner && remote && !status?.waiting && !status?.error && <button type="button" disabled={history.busy || !!history.runningId}
                   onClick={() => void history.pull(cloudOwner, { id: remote.id, revision: remote.revision, syncKey: item.syncKey ?? item.id }, item)}>Обновить вложения и журнал из облака</button>}
+                {cloudOwner && remote && !cloud.removed(item) && (status?.error || transfer(item.id)?.progress === 'error') &&
+                  <button type="button" disabled={history.busy || !!history.runningId || typeof transfer(item.id)?.progress === 'number'}
+                    onClick={async () => {
+                      if (!window.confirm(`Сохранить «${item.title}» в облаке? Отправится вся история, включая ошибки, отмены и возможные фрагменты файлов. Вложения и журнал — по разрешениям аккаунта.`)) return;
+                      try {
+                        const result = await window.amadeus.account({ action: 'data', owner: cloudOwner, request: { op: 'upload', id: item.id } });
+                        if (result.data?.conflict) compare(item.id);
+                        else if (!result.data?.uploaded) window.alert(result.message || 'Не удалось сохранить чат.');
+                      } catch { window.alert('Не удалось отправить чат.'); }
+                      finally { cloud.reload(); }
+                    }}>Сохранить в облаке…</button>}
                 <button type="button" disabled={history.busy} onClick={() => compare(item.id)} hidden={!cloud.linked(item)}>Сравнить с облаком…</button>
                 <button type="button" disabled={history.busy} onClick={() => openSessionDialog('rename' , item.id)}>Переименовать</button>
                 <button type="button" disabled={history.busy || item.id === history.runningId}
@@ -713,7 +727,7 @@ function App() {
       </div>
       <div className="dialog-layer" ref={setDialogLayer} />
 
-      {compared && comparedHead && <CompareChat key={comparedHead.owner + compared.id} owner={comparedHead.owner} id={comparedHead.id} local={compared} close={() => compare(undefined)} open={history.openCopy} />}
+      {compared && comparedHead && <CompareChat key={comparedHead.owner + compared.id} owner={comparedHead.owner} id={comparedHead.id} local={compared} close={() => { compare(undefined); cloud.reload(); }} open={history.openCopy} />}
       {actionProject?.path && projectAction && <ProjectDialog sessions={data?.sessions ?? []} destination={{providerId, modelId, target: backgroundId || modelId, name: activeProfile?.name ?? providerId}} key={actionProject.id + activeOwner} owner={activeOwner} catalog={cloud.catalog}
         links={(data?.sessions ?? []).filter(s => s.projectId === actionProject.id).flatMap(s => {
           const head = cloud.linked(s);

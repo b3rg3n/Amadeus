@@ -2,6 +2,7 @@ import { summaryRequest, summaryPreview, type Notes } from './project-summary';
 import { z } from 'zod';
 import { dataCommand, mediaConsentSchema, type AccountData, type MediaConsent } from './account-data';
 
+export type ChatTransfer = { owner: string; id: string; direction: 'upload' | 'pull'; progress: number | 'error' | 'done' };
 export type Suggestion = { owner: string; sessionId: string; key: string; value: string; previous?: string };
 const password = z.string().min(12).max(256);
 const credentials = { email: z.string().trim().email().max(254), password };

@@ -9,6 +9,21 @@ export function CompareChat({ local, owner, id, close, open }: {
   const [remote, setRemote] = useState<Snapshot>();
   const [message, setMessage] = useState('Загрузка…');
   const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<string>();
+  const canReplace = !!remote?.revision && remote.syncKey === (local.syncKey ?? local.id) &&
+    remote.turns.at(-1)?.outcome !== 'pending' && local.turns.length > 0 && !local.turns.some(t => t.status === 'running');
+  async function replace() {
+    if (!canReplace || !remote?.revision || confirmation !== local.updatedAt || busy) return;
+    setBusy(true);
+    try {
+      const result = await window.amadeus.account({ action: 'data', owner, request: {
+        op: 'replace-cloud', id: local.id, owner, syncKey: remote.syncKey, revision: remote.revision, updatedAt: confirmation,
+      } });
+      if (result.data?.uploaded && result.sync?.owner === owner) close();
+      else setMessage(result.message || 'Проверь облачную версию перед повторной отправкой.');
+    } catch { setMessage('Не получено подтверждение. Проверь облачную версию.'); }
+    finally { setBusy(false); setConfirmation(undefined); }
+  }
   useEffect(() => {
     let cancelled = false;
     void window.amadeus.account({ action: 'data', owner, request: { op: 'compare', owner, id } }).then(r => {
@@ -37,8 +52,17 @@ export function CompareChat({ local, owner, id, close, open }: {
         <div style={{ maxHeight: '22vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {list.slice(i).map(t => <p key={t.runId}><b>{t.prompt}</b><br/>{t.answer}</p>)}
         </div></details>)}
-      <p>Локальная история останется. Новая копия получит последнюю версию из аккаунта. Обе связаны с одним облачным чатом.</p>
-      <button disabled={busy} onClick={() => void copy()}>Открыть облачную отдельно</button></>}
+      {remote.updatedAt && <p>Изменено на устройстве: {new Date(local.updatedAt).toLocaleString()}. В облаке: {new Date(remote.updatedAt).toLocaleString()}.</p>}
+      {canReplace && confirmation === local.updatedAt ? <>
+        <p>Заменить «{remote.title}» в облаке локальной историей «{local.title}»? Отправятся все пары, включая ошибки и отмены. Вложения и журнал — по настройкам аккаунта.</p>
+        <p>Старая версия останется в аккаунте как «Резервная копия · {remote.title}». Копии общих файлов займут место в хранилище.</p>
+        <button className="confirm-replace" disabled={busy} onClick={() => void replace()}>{busy ? 'Сохранение…' : 'Создать копию и перезаписать'}</button>
+        <button disabled={busy} onClick={() => setConfirmation(undefined)}>Назад</button>
+      </> : <>
+        <p>Если открыть облачную версию отдельно, обе локальные копии будут связаны с одним чатом в облаке.</p>
+        {canReplace && <button disabled={busy} onClick={() => setConfirmation(local.updatedAt)}>Перезаписать облачную версию…</button>}
+        <button disabled={busy} onClick={() => void copy()}>Открыть облачную отдельно</button>
+      </>}</>}
     <button disabled={busy} onClick={close}>Закрыть</button>
   </Dialog>;
 }

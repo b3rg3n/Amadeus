@@ -160,8 +160,9 @@ it('restores only the requested account and service without returning the key to
 it('transfers only finished text, restores a separate local copy and retains the original sync key', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const store = new WorkspaceStore(dir, vi.fn());
-  const call = createAccount(true, store);
-  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(me());
+  const progress = vi.fn();
+  const call = createAccount(true, store, undefined, undefined, progress);
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ ...await me().json(), id: randomUUID() }));
   await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
   const { id, title } = await store.createSession(LOCAL_PROJECT_ID);
   const runId = randomUUID();
@@ -177,6 +178,8 @@ it('transfers only finished text, restores a separate local copy and retains the
   const transfer = (op: string, id: string) => call({ action: 'data', request: { op, id } });
   fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
   expect((await transfer('upload', id)).data).toEqual({ uploaded: 2, skipped: 0 });
+  expect(progress.mock.calls.map(([e]) => e.progress)).toEqual([0.12, 0.7, 0.95, 'done']);
+  expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ id, direction: 'upload' }));
   const [url, options] = fetchApi.mock.calls.at(-1)!;
   expect(url).toContain(`/sessions/sync/${id}`);
   expect(options.method).toBe('PUT');
@@ -392,6 +395,28 @@ async function syncFixture() {
   const toggle = (enabled: boolean) => call({ action: 'auto-sync', enabled });
   return { call, toggle, turn, store, id, profile, login, owner };
 }
+
+it('only replaces the confirmed cloud revision for an unchanged local chat', async () => {
+  const { call, turn, toggle, store, id } = await syncFixture();
+  const owner = (await toggle(false)).sync!.owner;
+  await (await turn())();
+  const updatedAt = (await store.load()).sessions.find(s => s.id === id)!.updatedAt;
+  const request = { op: 'replace-cloud', id, owner, syncKey: id, revision: '9007199254740993', updatedAt };
+  const send = (patch = {}) => call({ action: 'data', owner, request: { ...request, ...patch } });
+  const before = fetchApi.mock.calls.length;
+  await send({ owner: randomUUID() });
+  await send({ syncKey: randomUUID() });
+  await send({ updatedAt: '2001-01-01T00:00:00.000Z' });
+  expect(fetchApi).toHaveBeenCalledTimes(before);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }))
+    .mockResolvedValueOnce(new Response(null, { status: 409 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  expect((await call({ action: 'data', owner, request: { op: 'upload', id } })).data?.conflict).toBe(true);
+  expect((await send()).message).toContain('сравнение заново');
+  expect(fetchApi).toHaveBeenCalledTimes(before + 2);
+  expect((await send({ revision: '9007199254740994' })).data?.uploaded).toBe(1);
+  expect(fetchApi.mock.calls.at(-1)![0]).toContain(`/sessions/sync/${id}/replace/9007199254740994`);
+});
 
 it('guards batch uploads by owner and last completed turn, and allows manual sync while opted out', async () => {
   const { call, turn, toggle, store, id } = await syncFixture();

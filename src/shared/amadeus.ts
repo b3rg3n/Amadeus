@@ -87,6 +87,7 @@ export interface AmadeusApi {
   copyText(text: string): Promise<void>;
   stopChat(ids: RunIdentity): Promise<void>;
   decideEdit(input: EditDecision): Promise<void>;
+  onChatTransfer(listener: (update: import('./account').ChatTransfer) => void): () => void;
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   openMessageLink(url: string): Promise<void>;
   commitProject(projectId: string, title: string, push?: boolean): Promise<void>;

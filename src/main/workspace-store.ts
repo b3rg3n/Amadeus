@@ -134,9 +134,10 @@ export class WorkspaceStore {
     });
   }
 
-  exportChat(id: string) {
+  exportChat(id: string, expectedUpdate?: string) {
     return this.enqueue(() => {
       const session = this.getSession(id);
+      if (expectedUpdate && expectedUpdate !== session.updatedAt) throw new Error('История изменилась');
       const turns = session.turns.map(turn => {
         const { runId, prompt, answer, modelId, providerId, attachments, activity, mode, usage } = turn;
         const outcome = outcomeOf(turn);

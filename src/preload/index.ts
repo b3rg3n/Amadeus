@@ -126,6 +126,11 @@ const amadeus: AmadeusApi = {
     ipcRenderer.on(NATIVE_DIALOG_CHANNEL, handler);
     return () => ipcRenderer.removeListener(NATIVE_DIALOG_CHANNEL, handler);
   },
+  onChatTransfer(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, update: import('../shared/account').ChatTransfer) => listener(update);
+    ipcRenderer.on('amadeus:chat-transfer', handler);
+    return () => { ipcRenderer.removeListener('amadeus:chat-transfer', handler); };
+  },
   onChatEvent(listener) {
     const handler = (_event: Electron.IpcRendererEvent, payload: ChatEvent) => listener(payload);
     ipcRenderer.on(CHAT_EVENT_CHANNEL, handler);

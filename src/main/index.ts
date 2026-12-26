@@ -197,6 +197,8 @@ app.whenReady().then(async () => {
     providers.invalidate(id);
     keyChanged(id);
     return true;
+  }, update => {
+    if (canSendEvent()) webContents.send('amadeus:chat-transfer', update);
   });
   const projectProgress = new ProjectProgress(app.getPath('userData'), encryption);
   const historyProgress = new HistoryProgress(app.getPath('userData'), encryption);

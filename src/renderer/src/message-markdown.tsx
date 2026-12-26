@@ -108,7 +108,17 @@ const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
 
 // Preview only. On completion parse the whole document for references, nested lists, etc.
 export function previewBlocks(text: string) {
-  const blocks: { text: string; fence?: { label?: string; open: boolean } }[] = [];
+  return scanPreview(text).blocks;
+}
+
+type Preview = { prefix: string; count: number; blocks: { text: string; fence?: { label?: string; open: boolean } }[] };
+
+export function scanPreview(text: string, previous?: Preview): Preview {
+  const cached = previous && text.slice(0, previous.prefix.length) === previous.prefix ? previous : undefined;
+  const prefix = cached?.prefix ?? '';
+  const blocks = cached ? cached.blocks.slice(0, cached.count) : [];
+  text = text.slice(prefix.length);
+  let count = blocks.length, boundary = 0;
   let start = 0;
   let fence: { marker: string; label?: string } | undefined;
   function paragraph(end: number) {
@@ -129,16 +139,24 @@ export function previewBlocks(text: string) {
       if (marker) fence = { marker, label: info.split(/\s+/)[0] || undefined };
     }
     start = next;
+    // A closing fence without a newline can still turn into code on the next chunk.
+    if (!fence && line[0].endsWith('\n')) {
+      boundary = next;
+      count = blocks.length;
+    }
   }
   if (fence) blocks.push({ text: text.slice(start), fence: { label: fence.label, open: true } });
   else paragraph(text.length);
-  return blocks;
+  return { blocks, count, prefix: prefix + text.slice(0, boundary) };
 }
 
 export const MessageMarkdown = memo(function MessageMarkdown({ text, streaming }: { text: string; streaming: boolean }) {
+  const cache = useRef<Preview | undefined>(undefined);
+  const preview = streaming ? scanPreview(text, cache.current) : undefined;
+  useLayoutEffect(() => { cache.current = preview; }, [preview]);
   return (
     <StreamingMessage.Provider value={streaming}><div className="message-markdown">
-      {streaming ? previewBlocks(text).map((block, index) => block.fence
+      {preview ? preview.blocks.map((block, index) => block.fence
         ? <MessageCode key={index} code={block.text} label={block.fence.label} unfinished={block.fence.open} />
         : <MarkdownBlock key={index} text={block.text} />)
         : <MarkdownBlock text={text} />}

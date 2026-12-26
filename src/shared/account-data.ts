@@ -74,6 +74,7 @@ const write = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('providers'), body: provider }),
 ]);
 export const snapshot = z.object({
+  revision: z.string().regex(/^[1-9]\d{0,18}$/).optional(), updatedAt: z.iso.datetime().optional(),
   syncKey: id, title: required(120),
   turns: z.array(z.object({
     runId: id, providerId: z.union([id, z.literal('plusvibe')]), modelId: z.string().max(1024).nullish(),
@@ -104,6 +105,7 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('restore-key'), service: cloudService, owner: id, id, password: z.string().min(1).max(256) }),
   z.object({ op: z.literal('rename-chat'), owner: id, id, expectedTitle: required(120), title: required(120) }),
   z.object({ op: z.literal('upload'), id }),
+  z.object({ op: z.literal('replace-cloud'), owner: id, id, syncKey: id, revision, updatedAt: z.iso.datetime() }),
   z.object({ op: z.literal('projects'), owner: id, id: id.optional(), value: draft.optional() }),
   z.object({ op: z.literal('compare'), owner: id, id }),
   z.object({ op: z.literal('download'), id }),
@@ -129,6 +131,7 @@ export type AccountData = {
   projects?: z.infer<typeof projectList>;
   project?: CloudProject;
   comparison?: Snapshot;
+  conflict?: boolean;
   changes?: ChatChange[];
   imported?: import('./workspace').Session;
   uploaded?: number;

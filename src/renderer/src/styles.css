@@ -277,6 +277,13 @@ code {
 
 .session-other { color: var(--muted); }
 .session-row { position: relative; margin-top: 4px; }
+.chat-indicator { vertical-align: -2px; margin-inline-end: 6px; }
+.chat-indicator.failed, .chat-indicator.syncing { color: var(--focus); }
+@keyframes chat-sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-indicator.syncing { animation: chat-sync-spin 1.2s linear infinite; }
+  .chat-indicator.syncing circle { transition: stroke-dashoffset 180ms ease-out; }
+}
 .session-row > :first-child {
   width: 100%;
   padding-right: 38px;
@@ -1227,6 +1234,31 @@ select option:disabled {
   opacity: 1;
   transform: none;
 }
+
+#compare-chat[open] {
+  display: grid;
+  gap: 12px;
+  width: min(640px, calc(100% - 32px));
+}
+#compare-chat :is(h2, p) { margin: 0; }
+#compare-chat details {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+#compare-chat summary { cursor: pointer; font-weight: 600; }
+#compare-chat details p { margin-top: 10px; }
+#compare-chat button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+#compare-chat button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+#compare-chat button.confirm-replace { background: #a42038; color: white; }
+#compare-chat button.confirm-replace:hover:not(:disabled) { background: #89172c; }
 
 .modal-dialog::backdrop {
   background: transparent;

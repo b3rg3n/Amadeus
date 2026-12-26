@@ -1,5 +1,5 @@
 import { readFeed } from './feed-cache';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ChatChange } from '../../shared/account-data';
 import type { Session } from '../../shared/workspace';
 
@@ -13,7 +13,7 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
   const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState(false);
   const [revision, refresh] = useState(0);
-  const reload = () => refresh(n => n + 1);
+  const reload = useCallback(() => refresh(n => n + 1), []);
   const hiddenKey = (key: string) => `hidden-chat:${signedInOwner}:${key}`;
   function hide(session: Session) {
     if (!signedInOwner) return;
@@ -84,11 +84,13 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     }
     void refresh();
     const timer = window.setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
     };
@@ -113,17 +115,17 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
   }
   function status(s: Session) {
     const gone = removed(s);
-    if (gone) return { icon: '⚠', label: gone.everywhere ? 'Удалено на другом устройстве. Локальная копия сохранена без синхронизации.' : 'Копия удалена из аккаунта' };
+    if (gone) return { error: true, label: gone.everywhere ? 'Удалено на другом устройстве. Локальная копия сохранена без синхронизации.' : 'Копия удалена из аккаунта' };
     const issue = current?.issues[s.id];
-    if (issue?.error) return { icon: '⚠', label: issue.error };
-    if (issue?.pending) return { icon: '↻', label: 'Чат в очереди. Повторим отправку автоматически.' };
+    if (issue?.error) return { error: true, label: issue.error };
+    if (issue?.pending) return { waiting: true, label: 'Чат в очереди. Повторим отправку автоматически.' };
     const head = current?.rows.get(s.syncKey ?? s.id);
     if (!head || !current?.tracked[s.id]) return;
-    let i = s.turns.length - 1;
-    while (i >= 0 && s.turns[i].status === 'running') i--;
-    if (head.lastRunId && s.turns[i]?.runId === head.lastRunId) return { icon: '', label: 'Последний запуск совпадает с облаком.' };
-    if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
-    return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
+    if (s.turns.at(-1)?.status === 'running') return { waiting: true, generating: true, label: 'Ответ ещё формируется. Сверим историю после завершения.' };
+    if (head.lastRunId && s.turns.at(-1)?.runId === head.lastRunId) return { label: 'Последний запуск совпадает с облаком.' };
+    if (failed) return { error: true, label: 'Не удалось сверить историю с облаком. Проверь подключение.' };
+    if (s.turns.some(t => t.runId === head.lastRunId)) return { error: true, label: 'Локальная история новее, отправки в очереди нет. Нажми ⋯ → Сохранить в облаке.' };
+    return { waiting: true, label: 'При открытии проверить продолжение в облаке', head };
   }
   const blocked = (s: Session) => !!current?.issues[s.id] || !!removed(s);
   return { blocked, hidden, restore, checking, checked: current?.checked, error: current?.error, catalog: [...(current?.rows.values() ?? [])], pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
