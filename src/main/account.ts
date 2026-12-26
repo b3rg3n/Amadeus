@@ -5,7 +5,7 @@ import { app, net, safeStorage } from 'electron';
 import { join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { z } from 'zod';
-import { avatarPixels, command, profile, sessions, type AccountState } from '../shared/account';
+import { wallpaper, avatarPixels, command, profile, sessions, type AccountState } from '../shared/account';
 
 import { ChatSync } from './chat-sync';
 import { factContext } from './fact-memory';
@@ -725,6 +725,17 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         sync.toggle(parsed.data.enabled);
         syncError = undefined;
         return state();
+      } else if (parsed.data.action === 'wallpaper') {
+        if (!user || parsed.data.owner !== owner) return state('Аккаунт изменился.');
+        const path = '/media/wallpaper';
+        const { jpeg } = parsed.data;
+        if (jpeg === undefined) {
+          const result = await authorized(path);
+          return { ...state(), wallpaper: result === null ? null : wallpaper.parse(result.jpeg) };
+        }
+        if (jpeg === null) await authorized(path, undefined, 'DELETE');
+        else await authorized(path, { jpeg }, 'PUT');
+        return { ...state(), wallpaper: jpeg };
       } else if (parsed.data.action === 'avatar') {
         if (!user) return state('Сначала открой профиль.');
         const { pixels } = parsed.data;

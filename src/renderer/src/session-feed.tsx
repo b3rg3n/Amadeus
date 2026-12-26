@@ -162,7 +162,10 @@ export const SessionFeed = memo(function SessionFeed({ user, systemName, session
                 {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
                 {turn.status === 'interrupted' && <p role="status">Ответ прерван.</p>}
                 {turn.status === 'error' && !turn.error && <p role="alert">Ошибка генерации.</p>}
-                {turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
+                {turn.error === 'timeout' ? <p role="alert">
+                  Провайдер не ответил вовремя. {turn.answer ? 'Часть ответа осталась в чате. Можно попросить продолжить.' : 'Ответ не получен.'}
+                  {turn.mode === 'agent' && ' Перед повтором проверь журнал: часть действий могла выполниться.'}
+                </p> : turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
                 </div>
               </article>
             </div>

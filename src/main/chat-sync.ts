@@ -85,9 +85,9 @@ export class ChatSync {
   deferRetry(id: string) {
     const chats = { ...this.value.chats };
     const entry = chats[id];
-    if (!entry?.pending) return;
+    if (!entry || entry.error || (!entry.pending && !entry.awaiting)) return;
     delete chats[id];
-    chats[id] = entry;
+    chats[id] = { ...entry, pending: true };
     this.save({ ...this.value, chats });
   }
 

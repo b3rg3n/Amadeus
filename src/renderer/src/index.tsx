@@ -19,6 +19,7 @@ import { DEFAULT_SETTINGS, generationKey, getWindowMaterial, updateGeneration, t
 import { getAccentForeground } from './appearance';
 import { ChatBackup } from './chat-backup';
 import { AdvancedSettings } from './advanced-settings';
+import { useWallpaper } from './wallpaper';
 import { AppearanceSettings } from './appearance-settings';
 import { CommitButton } from './commit-button';
 import { Billing } from './billing';
@@ -110,6 +111,7 @@ function App() {
     }).catch(() => {});
   }, []);
   const accountUser = account?.user;
+  const wallpaper = useWallpaper(account?.signedIn ? account.sync?.owner : undefined);
   const smartOwner = account?.memory?.smart ? account.sync?.owner : undefined;
   useEffect(() => {
     void window.amadeus.account({ action: 'me' }).then(setAccount).catch(() => {});
@@ -552,7 +554,7 @@ function App() {
         </footer>
       </aside>
 
-      <main ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
+      <main style={wallpaper.style} ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files') || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
@@ -798,6 +800,7 @@ function App() {
               disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>{label}</button>)}
           </div>
           <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
+            {wallpaper.controls}
             {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
               onPreview={setPreview} onSave={saveSettings} onClose={cancelSettings} />
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}

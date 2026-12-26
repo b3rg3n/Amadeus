@@ -404,6 +404,44 @@ async function syncFixture() {
   return { call, toggle, turn, store, id, profile, login, owner };
 }
 
+it('retries a failed local read after timeout and finishes the original cloud turn', async () => {
+  vi.useFakeTimers();
+  try {
+    const { call, store, id } = await syncFixture();
+    const ids = { sessionId: id, runId: randomUUID() };
+    const send = call.beginRun(id, ids.runId);
+    await store.beginChat({ ...ids, prompt: 'Next', modelId: 'M' });
+    fetchApi.mockResolvedValueOnce(ack('1'));
+    await send();
+    await store.recordEvent({ ...ids, type: 'text', text: 'Partial' });
+    await store.recordEvent({ ...ids, type: 'error', reason: 'timeout' });
+    vi.spyOn(store, 'exportChat').mockRejectedValueOnce(new Error('busy'));
+    await send();
+    expect((await call({ action: 'invalid' })).sync?.pending).toBe(1);
+    fetchApi.mockResolvedValueOnce(ack('2'));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect((await call({ action: 'invalid' })).sync?.pending).toBe(0);
+    expect(JSON.parse(fetchApi.mock.calls.at(-1)![1].body).turns).toMatchObject([
+      { runId: ids.runId, answer: 'Partial', outcome: 'timeout' },
+    ]);
+  } finally { vi.useRealTimers(); }
+});
+
+it('isolates wallpaper reads, writes and removals by owner', async () => {
+  const { call, owner } = await syncFixture();
+  const request = { action: 'wallpaper', owner };
+  const jpeg = '/9j/AAAA/9k=';
+  await call({ ...request, owner: randomUUID(), jpeg });
+  await call({ ...request, jpeg: 'not an image' });
+  expect(fetchApi).toHaveBeenCalledTimes(2);
+  fetchApi.mockResolvedValueOnce(ack('1')).mockResolvedValueOnce(Response.json({ jpeg })).mockResolvedValueOnce(ack('2'));
+  expect((await call({ ...request, jpeg })).wallpaper).toBe(jpeg);
+  expect((await call(request)).wallpaper).toBe(jpeg);
+  expect((await call({ ...request, jpeg: null })).wallpaper).toBeNull();
+  expect(fetchApi.mock.calls.slice(2).map(([url, options]) => [url.endsWith('/media/wallpaper'), options.method]))
+    .toEqual([[true, 'PUT'], [true, 'GET'], [true, 'DELETE']]);
+});
+
 function ack(revision: string) {
   return new Response(null, { status: 204, headers: { 'X-Chat-Revision': revision } });
 }
