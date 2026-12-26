@@ -11,6 +11,7 @@ import { projectCommandTool, systemCommandTool } from '../system-command';
 import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
+import { ToolContext } from './tool-context';
 
 export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter, limits: import('../../shared/run-limits').RunLimits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
@@ -27,8 +28,11 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   let used = 0, total = 0, estimated = false;
   if ((run.mode === 'web' || run.mode === 'commands') && tools) activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
+  const context = run.mode === 'agent' ? new ToolContext() : undefined;
   for (let round = 1; round <= limits.modelRequests; round++) {
     signal.throwIfAborted();
+    const saved = context?.compact(round);
+    if (saved) activity(run.ids, `Контекст агента: сокращены результаты инструментов на ${(saved / 1024).toFixed(1)} КиБ`);
     const budget = run.mode === 'agent' && (limits.contextTokens || limits.taskTokens || limits.rateRub);
     const estimate = budget ? Math.ceil(Buffer.byteLength(JSON.stringify({ ...request, messages: tools ? messages : request.messages, tools })) / 3) : 0;
     if (budget && ((limits.contextTokens && estimate > limits.contextTokens) || (limits.taskTokens && total + estimate > limits.taskTokens))) {
@@ -98,7 +102,9 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
           }
         }
         activity(run.ids, log.text, log.tool);
-        messages.push({ role: 'tool', tool_call_id: call.id, content });
+        const message = { role: 'tool' as const, tool_call_id: call.id, content };
+        context?.add(call.function.name, message, round);
+        messages.push(message);
       }
     }
     if (budget && !reported) {

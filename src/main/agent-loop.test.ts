@@ -22,6 +22,26 @@ function fixture(fetchRequest: typeof fetch, fetchPage?: typeof webFetch) {
   return { input, events, runner };
 }
 
+it('отправляет один полный результат трёх чтений, сохраняя все id инструментов', async () => {
+  const read = (id: string) => stream({ delta: { tool_calls: [
+    { index: 0, id, type: 'function', function: { name: 'read_file', arguments: '{"path":"x.ts"}' } },
+  ] }, finish_reason: 'tool_calls' });
+  const http = vi.fn<typeof fetch>().mockResolvedValueOnce(read('a')).mockResolvedValueOnce(read('b'))
+    .mockResolvedValueOnce(read('c')).mockResolvedValueOnce(stream({ delta: { content: 'OK' }, finish_reason: 'stop' }));
+  const { input, events, runner } = fixture(http);
+  const tools = new ProjectTools('fixture');
+  const text = '1234567890'.repeat(1800);
+  const execute = vi.spyOn(tools, 'execute').mockResolvedValue({ path: 'x.ts', text, truncated: false });
+  runner.start(input, fixtureConnection, 'agent', tools);
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(execute).toHaveBeenCalledTimes(3);
+  const body = String(http.mock.calls[3][1]?.body);
+  const results = JSON.parse(body).messages.filter((m: { role: string }) => m.role === 'tool');
+  expect(results.map((m: { tool_call_id: string }) => m.tool_call_id)).toEqual(['a', 'b', 'c']);
+  expect(body.split(text)).toHaveLength(2);
+  expect(JSON.parse(results[2].content).text).toBe(text);
+});
+
 function stream(...chunks: { delta: object; finish_reason?: string }[]) {
   const data = chunks.map((chunk) => `data: ${JSON.stringify({ choices: [{ index: 0, ...chunk }] })}\n\n`).join('');
   return new Response(`${data}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
