@@ -108,9 +108,9 @@ it.each([true, false])('winver запускается только после п
   }
 });
 
-it.skipIf(process.platform !== 'win32').each(['approved', 'rejected', 'cancelled', 'plan', 'edits', 'commands', 'all'] as const)(
+it.skipIf(!['win32', 'darwin'].includes(process.platform)).each(['approved', 'rejected', 'cancelled', 'plan', 'edits', 'commands', 'all'] as const)(
   'терминал агента: %s', async (decision) => {
-    const command = 'Get-Location';
+    const command = process.platform === 'darwin' ? 'pwd' : 'Get-Location';
     const cwd = await realpath(tmpdir());
     const fetchRequest = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [{

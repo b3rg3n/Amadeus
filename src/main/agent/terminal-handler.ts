@@ -1,5 +1,5 @@
 import type { AgentContext } from './types';
-import { projectCommandSchema, systemCommandSchema } from '../system-command';
+import { projectShell, projectCommandSchema, systemCommandSchema } from '../system-command';
 
 export async function handleTerminal(ctx: AgentContext, name: 'run_terminal' | 'run_command', input: unknown): Promise<string> {
   const { run } = ctx;
@@ -7,9 +7,9 @@ export async function handleTerminal(ctx: AgentContext, name: 'run_terminal' | '
   try {
     const result = await ctx.invokeTool(ids, name, async (runSignal) => {
       if (name === 'run_terminal') {
-        if (process.platform !== 'win32' || !run.projectTools) return { error: 'Для терминала агента нужен открытый проект в Windows.' };
+        if (!projectShell || !run.projectTools) return { error: 'Для терминала агента нужен открытый проект в Windows или macOS.' };
         const parsed = projectCommandSchema.safeParse(input);
-        if (!parsed.success) return { error: 'Укажите команду PowerShell (до 2000 символов).' };
+        if (!parsed.success) return { error: `Укажите команду ${projectShell} (до 2000 символов).` };
         const { command } = parsed.data;
         const cwd = await run.projectTools.workingDirectory();
         runSignal.throwIfAborted();
@@ -22,7 +22,7 @@ export async function handleTerminal(ctx: AgentContext, name: 'run_terminal' | '
         runSignal.throwIfAborted();
         if (await run.projectTools.workingDirectory() !== cwd) return { error: 'Папка проекта изменилась.' };
         runSignal.throwIfAborted();
-        ctx.activity(ids, 'Выполняется команда PowerShell');
+        ctx.activity(ids, `Выполняется команда ${projectShell}`);
         return ctx.executeProjectCommand(command, cwd, runSignal);
       }
       const parsed = systemCommandSchema.safeParse(input);

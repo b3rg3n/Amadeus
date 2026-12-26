@@ -1,3 +1,4 @@
+import { projectShell } from './system-command';
 import { ProjectProgress } from './project-progress';
 import { summaryRequest, summaryPreview } from '../shared/project-summary';
 import { summarizeProject } from './smart-memory';
@@ -439,7 +440,7 @@ app.whenReady().then(async () => {
   }, undefined, undefined, async (command, signal, cwd) => {
     const result = await withNativeDialog(() => dialog.showMessageBox(window, {
       type: 'question', title: 'Разрешение на запуск команды',
-      message: cwd ? 'Модель запрашивает запуск команды PowerShell' : `Модель запрашивает запуск ${command}.exe`,
+      message: cwd ? `Модель запрашивает запуск команды ${projectShell}` : `Модель запрашивает запуск ${command}.exe`,
       detail: cwd ? `Папка проекта: ${cwd}\n\nКоманда:\n${command}\n\nТекстовый результат команды будет передан модели.`
         : command === 'winver' ? 'Откроется системное окно сведений о версии Windows. Закройте его после просмотра.'
         : 'Текстовый результат команды будет передан модели.',

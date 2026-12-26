@@ -5,7 +5,7 @@ import { toolLog } from '../tool-log';
 import { projectToolDefinitions } from '../project-tools';
 import { webFetchTool } from '../web-fetch';
 import { searchTool } from '../web-search';
-import { projectCommandTool, systemCommandTool } from '../system-command';
+import { projectShell, projectCommandTool, systemCommandTool } from '../system-command';
 import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
@@ -21,7 +21,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   const webSearchTool = run.search && run.search.kind === 'external' ? searchTool(run.search.maxQueryLength) : undefined;
   if (tools && webSearchTool) tools.push(webSearchTool);
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
-  if (tools && run.mode === 'agent' && process.platform === 'win32') tools.push(projectCommandTool);
+  if (tools && run.mode === 'agent' && projectShell) tools.push(projectCommandTool);
   const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
   const { signal } = run.controller;
   let used = 0, total = 0, estimated = false;
