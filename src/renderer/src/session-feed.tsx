@@ -3,7 +3,7 @@ import kurisu from './kurisu.png?inline';
 import type { AccountState } from '../../shared/account';
 import { providerMessages } from '../../shared/provider-errors';
 import type { AnswerStream } from './answer-stream';
-import { memo, useSyncExternalStore, useLayoutEffect, useRef } from 'react';
+import { memo, useState, useSyncExternalStore, useLayoutEffect, useRef } from 'react';
 import { type ChatActivity, type ChatError, type ChatEvent, type RunIdentity } from '../../shared/chat';
 import type { EditDecision, EditOutcome, EditPreview } from '../../shared/edit-preview';
 import { EditPreviewCard } from './edit-preview-card';
@@ -26,6 +26,7 @@ const editMessages: Record<EditOutcome, string> = {
 const activityTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function ActivityLog({ entries, running, reviewing }: { entries: ChatActivity[]; running: boolean; reviewing: boolean }) {
+  const [visited, setVisited] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
 
   function scrollToLatest() {
@@ -33,18 +34,18 @@ function ActivityLog({ entries, running, reviewing }: { entries: ChatActivity[];
     if (list) list.scrollTop = list.scrollHeight;
   }
 
-  useLayoutEffect(scrollToLatest, [entries.length, running]);
+  useLayoutEffect(scrollToLatest, [entries.length, running, visited]);
 
   if (!running && !entries.length) return null;
   return <details className="activity-log" open={running || undefined} onToggle={(event) => {
-    if (event.currentTarget.open) scrollToLatest();
+    if (event.currentTarget.open) { setVisited(true); scrollToLatest(); }
   }}>
     <summary>
       {running && <span className="activity-indicator" aria-hidden="true" />}
       <span role="status">{running ? reviewing ? 'Ожидает решения по правке' : 'Работает…' : 'Журнал работы'}</span>
       {entries.length > 0 && <span className="activity-count">{entries.length}</span>}
     </summary>
-    {entries.length > 0 && <ol ref={listRef} aria-label="Этапы запроса">
+    {(running || visited) && entries.length > 0 && <ol ref={listRef} aria-label="Этапы запроса">
       {entries.map((entry, index) => <li key={index}>
         <time dateTime={entry.time}>{activityTime.format(new Date(entry.time))}</time>
         {entry.tool ? <details className="tool-result">
@@ -55,6 +56,27 @@ function ActivityLog({ entries, running, reviewing }: { entries: ChatActivity[];
     </ol>}
   </details>;
 }
+
+const CloudLog = memo(function CloudLog({ turn }: { turn: Session['turns'][number] }) {
+  const [visited, setVisited] = useState(false);
+  const journal = turn.cloudJournal;
+  if (!journal) return null;
+  return <details className="activity-log" onToggle={event => {
+    if (event.currentTarget.open) setVisited(true);
+  }}>
+    <summary>Журнал агента из облака · {journal.events.length} вызовов</summary>
+    {visited && <>
+      <p>{turn.modelId} · Токены: вход {journal.inputTokens ?? '—'}, выход {journal.outputTokens ?? '—'}</p>
+      <ol>{journal.events.map((event, i) => <li key={i}>
+        <time>{activityTime.format(event.at)}</time> {event.name} · {event.failed ? 'Ошибка или отказ' : 'Завершено'}
+        {event.durationMs != null && ` · ${event.durationMs} мс`}
+        {event.engine && ` · ${event.engine}`}
+        {event.results != null && ` · результатов: ${event.results}`}
+      </li>)}</ol>
+      {journal.omitted > 0 && <p>Не вошло в сводку: {journal.omitted}</p>}
+    </>}
+  </details>;
+});
 
 const noSubscription = () => () => {};
 
@@ -92,7 +114,7 @@ const TurnTimeline = memo(function TurnTimeline({ turn, reviewing, stream }: { s
   });
 });
 
-export function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision, onDownloadAttachment }: {
+export const SessionFeed = memo(function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision, onDownloadAttachment }: {
   user?: AccountState['user']; systemName: string;
   session?: Session; stream?: AnswerStream; ready: boolean; pendingEdit?: PendingEdit;
   editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
@@ -125,17 +147,7 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
               <article className="message message-assistant">
                 <h2 className="message-author"><img className="message-mark" src={kurisu} alt="" /> Amadeus</h2>
                 <div className="assistant-bubble">
-                {turn.cloudJournal && !turn.activity?.length && <details className="activity-log">
-                  <summary>Журнал агента из облака · {turn.cloudJournal.events.length} вызовов</summary>
-                  <p>{turn.modelId} · Токены: вход {turn.cloudJournal.inputTokens ?? '—'}, выход {turn.cloudJournal.outputTokens ?? '—'}</p>
-                  <ol>{turn.cloudJournal.events.map((event, i) => <li key={i}>
-                    <time>{activityTime.format(event.at)}</time> {event.name} · {event.failed ? 'Ошибка или отказ' : 'Завершено'}
-                    {event.durationMs != null && ` · ${event.durationMs} мс`}
-                    {event.engine && ` · ${event.engine}`}
-                    {event.results != null && ` · результатов: ${event.results}`}
-                  </li>)}</ol>
-                  {turn.cloudJournal.omitted > 0 && <p>Не вошло в сводку: {turn.cloudJournal.omitted}</p>}
-                </details>}
+                {turn.cloudJournal && !turn.activity?.length && <CloudLog turn={turn} />}
                 <TurnTimeline turn={turn} stream={stream?.runId === turn.runId ? stream : undefined} reviewing={pendingEdit?.runId === turn.runId} />
                 {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
                 {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
@@ -158,4 +170,4 @@ export function SessionFeed({ user, systemName, session, stream, ready, pendingE
       }}>К последнему сообщению ↓</button>}
     </div>
   );
-}
+});

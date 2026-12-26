@@ -130,6 +130,10 @@ function App() {
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string; cloud?: import('./session-dialog').CloudTitle }>();
   const history = useWorkspace();
   const activeOwner = account?.signedIn ? account.sync?.owner : undefined;
+  const { downloadAttachment } = history;
+  const downloadForOwner = useMemo(() => activeOwner
+    ? (sessionId: string, runId: string, mediaId: string) => downloadAttachment(activeOwner, sessionId, runId, mediaId)
+    : undefined, [activeOwner, downloadAttachment]);
   const data = history.workspace && { ...history.workspace,
     sessions: visibleSessions(history.workspace.sessions, activeOwner, account?.sync?.tracked) };
   const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
@@ -587,7 +591,7 @@ function App() {
         </header>
 
         <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}
-          onDownloadAttachment={activeOwner ? (sessionId, runId, mediaId) => history.downloadAttachment(activeOwner, sessionId, runId, mediaId) : undefined} />
+          onDownloadAttachment={downloadForOwner} />
 
         <footer className="composer-dock">
           {project?.path && project.memory?.enabled && !history.runningId && !history.busy && lastAgent?.mode === 'agent' && lastAgent.status === 'done' && dismissed !== lastAgent.runId && !localStorage.getItem(`summary-skip:${project.id}:${lastAgent.runId}`) && <div>

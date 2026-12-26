@@ -1,3 +1,4 @@
+import { NumberField } from './number-field';
 import { useState } from 'react';
 import { generationSchema, type GenerationOptions } from '../../shared/settings';
 import { DEFAULT_LIMITS, maximum, runLimitsSchema, type RunLimits } from '../../shared/run-limits';
@@ -18,10 +19,8 @@ function GenerationFields({ target }: { target: ModelTarget }) {
   const [effort, setEffort] = useState<string>(target.options?.reasoning_effort ?? '');
   return <>
     <small style={{ overflowWrap: 'anywhere' }}>{target.name} · только на этом устройстве, для чата и агента</small>
-    <label className="limit-field">Температура (0–2)
-      <input type="number" name="temperature" min={0} max={2} step="any" placeholder="Авто"
-        value={temperature} onChange={e => setTemperature(e.target.value)} />
-    </label>
+    <NumberField label="Температура (0–2)" name="temperature" min={0} max={2} increment={0.1}
+      placeholder="Авто" value={temperature} onValue={setTemperature} />
     <small>Ниже — более предсказуемые ответы, выше — больше разнообразия. Пусто — выбор модели.</small>
     <label className="limit-field">Уровень рассуждения
       <select name="reasoning_effort" value={effort} onChange={e => setEffort(e.target.value)}>
@@ -43,11 +42,10 @@ export function AdvancedSettings({ aiTitles, full, shared, value, busy, save, ta
   const [draft, setDraft] = useState<Partial<Record<keyof RunLimits, string | number>>>(value);
   const [error, setError] = useState('');
   function field(key: keyof RunLimits) {
-    return <label className="limit-field">
-      <span>{labels[key]} <small>(1–{maximum[key]})</small></span>
-      <input type="number" min={1} max={maximum[key]} step={1} required={key !== 'contextTokens' && key !== 'taskTokens' && key !== 'budgetRub' && key !== 'rateRub'} placeholder="Без лимита" disabled={busy} value={draft[key] ?? ''}
-        onChange={e => setDraft({ ...draft, [key]: e.target.value })} />
-    </label>;
+    return <NumberField label={labels[key]} hint={`(1–${maximum[key]})`} min={1} max={maximum[key]}
+      required={key !== 'contextTokens' && key !== 'taskTokens' && key !== 'budgetRub' && key !== 'rateRub'}
+      placeholder="Без лимита" disabled={busy} value={draft[key] ?? ''}
+      onValue={next => setDraft({ ...draft, [key]: next })} />;
   }
   return <form className="limit-settings" onSubmit={async event => {
     event.preventDefault();

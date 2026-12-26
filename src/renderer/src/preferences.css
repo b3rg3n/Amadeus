@@ -45,10 +45,18 @@
   border: none;
   background: transparent;
 }
-.settings-dialog .account-card > * + * { margin-top: 12px; }
-.settings-dialog [role="tabpanel"] > * + * { margin-top: 12px; }
-.settings-dialog .account-card > .pref-group { margin-block: 12px; }
-.settings-dialog .settings-api-connections { margin-top: 12px; }
+/* Card spacing belongs to the stack, independent of each card's margin reset. */
+.settings-dialog { --card-gap: 12px; }
+.settings-dialog > [role='tabpanel']:not([hidden]),
+.settings-dialog .appearance-settings fieldset,
+.settings-dialog .limit-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  row-gap: var(--card-gap);
+}
+.settings-dialog .account-card > * + * { margin-top: var(--card-gap); }
+.settings-dialog .account-card > .pref-group { margin-block: var(--card-gap); }
 .settings-dialog :is(h3, legend:not(.visually-hidden), .whisper-library > summary) {
   font-weight: 650;
   font-size: 16px;
@@ -110,7 +118,27 @@
   color: var(--text);
   background: var(--panel-fill);
 }
-.settings-dialog .limit-field input { width: 132px; font-variant-numeric: tabular-nums; }
+.number-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.number-control { position: relative; width: 150px; max-width: 100%; }
+.number-control input::-webkit-inner-spin-button,
+.number-control input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.number-field .number-control input[type='number'] {
+  box-sizing: border-box; width: 100%; height: 38px; padding: 4px 40px 4px 10px;
+  font-variant-numeric: tabular-nums; text-align: right;
+  color: var(--text); background: var(--panel-fill); border: 1px solid var(--border); border-radius: 10px;
+}
+.number-actions {
+  position: absolute; inset: 1px 1px 1px auto; width: 30px; display: grid; grid-template-rows: 1fr 1fr;
+  border-left: 1px solid var(--border); border-radius: 0 9px 9px 0; overflow: hidden;
+}
+.number-control .number-actions button {
+  box-shadow: none;
+  display: grid; place-items: center; min-height: 0; min-width: 0; height: auto; width: 100%;
+  padding: 0; border: 0; border-radius: 0; color: var(--muted); background: transparent; outline-offset: -2px;
+}
+.number-actions button:enabled:hover { background: var(--hover-fill); color: var(--text); }
+.number-actions button:enabled:active { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+@container (max-width: 520px) { .number-control { width: 100%; } }
 .settings-dialog .limit-field select { max-width: 55%; }
 .settings-dialog .appearance-settings select { justify-self: stretch; }
 .settings-dialog :is(.limit-actions, .appearance-actions) {

@@ -1,3 +1,4 @@
+import { NumberField } from './number-field';
 import { useEffect, useState } from 'react';
 import type { BillingReading, BillingUpdate } from '../../shared/billing';
 import { Dialog } from './dialog';
@@ -62,7 +63,8 @@ export function Billing({ providerId, owner }: { providerId: string; owner?: str
         <h2 id="billing-title">Расходы {name}</h2>
         <p>{description}</p>
         <p>При запуске сверяется баланс. После первого ответа в чате модель может создать название, а в режиме «Чат» с умной памятью — предложить факт. Эти запросы могут оплачиваться отдельно. Если фоновая модель не выбрана, используется основная.</p>
-        <label>Предупреждать при остатке ≤ ({currency}) <input type="number" min="0" step="any" placeholder="Выкл." value={low} onChange={e => {setLow(e.target.value);localStorage.setItem(alertKey,e.target.value);}} /></label>
+        <NumberField label={`Предупреждать при остатке ≤ (${currency})`} min={0} increment={0.1}
+          placeholder="Выкл." value={low} onValue={next => { setLow(next); localStorage.setItem(alertKey, next); }} />
         <dl className="billing-summary">
           {rows.map(([metric, label]) => {
             const reading = readings[metric];

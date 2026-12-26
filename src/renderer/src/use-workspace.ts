@@ -1,5 +1,5 @@
 import { createAnswerStream, type AnswerStream } from './answer-stream';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatEvent, RunIdentity } from '../../shared/chat';
 import type { Attachment } from '../../shared/attachment';
 import type { AutoApproval, ChatMode } from '../../shared/chat-mode';
@@ -239,12 +239,12 @@ export function useWorkspace() {
     });
   }
 
-  async function decideEdit(edit: RunIdentity & { preview: EditPreview }, decision: 'approve' | 'reject') {
+  const decideEdit = useCallback(async function(edit: RunIdentity & { preview: EditPreview }, decision: 'approve' | 'reject') {
     await window.amadeus.decideEdit({ sessionId: edit.sessionId, runId: edit.runId, proposalId: edit.preview.proposalId, decision });
     setPendingEdit((current) => current?.preview.proposalId === edit.preview.proposalId ? undefined : current);
-  }
+  }, []);
 
-  async function downloadAttachment(owner: string, sessionId: string, runId: string, mediaId: string): Promise<string | undefined> {
+  const downloadAttachment = useCallback(async function(owner: string, sessionId: string, runId: string, mediaId: string): Promise<string | undefined> {
     try {
       const response = await window.amadeus.account({
         action: 'data', owner,
@@ -257,7 +257,7 @@ export function useWorkspace() {
     } catch {
       return 'Ошибка связи с приложением.';
     }
-  }
+  }, []);
 
   return { workspace, busy, error, clearError: () => setError(''), historyError, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }
