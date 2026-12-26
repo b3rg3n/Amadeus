@@ -280,6 +280,30 @@ it('keeps memory opt-in per owner, refreshes after save and clears on logout', a
   expect(next.memory()).toBe('');
 });
 
+it('keeps opt-in fact history and labels local across restarts and removes old values on opt-out', async () => {
+  const { call, store, profile } = await syncFixture();
+  const body = { name: 'B', avatar: '', systemPrompt: '', facts: { city: 'Москва' } };
+  const organization = { track: true, clear: false, categories: [['city', 'Личное']] };
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const saved = await call({ action: 'data', request: { op: 'profile', body, organization } });
+  expect(saved.data?.organization).toEqual({ track: true, history: [], categories: organization.categories });
+  expect(JSON.parse(fetchApi.mock.calls.at(-1)![1].body)).toEqual(body);
+  const next = createAccount(true, store);
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile());
+  await next({ action: 'me' });
+  const read = async (facts: Record<string, string>) => {
+    fetchApi.mockResolvedValueOnce(Response.json({ ...body, facts }));
+    return (await next({ action: 'data', request: { op: 'profile' } })).data?.organization;
+  };
+  expect((await read(body.facts))?.categories).toEqual(organization.categories);
+  expect((await read({ city: 'Тула' }))?.history).toMatchObject([{ key: 'city', before: 'Москва', after: 'Тула' }]);
+  expect((await read({}))?.history).toHaveLength(2);
+  expect((await read({}))?.history).toHaveLength(2);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await next({ action: 'data', request: { op: 'profile', body, organization: { ...organization, track: false } } });
+  expect((await read({}))?.history).toEqual([]);
+});
+
 it('keeps local pins per account without turning on memory or calling the provider', async () => {
   const { call, store, owner, profile } = await syncFixture();
   const input = { action: 'fact-filter', owner, selective: true, pins: ['Язык'] };

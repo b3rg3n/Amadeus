@@ -9,6 +9,7 @@ import { avatarPixels, command, profile, sessions, type AccountState } from '../
 
 import { ChatSync } from './chat-sync';
 import { factContext } from './fact-memory';
+import { observeFacts } from './fact-log';
 
 import type { ExternalSearch } from './providers/search';
 import { parseMessageLink } from '../shared/message-link';
@@ -84,12 +85,12 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     return file.type === 'text' ? Buffer.from(file.content, 'utf8') : Buffer.from(file.content, 'base64');
   }
 
-  function applyProfile({ facts, systemPrompt }: import('../shared/account-data').ProfileFields) {
+  function applyProfile({ facts, systemPrompt }: import('../shared/account-data').ProfileFields,
+    options?: Parameters<typeof observeFacts>[2]) {
     prompt = promptEnabled ? systemPrompt.trim() : '';
-    context = '';
+    context = memoryEnabled ? factContext(facts) : '';
     memoryError = undefined;
-    if (!memoryEnabled) return;
-    context = factContext(facts);
+    return owner ? observeFacts(`${file}.${owner}.fact-log`, facts, options) : undefined;
   }
 
   async function refreshProfile() {
@@ -361,14 +362,13 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     if (input.op === 'profile') {
       if (!input.body) {
         const profile = fields.parse(await authorized('/profile'));
-        applyProfile(profile);
-        return { profile };
+        return { profile, organization: applyProfile(profile) };
       }
       const body = { ...input.body, name: input.body.name.trim() };
       await authorized('/profile', body, 'PUT');
-      applyProfile(body);
+      const organization = applyProfile(body, input.organization);
       if (user) user = { ...user, name: body.name };
-      return { profile: body };
+      return { profile: body, organization };
     }
     const { target } = input;
     const path = target.kind === 'messages' ? `/sessions/${target.sessionId}/messages` : `/${target.kind}`;

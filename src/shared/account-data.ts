@@ -2,6 +2,7 @@ import { journalSchema } from './agent-journal';
 import { z } from 'zod';
 import { mediaKindSchema } from './attachment';
 
+export type FactChange = { key: string; before?: string; after?: string; date: number };
 const id = z.uuid();
 const amount = z.int().nonnegative().nullish().transform(v => v ?? undefined).optional();
 export const expenseRows = z.array(z.object({
@@ -106,7 +107,9 @@ export const dataCommand = z.discriminatedUnion('op', [
   z.object({ op: z.literal('compare'), owner: id, id }),
   z.object({ op: z.literal('download'), id }),
   z.object({ op: z.literal('pull'), owner: id, syncKey: id, id, localId: id.optional(), projectId: id.optional(), revision: revision.optional() }),
-  z.object({ op: z.literal('profile'), body: fields.optional() }),
+  z.object({ op: z.literal('profile'), body: fields.optional(),
+    organization: z.object({ categories: z.array(z.tuple([z.string().max(256), z.string().trim().max(48)])).max(500),
+      track: z.boolean(), clear: z.boolean() }).optional() }),
   z.object({ op: z.literal('expenses'), owner: id, provider: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), currency: z.string().regex(/^[A-Z]{3}$/), dateFrom: z.iso.datetime(), dateTo: z.iso.datetime(), offset: z.int().nonnegative(), entries: expenseRows.optional() }),
   z.object({ op: z.literal('media-quota'), owner: id }),
   z.object({ op: z.literal('media-list'), owner: id, offset: z.int().min(0).max(2147483647) }),
@@ -131,6 +134,7 @@ export type AccountData = {
   skipped?: number;
   uploadedMedia?: number;
   profile?: ProfileFields;
+  organization?: { categories: [string, string][]; track: boolean; history: FactChange[] };
   items?: Row[];
   saved?: Row;
   expenses?: import('./generations').Generation[];
