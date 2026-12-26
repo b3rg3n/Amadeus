@@ -7,10 +7,11 @@ import type { ChatCompletionContentPart, ChatCompletionMessageFunctionToolCall, 
 
 export class AgentLimitError extends Error {}
 
+export type ModelRequest = ChatRequest & { adapter?: GenerationAdapter; accountPrompt?: string; options?: import('../shared/settings').GenerationOptions };
+
 interface ToolRound {
   messages: ChatCompletionMessageParam[];
   tools: ChatCompletionTool[];
-  adapter?: GenerationAdapter;
   serverSearch?: ServerSearch;
   searchLimits?: import('../shared/search-settings').SearchLimits;
 }
@@ -44,7 +45,7 @@ export function toCompletionMessage(message: ChatMessage): ChatCompletionMessage
 
 export async function* streamOpenAIChat(
   apiKey: string | null,
-  request: ChatRequest & { accountPrompt?: string },
+  request: ModelRequest,
   signal: AbortSignal,
   fetchRequest = globalThis.fetch,
   baseURL: string,
@@ -54,6 +55,7 @@ export async function* streamOpenAIChat(
   const { modelId, messages, sessionId, runId } = request;
   const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest);
   const { data: stream, response } = await client.chat.completions.create({
+    ...request.options,
     model: modelId,
     messages: [
       ...(request.accountPrompt ? [{ role: 'system' as const, content: request.accountPrompt }] : []),
@@ -63,7 +65,7 @@ export async function* streamOpenAIChat(
     ...(round && { tools: round.tools, tool_choice: 'auto' }),
     ...(round?.serverSearch?.configure(round.tools, round.searchLimits)),
   }, { signal }).withResponse();
-  const warning = round?.adapter?.warning?.(response.headers);
+  const warning = request.adapter?.warning?.(response.headers);
   if (warning) yield { type: 'toolWarning', text: warning };
 
   let finishReason: string | null = null;

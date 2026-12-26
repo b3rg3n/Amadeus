@@ -12,7 +12,7 @@ import { allowedSearch, readSearchPreferences } from '../../shared/search-settin
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { DEFAULT_SETTINGS, getWindowMaterial, type Settings } from '../../shared/settings';
+import { DEFAULT_SETTINGS, generationKey, getWindowMaterial, updateGeneration, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { AdvancedSettings } from './advanced-settings';
 import { AppearanceSettings } from './appearance-settings';
@@ -188,6 +188,7 @@ function App() {
   const favorites = useMemo(() => readFavorites(providerId), [providerId, defaultRevision]);
   const defaultId = catalog.length ? favorites.find(id => catalog.some(m => m.id === id)) : favorites[0];
   const modelId = resolveModel(catalog, rememberedModel, defaultId ?? '', local, !!activeProfile?.manualModel);
+  const optionsKey = generationKey(providerId, modelId);
   function changeFavorite(id: string) {
     if (!session || !providerId || !id) return;
     const next = toggleFavorite(providerId, favorites, id);
@@ -762,7 +763,10 @@ function App() {
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
             {settings ? <AdvancedSettings full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
-              save={(limits, sharedHistory, fullHistory) => saveSettings({ ...settings, limits, sharedHistory, fullHistory })} /> : 'Настройки недоступны'}
+              target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
+                options: settings.generation?.[optionsKey], reasoning: catalog.find(m => m.id === modelId)?.capabilities.reasoning } : undefined}
+              save={(limits, sharedHistory, fullHistory, options) => saveSettings({ ...settings, limits, sharedHistory, fullHistory,
+                generation: options ? updateGeneration(settings.generation, optionsKey, options) : settings.generation })} /> : 'Настройки недоступны'}
           </section>
           <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>
             <SearchSettings rows={connections} value={searchSettings} change={setSearchSettings} disabled={apiDisabled} />

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { generationSchema, type GenerationOptions } from '../../shared/settings';
 import { DEFAULT_LIMITS, maximum, runLimitsSchema, type RunLimits } from '../../shared/run-limits';
 
 const labels = {
@@ -10,8 +11,32 @@ const labels = {
   toolCalls: 'Вызовы инструментов',
 };
 
-export function AdvancedSettings({ full, shared, value, busy, save }: {
-  full?: boolean; shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean, fullHistory: boolean) => Promise<void>;
+type ModelTarget = { key: string; name: string; options?: GenerationOptions; reasoning?: boolean };
+
+function GenerationFields({ target }: { target: ModelTarget }) {
+  const [temperature, setTemperature] = useState(String(target.options?.temperature ?? ''));
+  const [effort, setEffort] = useState<string>(target.options?.reasoning_effort ?? '');
+  return <>
+    <small style={{ overflowWrap: 'anywhere' }}>{target.name} · только на этом устройстве, для чата и агента</small>
+    <label className="limit-field">Температура (0–2)
+      <input type="number" name="temperature" min={0} max={2} step="any" placeholder="Авто"
+        value={temperature} onChange={e => setTemperature(e.target.value)} />
+    </label>
+    <small>Ниже — более предсказуемые ответы, выше — больше разнообразия. Пусто — выбор модели.</small>
+    <label className="limit-field">Уровень рассуждения
+      <select name="reasoning_effort" value={effort} onChange={e => setEffort(e.target.value)}>
+        <option value="">По умолчанию</option>
+        <option value="low">Низкий</option><option value="medium">Средний</option><option value="high">Высокий</option>
+      </select>
+    </label>
+    <small>{target.reasoning === false ? 'По данным каталога, модель не поддерживает рассуждения. ' : ''}Высокий уровень может увеличить время и стоимость ответа. Некоторые модели не принимают эти параметры вместе или по отдельности.</small>
+    <button type="button" onClick={() => { setTemperature(''); setEffort(''); }}>Сбросить параметры модели</button>
+  </>;
+}
+
+export function AdvancedSettings({ full, shared, value, busy, save, target }: {
+  target?: ModelTarget;
+  full?: boolean; shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean, fullHistory: boolean, options?: GenerationOptions) => Promise<void>;
 }) {
   const [complete, setComplete] = useState(!!full);
   const [sharing, setSharing] = useState(shared);
@@ -28,9 +53,21 @@ export function AdvancedSettings({ full, shared, value, busy, save }: {
     event.preventDefault();
     const parsed = runLimitsSchema.safeParse(Object.fromEntries(Object.entries(draft).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])));
     if (!parsed.success) return setError('Введите целые числа в указанных пределах. Для бюджета укажи ставку.');
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const temperature = form.get('temperature');
+    const options = generationSchema.safeParse({
+      temperature: temperature ? Number(temperature) : undefined,
+      reasoning_effort: form.get('reasoning_effort') || undefined,
+    });
+    if (!options.success) return setError('Проверь температуру и уровень рассуждения.');
     setError('');
-    try { await save(parsed.data, sharing, complete); } catch { setError('Не удалось сохранить настройки.'); }
+    try { await save(parsed.data, sharing, complete, target ? options.data : undefined); } catch { setError('Не удалось сохранить настройки.'); }
   }}>
+    <strong>Генерация ответа</strong>
+    {target ? <fieldset disabled={busy} style={{ display: 'grid', gap: 10, border: 0, padding: 0, minWidth: 0 }}>
+      <GenerationFields key={target.key} target={target} />
+    </fieldset> : <small>Выбери модель в чате, чтобы настроить генерацию.</small>}
     <strong>Тайм-ауты запросов</strong>
     {field('responseSeconds')}{field('backgroundSeconds')}
     <strong>Лимиты на одно сообщение</strong>
@@ -54,7 +91,7 @@ export function AdvancedSettings({ full, shared, value, busy, save }: {
     {sharing && !shared && <label><input type="checkbox" required disabled={busy} /> Разрешаю передавать историю и вложения между провайдерами, включая облачные.</label>}
     {error && <div role="alert">{error}</div>}
     <div className="limit-actions">
-      <button type="button" disabled={busy} onClick={() => { setDraft(DEFAULT_LIMITS); setSharing(false); setComplete(false); setError(''); }}>По умолчанию</button>
+      <button type="button" disabled={busy} onClick={() => { setDraft(DEFAULT_LIMITS); setSharing(false); setComplete(false); setError(''); }}>Сбросить лимиты и настройки истории</button>
       <button type="submit" className="primary" disabled={busy}>Сохранить</button>
     </div>
   </form>;

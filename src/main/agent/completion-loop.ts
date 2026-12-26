@@ -1,8 +1,6 @@
-import type { GenerationAdapter } from '../providers/generation';
 import { DEFAULT_LIMITS } from '../../shared/run-limits';
-import { type ChatRequest } from '../../shared/chat';
 import { usesProjectTools } from '../../shared/chat-mode';
-import { AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../openai-chat';
+import { type ModelRequest, AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../openai-chat';
 import { toolLog } from '../tool-log';
 import { projectToolDefinitions } from '../project-tools';
 import { webFetchTool } from '../web-fetch';
@@ -13,7 +11,7 @@ import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
 import { ToolContext } from './tool-context';
 
-export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ChatRequest, baseURL: string, adapter?: GenerationAdapter, limits: import('../../shared/run-limits').RunLimits = DEFAULT_LIMITS): Promise<void> {
+export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ModelRequest, baseURL: string, limits: import('../../shared/run-limits').RunLimits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
     : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
@@ -49,7 +47,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     let continuation = false;
     let receiving = false;
     const options = tools && {
-      messages, adapter, searchLimits: run.searchLimits,
+      messages, searchLimits: run.searchLimits,
       tools: run.searchFailed || run.searchesUsed >= run.searchLimits.queries ? tools.filter(tool => tool !== webSearchTool) : tools,
       serverSearch: run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
     };

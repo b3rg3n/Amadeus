@@ -1,10 +1,10 @@
 import { DEFAULT_SEARCH, type SearchLimits } from '../shared/search-settings';
 import type { GenerationAdapter } from './providers/generation';
-import type { ChatActivity, ChatEvent, ChatRequest, RunIdentity } from '../shared/chat';
+import type { ChatActivity, ChatEvent, RunIdentity } from '../shared/chat';
 import { supportsWebSearch, type AutoApproval, type ChatMode } from '../shared/chat-mode';
 import type { EditDecision } from '../shared/edit-preview';
 import type { ProjectTools } from './project-tools';
-import { AgentLimitError, streamOpenAIChat } from './openai-chat';
+import { type ModelRequest, AgentLimitError, streamOpenAIChat } from './openai-chat';
 import { classifyProviderError } from './openai-client';
 import { assertToolAllowed } from './tool-permissions';
 import { webFetch } from './web-fetch';
@@ -34,7 +34,7 @@ export class ChatRunner {
     return this.active !== undefined;
   }
 
-  start(request: ChatRequest, connection: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, search: ActiveRun['search'] = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void, plainChat = false): void {
+  start(request: ModelRequest, connection: ChatConnection, mode: ChatMode = 'chat', projectTools?: ProjectTools, search: ActiveRun['search'] = false, autoApproval: AutoApproval = 'ask', onDone?: (key: string | null) => void, plainChat = false): void {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
     const run: ActiveRun = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
@@ -73,7 +73,7 @@ export class ChatRunner {
     run?.controller.abort();
   }
 
-  private async run(request: ChatRequest, run: ActiveRun, connection: ChatConnection, onDone?: (key: string | null) => void): Promise<void> {
+  private async run(request: ModelRequest, run: ActiveRun, connection: ChatConnection, onDone?: (key: string | null) => void): Promise<void> {
     let key: string | null | undefined;
     let terminal: ChatEvent;
     try {
@@ -85,7 +85,7 @@ export class ChatRunner {
           invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage,
           confirmCommand: this.confirmCommand, executeCommand: this.executeCommand,
           executeProjectCommand: this.executeProjectCommand,
-        }, this.stream, key, request, connection.baseURL, connection.generation, connection.limits);
+        }, this.stream, key, { ...request, adapter: connection.generation }, connection.baseURL, connection.limits);
         terminal = { ...run.ids, type: 'done' };
       } else {
         terminal = { ...run.ids, type: 'error', reason: 'no-key' };

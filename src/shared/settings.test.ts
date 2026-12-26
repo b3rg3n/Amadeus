@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { getWindowMaterial, settingsSchema } from './settings';
+import { generationKey, generationSchema, getWindowMaterial, settingsSchema, updateGeneration } from './settings';
+
+it('хранит параметры отдельно для каждого подключения и модели, сбрасывает только выбранные', () => {
+  const a = generationKey('a', 'm'), b = generationKey('b', 'm'), c = generationKey('a', 'n');
+  const first = updateGeneration(undefined, a, { temperature: 0 });
+  const second = updateGeneration(first, b, { reasoning_effort: 'low' });
+  const saved = settingsSchema.parse(JSON.parse(JSON.stringify({ generation: second })));
+  expect(saved.generation).toEqual({ [a]: { temperature: 0 }, [b]: { reasoning_effort: 'low' } });
+  expect(saved.generation?.[c]).toBeUndefined();
+  expect(updateGeneration(saved.generation, b, {})).toEqual(first);
+  expect(updateGeneration(first, a, {})).toBeUndefined();
+});
+
+it('принимает температуру до 2 и не допускает произвольные поля запроса', () => {
+  expect(generationSchema.safeParse({ temperature: 2 }).success).toBe(true);
+  for (const invalid of [{ temperature: -0.1 }, { temperature: 2.01 }, { temperature: '1' }, { reasoning_effort: 'other' }, { model: 'x' }]) {
+    expect(generationSchema.safeParse(invalid).success).toBe(false);
+  }
+});
 
 describe('Схема настроек', () => {
   it('использует #E4002B и 100% по умолчанию', () => {

@@ -61,7 +61,7 @@ import { runIdentitySchema } from '../shared/chat';
 import { usesProjectTools } from '../shared/chat-mode';
 import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
-import { DEFAULT_SETTINGS, getWindowMaterial } from '../shared/settings';
+import { DEFAULT_SETTINGS, generationKey, getWindowMaterial } from '../shared/settings';
 import { changeProjectSchema, updatePreferencesSchema, renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { readClipboardAttachments } from './clipboard-attachments';
@@ -116,6 +116,7 @@ app.whenReady().then(async () => {
   let fullHistory = 'fullHistory' in initialSettings ? initialSettings.fullHistory : undefined;
   let sharedHistory = initialSettings.sharedHistory;
   let savedLimits = initialSettings.limits;
+  let generationOptions = 'generation' in initialSettings ? initialSettings.generation : undefined;
   let backgroundModels = 'backgroundModels' in initialSettings ? initialSettings.backgroundModels : undefined;
   let savedDictation = initialSettings.dictation;
 
@@ -270,6 +271,7 @@ app.whenReady().then(async () => {
     fullHistory = saved.fullHistory;
     sharedHistory = saved.sharedHistory;
     savedLimits = saved.limits;
+    generationOptions = saved.generation;
     backgroundModels = saved.backgroundModels;
     savedDictation = saved.dictation;
     await dictation.configure(previousDictation, savedDictation);
@@ -606,7 +608,11 @@ app.whenReady().then(async () => {
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, { ...searchEngines, amadeus: account.search() });
-          const modelRequest = { ...withFacts(storedRequest, account.memory(), mode, projectMemory, account.factFilter()), accountPrompt: account.prompt(mode) };
+          const modelRequest = {
+            ...withFacts(storedRequest, account.memory(), mode, projectMemory, account.factFilter()),
+            options: generationOptions?.[generationKey(providerId, modelId)],
+            accountPrompt: account.prompt(mode),
+          };
           chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);

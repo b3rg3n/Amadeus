@@ -169,7 +169,8 @@ export function AppearanceSettings({
           <div className="appearance-actions">
             <button type="button" onClick={() => {
               setHex(DEFAULT_SETTINGS.accent);
-              onPreview({ ...preview, ...DEFAULT_SETTINGS, limits: preview.limits, dictation: preview.dictation });
+              const { accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled } = DEFAULT_SETTINGS;
+              onPreview({ ...preview, accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled });
             }}>Сбросить</button>
             <button type="button" onClick={onClose}>Отмена</button>
             <button className="accent-button" type="submit" disabled={!validHex}>

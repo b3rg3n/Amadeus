@@ -17,7 +17,25 @@ export const DEFAULT_SETTINGS = {
   dictation: dictationSettingsSchema.parse({}),
 } as const;
 
+export const generationSchema = z.object({
+  temperature: z.number().min(0).max(2).optional(),
+  reasoning_effort: z.enum(['low', 'medium', 'high']).optional(),
+}).strict();
+export type GenerationOptions = z.infer<typeof generationSchema>;
+
+export function generationKey(providerId: string, modelId: string) {
+  return JSON.stringify([providerId, modelId.trim()]);
+}
+
+export function updateGeneration(current: Settings['generation'], key: string, options: GenerationOptions) {
+  const next = { ...current };
+  if (options.temperature === undefined && !options.reasoning_effort) delete next[key];
+  else next[key] = options;
+  return Object.keys(next).length ? next : undefined;
+}
+
 export const settingsSchema = z.object({
+  generation: z.record(z.string(), generationSchema).optional(),
   fullHistory: z.boolean().optional(),
   sharedHistory: z.boolean().default(false),
   limits: runLimitsSchema.default(DEFAULT_LIMITS),

@@ -32,9 +32,11 @@ it('отправляет один полный результат трёх чт�
   const tools = new ProjectTools('fixture');
   const text = '1234567890'.repeat(1800);
   const execute = vi.spyOn(tools, 'execute').mockResolvedValue({ path: 'x.ts', text, truncated: false });
-  runner.start(input, fixtureConnection, 'agent', tools);
+  const options = { temperature: 0, reasoning_effort: 'high' } as const;
+  runner.start({ ...input, options }, fixtureConnection, 'agent', tools);
   await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
   expect(execute).toHaveBeenCalledTimes(3);
+  for (const [, init] of http.mock.calls) expect(JSON.parse(String(init?.body))).toMatchObject(options);
   const body = String(http.mock.calls[3][1]?.body);
   const results = JSON.parse(body).messages.filter((m: { role: string }) => m.role === 'tool');
   expect(results.map((m: { tool_call_id: string }) => m.tool_call_id)).toEqual(['a', 'b', 'c']);
@@ -290,6 +292,26 @@ it.each([true, false])('поиск требует согласия и выпол
   } else {
     expect(searchWeb).not.toHaveBeenCalled();
     expect(JSON.parse(next.at(-2).content)).toHaveProperty('error');
+  }
+});
+
+it.each([false, true])('параметры обычного чата без инструментов, настроены: %s', async custom => {
+  const response = stream({ delta: { content: 'OK' }, finish_reason: 'stop' });
+  if (custom) response.headers.set('x-plusvibe-warnings', 'param_dropped:temperature, param_dropped:reasoning_effort');
+  const http = vi.fn<typeof fetch>().mockResolvedValue(response);
+  const { runner, input, events } = fixture(http);
+  const options = custom ? { temperature: 0.45, reasoning_effort: 'medium' } as const : undefined;
+  runner.start({ ...input, options }, fixtureConnection, 'chat', undefined, false, 'ask', undefined, true);
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(http).toHaveBeenCalledOnce();
+  const body = JSON.parse(String(http.mock.calls[0][1]?.body));
+  expect(body).not.toHaveProperty('tools');
+  if (options) {
+    expect(body).toMatchObject(options);
+    expect(JSON.stringify(events)).toContain('убрал температуру, уровень рассуждения');
+  } else {
+    expect(body).not.toHaveProperty('temperature');
+    expect(body).not.toHaveProperty('reasoning_effort');
   }
 });
 
