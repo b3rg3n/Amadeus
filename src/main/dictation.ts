@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { DICTATION_SAMPLE_RATE, MAX_DICTATION_BYTES, WAV_HEADER_BYTES,
   type DictationGpu, type DictationHardware, type DictationResult, type DictationSettings, type WhisperModelId, type WhisperRuntimeStatus } from '../shared/dictation';
@@ -117,6 +117,9 @@ export class Dictation {
   getStatus() { return this.runtime.getStatus(); }
 
   async available() {
+    if (process.platform === 'darwin') {
+      return (await stat(join(this.directory, 'mac', 'whisper-worker')).catch(() => undefined))?.isFile() ?? false;
+    }
     if (process.platform !== 'win32' || process.arch !== 'x64') return false;
     return (await stat(join(this.directory, 'cpu', 'whisper-cli.exe')).catch(() => undefined))?.isFile() ?? false;
   }
@@ -128,6 +131,12 @@ export class Dictation {
   private async probe(): Promise<DictationHardware> {
     const threads = automaticThreads();
     const gpus: DictationGpu[] = [];
+    if (process.platform === 'darwin') {
+      if (process.arch === 'arm64' && await this.available()) {
+        gpus.push({ id: 0, name: 'Apple Silicon', memoryBytes: totalmem() });
+      }
+      return { mac: true, gpus, threads };
+    }
     if (await this.available() && !this.lifetime.signal.aborted) {
       const directory = join(this.directory, 'vulkan');
       const result = await runProcess(join(directory, 'whisper-devices.exe'), directory, [], 8_000, this.lifetime.signal).catch(() => undefined);
@@ -221,23 +230,28 @@ export class Dictation {
     const audioMs = (audio.length - WAV_HEADER_BYTES) * 1000 / (DICTATION_SAMPLE_RATE * 2);
     return this.models.withModel(settings.model, signal, async (model) => {
       const stats = { model: settings.model, requested: settings.device, requestedGpu: gpu?.name };
-      if (key) {
+      const mac = process.platform === 'darwin';
+      if (key || mac) {
+        const workerKey = key ?? 'single';
         const options = `${settings.language} ${settings.threads ?? threads} ${settings.beamSize}\n${initialPrompt(settings)}\n`;
         try {
-          const result = await this.runtime.transcribe(key, settings.model, model, gpu, options, audio, signal);
-          return { text: result.text, stats: { ...stats, backend: result.gpu ? 'vulkan' : 'cpu', deviceName: result.gpu?.name,
+          const result = await this.runtime.transcribe(workerKey, settings.model, model, gpu, options, audio, signal);
+          return { text: result.text, stats: { ...stats, backend: result.gpu ? (mac ? 'metal' : 'vulkan') : 'cpu', deviceName: result.gpu?.name,
             fallback: !result.gpu && (Boolean(gpu) || settings.device === 'vulkan'), reused: result.reused, audioMs,
             loadMs: result.loadMs, processingMs: result.processingMs, totalMs: performance.now() - started, rtf: result.processingMs / audioMs } };
-        } catch {
+        } catch (error) {
           signal.throwIfAborted();
           if (gpu) {
             try {
-              const result = await this.runtime.transcribe(key, settings.model, model, undefined, options, audio, signal);
+              const result = await this.runtime.transcribe(workerKey, settings.model, model, undefined, options, audio, signal);
               return { text: result.text, stats: { ...stats, backend: 'cpu', fallback: true, reused: result.reused, audioMs,
                 loadMs: result.loadMs, processingMs: result.processingMs, totalMs: performance.now() - started, rtf: result.processingMs / audioMs } };
-            } catch { signal.throwIfAborted(); }
+            } catch (cpuError) { signal.throwIfAborted(); if (mac) throw cpuError; }
           }
+          if (mac) throw error;
           singleUseFallback = true;
+        } finally {
+          if (!key) await this.runtime.unload();
         }
       }
       const temp = await mkdtemp(join(tmpdir(), 'amadeus-dictation-'));

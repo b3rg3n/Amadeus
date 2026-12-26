@@ -7,7 +7,7 @@ const languages: Record<DictationSettings['language'], string> = {
   auto: 'Автоматически', ru: 'Русский', en: 'Английский', uk: 'Украинский', de: 'Немецкий', fr: 'Французский',
   es: 'Испанский', it: 'Итальянский', pt: 'Португальский', pl: 'Польский', tr: 'Турецкий', ja: 'Японский', ko: 'Корейский', zh: 'Китайский',
 };
-const devices: Record<DictationSettings['device'], string> = { auto: 'Автоматически', cpu: 'CPU', vulkan: 'Vulkan' };
+const devices: Record<DictationSettings['device'], string> = { auto: 'Автоматически', cpu: 'CPU', vulkan: 'GPU' };
 const statuses: Record<WhisperModelStatus, string> = { installed: 'Установлена', missing: 'Не установлена', damaged: 'Повреждена' };
 const runtimeLabels: Record<WhisperRuntimeStatus['phase'], string> = {
   unloaded: 'Не загружена', loading: 'Загрузка модели', ready: 'Загружена и готова',
@@ -19,7 +19,7 @@ const size = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFi
 export function DictationStatistics({ stats }: { stats: DictationResult['stats'] }) {
   return <p className="dictation-statistics">
     {whisperModels[stats.model].name} · Запрошено: {devices[stats.requested]}{stats.requestedGpu ? ` (${stats.requestedGpu})` : ''} · {' '}
-    Фактически: {stats.backend === 'cpu' ? 'CPU' : `Vulkan (${stats.deviceName})`}{stats.fallback ? ' (переход на CPU)' : ''}.{' '}
+    Фактически: {stats.backend === 'cpu' ? 'CPU' : `${stats.backend === 'metal' ? 'Metal' : 'Vulkan'} (${stats.deviceName})`}{stats.fallback ? ' (переход на CPU)' : ''}.{' '}
     {stats.reused && 'Модель уже загружена. '}
     {stats.singleUseFallback && 'Постоянный процесс недоступен — использован одноразовый запуск. '}
     Аудио: {seconds(stats.audioMs)} · Загрузка модели: {stats.loadMs === undefined ? 'нет данных' : seconds(stats.loadMs)} · {' '}
@@ -124,9 +124,10 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
       <h3>Распознавание</h3>
       <div className="dictation-fields">
         <label>Устройство<select value={value.device} onChange={(event) => onChange({ ...value, device: event.currentTarget.value as DictationSettings['device'] })}>
-          <option value="auto">Автоматически (рекомендуется)</option><option value="cpu">Процессор (CPU)</option><option value="vulkan">Видеокарта (Vulkan)</option>
+          <option value="auto">Автоматически (рекомендуется)</option><option value="cpu">Процессор (CPU)</option>{(!hardware?.mac || hardware.gpus.length > 0 || value.device === 'vulkan') &&
+            <option value="vulkan">{hardware?.mac ? (hardware.gpus.length ? 'Apple Metal' : 'GPU недоступен') : 'Видеокарта (Vulkan)'}</option>}
         </select></label>
-        {value.device === 'vulkan' && <label>Видеокарта<select value={value.gpu ?? ''} onChange={(event) => {
+        {!hardware?.mac && value.device === 'vulkan' && <label>Видеокарта<select value={value.gpu ?? ''} onChange={(event) => {
           const id = event.currentTarget.value;
           onChange({ ...value, gpu: id ? Number(id) : null });
         }}>
@@ -141,7 +142,9 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
           {Object.entries(languages).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
       </div>
-      <p>{!hardware ? 'Проверяем устройства…' : hardware.gpus.length
+      <p>{!hardware ? 'Проверяем устройства…' : hardware.mac
+        ? (hardware.gpus.length ? 'Apple Silicon: Metal с переходом на CPU при ошибке.' : 'Распознавание на CPU.')
+        : hardware.gpus.length
         ? `Vulkan: ${hardware.gpus.map(({ name, memoryBytes }) => `${name} (${size(memoryBytes)})`).join(', ')}.`
         : 'Совместимые устройства Vulkan не найдены. Распознавание доступно на CPU.'}</p>
       <details>
@@ -194,7 +197,7 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
     </div>
     <details className="pref-group whisper-library">
       <summary>Модели Whisper · установка и удаление</summary>
-      <p>Все модели многоязычные. Требования к памяти приблизительны (RAM на CPU, VRAM на Vulkan).</p>
+      <p>Все модели многоязычные. Требования к памяти приблизительны.</p>
       {installed && modelIdSchema.options.map((id) => {
         const model = whisperModels[id];
         const state = installed[id];

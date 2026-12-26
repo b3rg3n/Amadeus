@@ -42,7 +42,7 @@ export const dictationSettingsSchema = z.object({
 });
 export type DictationSettings = z.infer<typeof dictationSettingsSchema>;
 export type DictationGpu = { id: number; name: string; memoryBytes: number };
-export type DictationHardware = { gpus: DictationGpu[]; threads: number };
+export type DictationHardware = { mac?: boolean; gpus: DictationGpu[]; threads: number };
 export type WhisperRuntimeStatus = { phase: 'unloaded' | 'loading' | 'ready' | 'recognizing' | 'unloading' | 'error'; model?: WhisperModelId };
 export type WhisperModelStatus = 'installed' | 'missing' | 'damaged';
 export type ModelDownload = { id: WhisperModelId; received: number; total: number; bytesPerSecond: number };
@@ -51,7 +51,7 @@ export type DictationResult = {
   stats: {
     model: WhisperModelId;
     requested: DictationSettings['device'];
-    backend: 'cpu' | 'vulkan';
+    backend: 'metal' | 'cpu' | 'vulkan';
     deviceName?: string;
     requestedGpu?: string;
     fallback: boolean;

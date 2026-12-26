@@ -32,7 +32,7 @@ export class WhisperWorker {
   private stopping?: Promise<void>;
 
   constructor(directory: string, onClose: () => void) {
-    this.child = spawn(join(directory, 'whisper-worker.exe'), [], {
+    this.child = spawn(join(directory, process.platform === 'darwin' ? 'whisper-worker' : 'whisper-worker.exe'), [], {
       cwd: directory, env: whisperEnvironment(), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
     });
     this.closed = new Promise<void>((resolve) => this.child.once('close', () => {
@@ -150,7 +150,7 @@ export class WhisperRuntime {
       let loadMs = 0;
       const reused = Boolean(this.entry);
       if (!this.entry) {
-        const worker = this.createWorker(join(this.directory, gpu ? 'vulkan' : 'cpu'), () => {
+        const worker = this.createWorker(join(this.directory, process.platform === 'darwin' ? 'mac' : gpu ? 'vulkan' : 'cpu'), () => {
           if (this.entry?.worker !== worker) return;
           this.entry = undefined;
           this.update('error', model);

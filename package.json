@@ -2,7 +2,7 @@
   "name": "amadeus",
   "productName": "Amadeus",
   "description": "Настольное приложение для чата и работы с проектами через OpenAI-совместимые API",
-  "version": "1.0.0-rc2",
+  "version": "1.0.0-rc3",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
@@ -26,6 +26,16 @@
     ],
     "mac": {
       "target": "dmg",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Amadeus использует микрофон для локального распознавания диктовки."
+      },
+      "extraResources": [
+        {
+          "from": "whisper",
+          "to": "whisper",
+          "filter": ["mac/whisper-worker", "ggml-base-q5_1.bin", "LICENSE-whisper.txt"]
+        }
+      ],
       "identity": "-",
       "hardenedRuntime": false,
       "category": "public.app-category.productivity",

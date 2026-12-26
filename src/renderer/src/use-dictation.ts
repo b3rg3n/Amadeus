@@ -176,7 +176,7 @@ export function useDictation() {
       if (active.current === recording) {
         active.current = undefined;
         setPhase('idle');
-        setError('Микрофон недоступен. Проверьте подключение и разрешения Windows.');
+        setError('Микрофон недоступен. Проверьте подключение и разрешение системы на доступ к микрофону.');
       }
     }
   }

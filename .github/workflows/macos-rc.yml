@@ -35,6 +35,8 @@ jobs:
       - run: npm run typecheck
       - name: Check zsh execution and agent approvals
         run: npm test -- --run src/main/mac-terminal.test.ts src/main/agent-loop.test.ts -t 'терминал агента'
+      - name: Build native Whisper and verify bundled weights
+        run: bash scripts/build-whisper-mac.sh
       - run: npm run build
       - run: npx --no-install electron-builder --mac dmg --${ARCH} --publish never
       - name: Verify disk image and packaged application
@@ -51,6 +53,11 @@ jobs:
           if [[ $cpu == x64 ]]; then cpu=x86_64; fi
           lipo "$app/Contents/MacOS/Amadeus" -verify_arch "$cpu"
           test -s "$app/Contents/Resources/app.asar"
+          plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
+          export MAC_WHISPER_BUNDLE="$app/Contents/Resources/whisper"
+          lipo "$MAC_WHISPER_BUNDLE/mac/whisper-worker" -verify_arch "$cpu"
+          codesign --verify --strict "$MAC_WHISPER_BUNDLE/mac/whisper-worker"
+          npm test -- --run src/main/mac-whisper.test.ts
       - uses: actions/upload-artifact@v4
         with:
           name: macOS-${{ matrix.arch }}
@@ -79,5 +86,5 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
             --title "Amadeus $version — macOS" \
-            --notes 'Apple Silicon: arm64. Intel: x64. Тестовые сборки без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. OTA и локальная диктовка Whisper недоступны.' \
+            --notes 'Apple Silicon: arm64. Intel: x64. Тестовые сборки без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. Локальная диктовка Whisper Base Q5_1: Metal или CPU на Apple Silicon, CPU на Intel. Требуется разрешение на микрофон. OTA для macOS пока нет.' \
             "${files[@]}" SHA256SUMS.txt

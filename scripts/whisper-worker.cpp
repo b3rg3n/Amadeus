@@ -1,6 +1,9 @@
 #include "whisper.h"
 #include "ggml-backend.h"
+#include <cstdlib>
+#ifdef _WIN32
 #include "whisper-parent.h"
+#endif
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -8,7 +11,9 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#ifdef _WIN32
 #include <io.h>
+#endif
 #include <memory>
 #include <mutex>
 #include <string>
@@ -81,10 +86,11 @@ struct mailbox {
     }
 };
 
-struct backend_log { bool vulkan = false; bool failed = false; };
+struct backend_log { bool gpu_active = false; bool failed = false; };
 void log_backend(ggml_log_level, const char * text, void * data) {
     auto & log = *static_cast<backend_log *>(data);
-    if (std::strstr(text, "whisper_backend_init_gpu: using Vulkan")) log.vulkan = true;
+    if (std::strstr(text, "whisper_backend_init_gpu: using ") &&
+        (std::strstr(text, "using Vulkan") || std::strstr(text, "using Metal"))) log.gpu_active = true;
     if (std::strstr(text, "failed to initialize") || std::strstr(text, "no GPU found")) log.failed = true;
 }
 
@@ -132,9 +138,11 @@ bool recognize_audio(whisper_context * context, const std::string & request, std
 }
 
 int main() {
+#ifdef _WIN32
     if (!whisper_watch_parent()) return 1;
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
+#endif
     mailbox input;
     std::thread listener([&input] { input.read(); });
     backend_log backend;
@@ -146,12 +154,14 @@ int main() {
             if (end == std::string::npos) std::_Exit(1);
             const int gpu = std::stoi(message.bytes.substr(0, end));
             const auto start = clock_type::now();
+#ifdef _WIN32
             ggml_backend_load_all();
+#endif
             auto params = whisper_context_default_params();
             params.use_gpu = gpu >= 0;
             params.gpu_device = gpu >= 0 ? gpu : 0;
             context.reset(whisper_init_from_file_with_params(message.bytes.c_str() + end + 1, params));
-            if (!context || (params.use_gpu && (!backend.vulkan || backend.failed))) {
+            if (!context || (params.use_gpu && (!backend.gpu_active || backend.failed))) {
                 send(failure);
                 continue;
             }
