@@ -804,6 +804,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
             return state('Сессия завершена. Войди заново.');
           case 403: return state(action === 'register' ? 'Регистрация отключена.' : 'Доступ запрещён.');
           case 404: return state('Запись или метод API не найдены. Обнови данные.');
+          case 503: return state('Amadeus API временно недоступен. Повтори попытку позже. Локальные функции доступны.');
           case 502: case 504: return state('Нет ответа от сервиса или формат ответа не поддерживается.');
           case 413: return state('Превышен размер запроса или файла.');
           case 507: return state('Заполнена квота хранилища вложений. Освободи место в настройках аккаунта.');

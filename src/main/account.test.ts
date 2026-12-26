@@ -10,6 +10,20 @@ import { randomUUID } from 'node:crypto';
 
 const fetchApi = vi.fn();
 
+it.each(['offline', '503'])('allows retry after %s on a fresh profile without creating a false session', async failure => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const call = createAccount(true);
+  const login = { action: 'login', email: 'a@example.org', password: 'test-password' };
+  if (failure === 'offline') fetchApi.mockRejectedValueOnce(new Error('private network details'));
+  else fetchApi.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const result = await call(login);
+  expect(result.signedIn).toBe(false);
+  expect(result.message).toContain('Локальные функции доступны');
+  expect(result.message).not.toContain('private');
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: randomUUID(), name: 'A', email: login.email, isAdmin: false }));
+  expect((await call(login)).signedIn).toBe(true);
+});
+
 it('pulls into one session, rejects an unexpected owner or sync key and resumes auto-upload', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const store = new WorkspaceStore(dir, vi.fn());

@@ -1,4 +1,5 @@
 import { UpdateButton } from './update-button';
+import { Diagnostics } from './diagnostics';
 import { CompareChat } from './compare-chat';
 import { CloudProviders } from './cloud-providers';
 import { uploadModels } from './model-sync';
@@ -868,6 +869,7 @@ function App() {
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
             <UpdateButton label={versionLabel} settings />
+            <Diagnostics />
             <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
             {settings ? <AdvancedSettings aiTitles={settings.aiTitles} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
               target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,

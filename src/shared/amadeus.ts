@@ -60,6 +60,7 @@ export interface AmadeusApi {
   update(action: 'stable' | 'rc' | 'status' | 'check' | 'download' | 'install'): Promise<UpdateState>;
   onUpdate(listener: (state: UpdateState) => void): () => void;
   getVersion(): Promise<string>;
+  diagnostics(): Promise<string>;
   discordStatus(): Promise<string>;
   loadSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<Settings>;

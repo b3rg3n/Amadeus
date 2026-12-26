@@ -56,6 +56,7 @@ const amadeus: AmadeusApi = {
     return () => { ipcRenderer.removeListener('amadeus:update-state', handler); };
   },
   getVersion: () => ipcRenderer.invoke(GET_VERSION_CHANNEL),
+  diagnostics: () => ipcRenderer.invoke('amadeus:diagnostics'),
   discordStatus: () => ipcRenderer.invoke(DISCORD_STATUS_CHANNEL),
   loadSettings: () => ipcRenderer.invoke(LOAD_SETTINGS_CHANNEL),
   saveSettings: (settings) => ipcRenderer.invoke(SAVE_SETTINGS_CHANNEL, settings),

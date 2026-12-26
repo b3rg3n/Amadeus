@@ -465,6 +465,20 @@ app.whenReady().then(async () => {
     ? (await import('./updates')).updates((await import('electron-updater')).default.autoUpdater, state => {
       if (canSendEvent()) webContents.send('amadeus:update-state', state);
     }, readChannel(), channel => writeFileSync(channelFile, channel)) : null;
+  ipcMain.handle('amadeus:diagnostics', event => {
+    assertTrustedSender(event);
+    const metrics = app.getAppMetrics();
+    const ota = updater?.current();
+    const mib = (items: typeof metrics) => Math.round(items.reduce((n, p) => n + p.memory.workingSetSize, 0) / 1024);
+    return [
+      `Amadeus ${app.getVersion()} · ${process.platform} ${process.arch}`,
+      `Electron ${process.versions.electron} · Chromium ${process.versions.chrome}`,
+      `OTA: ${ota ? [ota.channel ?? readChannel(), ota.phase, ota.reason].filter(Boolean).join(' / ') : 'disabled'}`,
+      `Процессов: ${metrics.length} · Сумма рабочих наборов: ${mib(metrics)} МиБ`,
+      `Из них процесс GPU (RAM): ${mib(metrics.filter(p => p.type === 'GPU'))} МиБ`,
+      `Композитинг GPU: ${app.getGPUFeatureStatus().gpu_compositing ?? 'unknown'}`,
+    ].join('\n');
+  });
   if (updater) {
     const check = () => { if (!quitting) void updater.check(true); };
     setTimeout(check, 15000).unref();
