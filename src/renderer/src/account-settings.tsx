@@ -101,10 +101,12 @@ export function AccountSettings({ recovery, onUser, chats, destination, ...props
     {state?.signedIn && <>
       {user && <>
         <p><b>{user.name}</b> · {user.email}{user.isAdmin && ' · Администратор'}</p>
-        {state.sync && state.memory && <label><input type="checkbox" checked={!!state.memory.promptEnabled}
+        {state.sync && state.memory && <section className="pref-group">
+          <h3>Профиль и память</h3>
+          <label><input type="checkbox" checked={!!state.memory.promptEnabled}
           onChange={e => void run({ action: 'prompt', owner: state.sync!.owner, enabled: e.currentTarget.checked })} />
-          Передавать системный промпт профиля провайдеру в «Чате» и «Агенте» на этом устройстве</label>}
-        {state.sync && state.memory && <>
+          Передавать системный промпт профиля провайдеру в «Чате» и «Агенте» на этом устройстве</label>
+
           <label>Память в чатах на этом устройстве
             <select value={state.memory.smart ? 'smart' : state.memory.enabled ? 'manual' : 'off'}
               onChange={({ currentTarget: { value } }) => void run({ action: 'memory', owner: state.sync!.owner,
@@ -114,18 +116,22 @@ export function AccountSettings({ recovery, onUser, chats, destination, ...props
               <option value="smart">Умная</option>
             </select>
           </label>
-          <p>В ручном и умном режимах факты передаются провайдеру в «Чате» и «Агенте» во всех проектах. Факты не дают агенту разрешений на действия. В профиль помещается до 500 фактов. На запрос — до 8192 символов JSON, в первую очередь факты со словами из сообщения. Редактор: «Данные на сервере» → «Профиль и память».</p>
-          <p>Только в «Чате» умная память дополнительно отправляет текст последнего сообщения (до 4096 символов) и названия фактов фоновой модели того же провайдера. Запрос может быть платным. Сохранение только после подтверждения.</p>
+          <p>При включённой памяти факты передаются провайдеру во всех проектах. В «Чате» умная память может вызвать платный запрос к фоновой модели.</p>
+          <details><summary>Что передаётся и как изменить факты</summary>
+            <p>В ручном и умном режимах факты передаются провайдеру в «Чате» и «Агенте» во всех проектах. Факты не дают агенту разрешений на действия. В профиль помещается до 500 фактов. На запрос — до 8192 символов JSON, в первую очередь факты со словами из сообщения. Редактор: «Данные на сервере» → «Профиль и память».</p>
+            <p>Только в «Чате» умная память дополнительно отправляет текст последнего сообщения (до 4096 символов) и названия фактов фоновой модели того же провайдера. Запрос может быть платным. Сохранение только после подтверждения.</p>
+          </details>
           {state.memory.error && <p role="alert">{state.memory.error}</p>}
           {state.memory.smart && !state.memory.error ? <HistoryMemory key={JSON.stringify([state.sync.owner, destination])}
             sync={state.sync} chats={chats} destination={destination} update={next => { setState(next); onUser(next); }} />
             : <button type="button" disabled>Сформировать память из истории · нужна умная память</button>}
-        </>}
-        {state.sync && <>
+        </section>}
+        {state.sync && <section className="pref-group">
+          <h3>Синхронизация</h3>
           <label className="sync-toggle"><input type="checkbox" checked={state.sync.enabled}
             onChange={e => void run({ action: 'auto-sync', enabled: e.currentTarget.checked })} />
             Автосинхронизация чатов на этом устройстве</label>
-          <p>При отправке запроса, затем при завершении, отмене или ошибке в облако сохраняются название, текст диалога и ID запуска, модели и провайдера. В ответах могут быть фрагменты файлов. Частичные ответы тоже сохраняются. Сводки журнала и вложения — по разрешениям ниже.</p>
+          <p>В облако уходят название, текст чата (включая частичные ответы и фрагменты файлов), ID запуска, модели и провайдера. Вложения и журнал — по разрешениям ниже.</p>
           {state.sync.enabled && recovery}
           {state.mediaConsent && <MediaSettings key={state.sync.owner} owner={state.sync.owner} consent={state.mediaConsent} run={run} current={props.current?.id} />}
           {plan && plan.owner === state.sync.owner ? <div>
@@ -138,10 +144,14 @@ export function AccountSettings({ recovery, onUser, chats, destination, ...props
             <p role="status">Текущий чат пока не синхронизируется.</p>}
           {!!state.sync.pending && <p role="status">Чатов в очереди: {state.sync.pending}. Повторим отправку автоматически. Отключение очистит очередь.</p>}
           {state.sync.error && <p role="alert">{state.sync.error}</p>}
-        </>}
+        </section>}
+        <section className="pref-group">
         <ServerData {...props} key={user.email} send={request => run({ action: 'data', request })}
           selection={state.sync && state.memory?.filter ? { filter: state.memory.filter, enabled: state.memory.enabled,
             update: filter => void run({ action: 'fact-filter', owner: state.sync!.owner, ...filter }) } : undefined} />
+        </section>
+        <section className="pref-group">
+        <h3>Безопасность</h3>
         <button onClick={() => run({ action: 'sessions' })}>Активные сессии</button>
         {state.sessions?.map(s => <p key={s.createdAt}>
           {s.current ? 'Это устройство' : 'Другая сессия'} · {new Date(s.createdAt).toLocaleString()} — {new Date(s.expiresAt).toLocaleString()}
@@ -158,6 +168,7 @@ export function AccountSettings({ recovery, onUser, chats, destination, ...props
             <button>Сменить и выйти на всех устройствах</button>
           </form>
         </details>
+        </section>
       </>}
       <div>
         {state.message && <button onClick={() => run({ action: 'me' })}>Повторить подключение</button>}

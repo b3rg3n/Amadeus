@@ -64,37 +64,48 @@ export function AdvancedSettings({ aiTitles, full, shared, value, busy, save, ta
     setError('');
     try { await save(parsed.data, sharing, complete, form.has('aiTitles'), target ? options.data : undefined); } catch { setError('Не удалось сохранить настройки.'); }
   }}>
-    <strong>Генерация ответа</strong>
-    {target ? <fieldset disabled={busy} style={{ display: 'grid', gap: 10, border: 0, padding: 0, minWidth: 0 }}>
-      <GenerationFields key={target.key} target={target} />
-    </fieldset> : <small>Выбери модель в чате, чтобы настроить генерацию.</small>}
-    <label><input type="checkbox" name="aiTitles" defaultChecked={aiTitles} disabled={busy} /> Создавать названия чатов с помощью ИИ</label>
-    <small>После первого ответа отправляется отдельный запрос, который может стоить денег. Если отключить, останется начало сообщения. Умная память настраивается отдельно.</small>
-    <strong>Тайм-ауты запросов</strong>
-    {field('responseSeconds')}{field('backgroundSeconds')}
-    <strong>Лимиты на одно сообщение</strong>
-    {field('modelRequests')}{field('toolCalls')}
-    {field('contextTokens')}{field('taskTokens')}
-    <small>Пусто — без ограничения. Перед следующим запросом проверяется примерный вход и сумма с предыдущими раундами. Ответ может превысить порог. Это не денежный лимит. Изображения и файлы в оценке могут сильно завышать расход.</small>
-    <strong>Оценка бюджета агента</strong>
-    {field('rateRub')}{field('budgetRub')}
-    <small>Одна ставка для всех моделей, входа и выхода без скидок. Для порога нужна ставка. Проверка перед каждым запросом, не гарантия максимального списания. Пусто — выключено.</small>
-    <small>Для продолжения после вызова инструментов нужен ещё один запрос к модели. При лимите 1 инструменты агента не выполняются.</small>
-    <label><input type="checkbox" checked={!complete} disabled={busy} onChange={e => setComplete(!e.target.checked)} /> Сокращать длинную историю в чате и агенте</label>
-    <small>Вместо старых сообщений модель получает выдержки без вложений. Часть пар пропускается. Последние 2–10 пар передаются полностью. Отключи для работы с давними деталями. На диске история не меняется.</small>
-    <label className="limit-field">
-      История между провайдерами
-      <select disabled={busy} value={sharing ? 'shared' : 'isolated'} onChange={e => setSharing(e.target.value === 'shared')}>
-        <option value="isolated">Изолированная</option>
-        <option value="shared">Общая для всех подключений</option>
-      </select>
-    </label>
-    <small>Настройка для всех сессий. При отправке сообщения в общем режиме выбранный провайдер получит историю текущей сессии с вложениями, в том числе из LM Studio. Отключение не отзывает уже переданные данные.</small>
-    {sharing && !shared && <label><input type="checkbox" required disabled={busy} /> Разрешаю передавать историю и вложения между провайдерами, включая облачные.</label>}
+    <section className="pref-group">
+      <h3>Генерация ответа</h3>
+      {target ? <fieldset disabled={busy} style={{ display: 'grid', gap: 10, border: 0, padding: 0, minWidth: 0 }}>
+        <GenerationFields key={target.key} target={target} />
+      </fieldset> : <small>Выбери модель в чате, чтобы настроить генерацию.</small>}
+      <label><input type="checkbox" name="aiTitles" defaultChecked={aiTitles} disabled={busy} /> Создавать названия чатов с помощью ИИ</label>
+      <small>После первого ответа отправляется отдельный запрос, который может стоить денег. Если отключить, останется начало сообщения. Умная память настраивается отдельно.</small>
+    </section>
+    <section className="pref-group">
+      <h3>Тайм-ауты запросов</h3>
+      {field('responseSeconds')}{field('backgroundSeconds')}
+    </section>
+    <section className="pref-group">
+      <h3>Лимиты на одно сообщение</h3>
+      {field('modelRequests')}{field('toolCalls')}
+      {field('contextTokens')}{field('taskTokens')}
+      <small>Пусто — без ограничения. Перед следующим запросом проверяется примерный вход и сумма с предыдущими раундами. Ответ может превысить порог. Это не денежный лимит. Изображения и файлы в оценке могут сильно завышать расход.</small>
+      <small>Для продолжения после вызова инструментов нужен ещё один запрос к модели. При лимите 1 инструменты агента не выполняются.</small>
+    </section>
+    <section className="pref-group">
+      <h3>Оценка бюджета агента</h3>
+      {field('rateRub')}{field('budgetRub')}
+      <small>Одна ставка для всех моделей, входа и выхода без скидок. Для порога нужна ставка. Проверка перед каждым запросом, не гарантия максимального списания. Пусто — выключено.</small>
+    </section>
+    <section className="pref-group">
+      <h3>История чатов</h3>
+      <label><input type="checkbox" checked={!complete} disabled={busy} onChange={e => setComplete(!e.target.checked)} /> Сокращать длинную историю в чате и агенте</label>
+      <small>Вместо старых сообщений модель получает выдержки без вложений. Часть пар пропускается. Последние 2–10 пар передаются полностью. Отключи для работы с давними деталями. На диске история не меняется.</small>
+      <label className="limit-field">
+        История между провайдерами
+        <select disabled={busy} value={sharing ? 'shared' : 'isolated'} onChange={e => setSharing(e.target.value === 'shared')}>
+          <option value="isolated">Изолированная</option>
+          <option value="shared">Общая для всех подключений</option>
+        </select>
+      </label>
+      <small>Настройка для всех сессий. При отправке сообщения в общем режиме выбранный провайдер получит историю текущей сессии с вложениями, в том числе из LM Studio. Отключение не отзывает уже переданные данные.</small>
+      {sharing && !shared && <label><input type="checkbox" required disabled={busy} /> Разрешаю передавать историю и вложения между провайдерами, включая облачные.</label>}
+    </section>
     {error && <div role="alert">{error}</div>}
     <div className="limit-actions">
       <button type="button" disabled={busy} onClick={() => { setDraft(DEFAULT_LIMITS); setSharing(false); setComplete(false); setError(''); }}>Сбросить лимиты и настройки истории</button>
-      <button type="submit" className="primary" disabled={busy}>Сохранить</button>
+      <button type="submit" className="accent-button" disabled={busy}>Сохранить</button>
     </div>
   </form>;
 }

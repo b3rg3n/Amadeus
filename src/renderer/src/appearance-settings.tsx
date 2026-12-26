@@ -69,103 +69,108 @@ export function AppearanceSettings({
 
   return (
     <div className="appearance-settings">
-      <h2 id="appearance-title">Внешний вид</h2>
-      <p>История чатов хранится на этом устройстве без шифрования.</p>
-      <p>Цвет и непрозрачность сразу видны в рабочей области.</p>
       <form onSubmit={save}>
         <fieldset disabled={saving}>
           <legend className="visually-hidden">Стиль, цвет и прозрачность</legend>
-          <span id="interface-style-label">Стиль интерфейса</span>
-          <div className="interface-style-options" role="group" aria-labelledby="interface-style-label">
-            {([
-              { id: 'classic', label: 'Классический' },
-              { id: 'liquid-glass', label: 'Liquid Glass' },
-            ] as const).map(({ id, label }) => <button type="button" key={id} aria-pressed={preview.interfaceStyle === id}
-              onClick={() => onPreview({ ...preview, interfaceStyle: id })}>
-              <span className={`interface-style-sample ${id}`} aria-hidden="true" />
-              {label}
-            </button>)}
-          </div>
-          <label htmlFor="appearance-accent">Акцентный цвет (HEX)</label>
-          <input
-            id="appearance-accent"
-            type="text"
-            value={hex}
-            maxLength={7}
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={!validHex}
-            aria-describedby={validHex ? undefined : 'accent-error'}
-            onChange={(event) => updateHex(event.currentTarget.value)}
-          />
-          {!validHex && <p id="accent-error">Введите # и шесть шестнадцатеричных цифр, например #E4002B.</p>}
+          <section className="pref-group">
+            <h3 id="interface-style-label">Стиль и цвет</h3>
+            <p>Цвет и непрозрачность сразу видны в рабочей области.</p>
+            <div className="interface-style-options" role="group" aria-labelledby="interface-style-label">
+              {([
+                { id: 'classic', label: 'Классический' },
+                { id: 'liquid-glass', label: 'Liquid Glass' },
+              ] as const).map(({ id, label }) => <button type="button" key={id} aria-pressed={preview.interfaceStyle === id}
+                onClick={() => onPreview({ ...preview, interfaceStyle: id })}>
+                <span className={`interface-style-sample ${id}`} aria-hidden="true" />
+                {label}
+              </button>)}
+            </div>
+            <label htmlFor="appearance-accent">Акцентный цвет (HEX)</label>
+            <input
+              id="appearance-accent"
+              type="text"
+              value={hex}
+              maxLength={7}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={!validHex}
+              aria-describedby={validHex ? undefined : 'accent-error'}
+              onChange={(event) => updateHex(event.currentTarget.value)}
+            />
+            {!validHex && <p id="accent-error">Введите # и шесть шестнадцатеричных цифр, например #E4002B.</p>}
 
-          <div className="accent-palette" role="group" aria-label="Палитра акцентов">
-            {palette.map(({ name, hex }) => {
-              const selected = hex === preview.accent.toUpperCase();
-              return (
-                <button
-                  key={hex}
-                  type="button"
-                  style={{ backgroundColor: hex, color: getAccentForeground(hex) }}
-                  aria-label={`${name}: ${hex}`}
-                  aria-pressed={selected}
-                  onClick={() => updateHex(hex)}
-                >
-                  {selected && <span aria-hidden="true">✓</span>}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="opacity-label">
-            <label htmlFor="appearance-opacity">Непрозрачность фона</label>
-            <output htmlFor="appearance-opacity">{preview.surfaceOpacity}%</output>
-          </div>
-          <input
-            id="appearance-opacity"
-            type="range"
-            min={MIN_SURFACE_OPACITY}
-            max={MAX_SURFACE_OPACITY}
-            value={preview.surfaceOpacity}
-            aria-valuetext={`${preview.surfaceOpacity}%`}
-            onChange={(event) => onPreview({ ...preview, surfaceOpacity: event.currentTarget.valueAsNumber })}
-          />
-
-          {preview.interfaceStyle === 'liquid-glass' ? <p>
-            {systemBackgroundAvailable
-              ? 'После сохранения включится системный Acrylic: фон за окном будет виден с размытием, если в Windows включены эффекты прозрачности.'
-              : 'Системная прозрачность Acrylic доступна с Windows 11 22H2. На этой системе эффект работает внутри окна.'}
-          </p> : <>
-            <label htmlFor="appearance-window-background">Фон окна</label>
-            <select
-              id="appearance-window-background"
-              value={systemBackgroundAvailable ? preview.windowBackground : 'solid'}
-              disabled={!systemBackgroundAvailable}
-              aria-describedby="window-background-hint"
-              onChange={(event) => onPreview({
-                ...preview,
-                windowBackground: event.currentTarget.value === 'system' ? 'system' : 'solid',
+            <div className="accent-palette" role="group" aria-label="Палитра акцентов">
+              {palette.map(({ name, hex }) => {
+                const selected = hex === preview.accent.toUpperCase();
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    style={{ backgroundColor: hex, color: getAccentForeground(hex) }}
+                    aria-label={`${name}: ${hex}`}
+                    aria-pressed={selected}
+                    onClick={() => updateHex(hex)}
+                  >
+                    {selected && <span aria-hidden="true">✓</span>}
+                  </button>
+                );
               })}
-            >
-              <option value="solid">Обычный</option>
-              <option value="system">Системный (Mica)</option>
-            </select>
-            <p id="window-background-hint">
+            </div>
+
+          </section>
+          <section className="pref-group">
+            <h3>Фон и прозрачность</h3>
+            <div className="opacity-label">
+              <label htmlFor="appearance-opacity">Непрозрачность фона</label>
+              <output htmlFor="appearance-opacity">{preview.surfaceOpacity}%</output>
+            </div>
+            <input
+              id="appearance-opacity"
+              type="range"
+              min={MIN_SURFACE_OPACITY}
+              max={MAX_SURFACE_OPACITY}
+              value={preview.surfaceOpacity}
+              aria-valuetext={`${preview.surfaceOpacity}%`}
+              onChange={(event) => onPreview({ ...preview, surfaceOpacity: event.currentTarget.valueAsNumber })}
+            />
+
+            {preview.interfaceStyle === 'liquid-glass' ? <p>
               {systemBackgroundAvailable
-                ? 'Режим фона меняется после сохранения. В Mica боковая панель открыта системному фону, а ползунок меняет непрозрачность рабочей области и элементов. Эффект Mica зависит от настроек Windows.'
-                : 'Фон Mica доступен начиная с Windows 11 22H2. Сейчас используется обычный фон.'}
-            </p>
-          </>}
+                ? 'После сохранения включится системный Acrylic: фон за окном будет виден с размытием, если в Windows включены эффекты прозрачности.'
+                : 'Системная прозрачность Acrylic доступна с Windows 11 22H2. На этой системе эффект работает внутри окна.'}
+            </p> : <>
+              <label htmlFor="appearance-window-background">Фон окна</label>
+              <select
+                id="appearance-window-background"
+                value={systemBackgroundAvailable ? preview.windowBackground : 'solid'}
+                disabled={!systemBackgroundAvailable}
+                aria-describedby="window-background-hint"
+                onChange={(event) => onPreview({
+                  ...preview,
+                  windowBackground: event.currentTarget.value === 'system' ? 'system' : 'solid',
+                })}
+              >
+                <option value="solid">Обычный</option>
+                <option value="system">Системный (Mica)</option>
+              </select>
+              <p id="window-background-hint">
+                {systemBackgroundAvailable
+                  ? 'Режим фона меняется после сохранения. В Mica боковая панель открыта системному фону, а ползунок меняет непрозрачность рабочей области и элементов. Эффект Mica зависит от настроек Windows.'
+                  : 'Фон Mica доступен начиная с Windows 11 22H2. Сейчас используется обычный фон.'}
+              </p>
+            </>}
+          </section>
+          <section className="pref-group">
+            <h3>Discord</h3>
+            <label>
+              <input type="checkbox" checked={preview.discordRpcEnabled}
+                onChange={event => onPreview({ ...preview, discordRpcEnabled: event.currentTarget.checked })} />
+              {' '}Показывать активность в Discord
+            </label>
+            <p>Discord показывает статус, время активности и название выбранной папки проекта. Полный путь и сообщения не передаются.</p>
 
-          <label>
-            <input type="checkbox" checked={preview.discordRpcEnabled}
-              onChange={event => onPreview({ ...preview, discordRpcEnabled: event.currentTarget.checked })} />
-            {' '}Показывать активность в Discord
-          </label>
-          <p>Discord показывает статус, время активности и название выбранной папки проекта. Полный путь и сообщения не передаются.</p>
-
-          {preview.discordRpcEnabled && <DiscordStatus />}
+            {preview.discordRpcEnabled && <DiscordStatus />}
+          </section>
           <div className="appearance-actions">
             <button type="button" onClick={() => {
               setHex(DEFAULT_SETTINGS.accent);

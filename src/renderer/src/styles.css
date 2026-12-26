@@ -1027,7 +1027,7 @@ code {
   font-size: 12px;
 }
 
-.composer-toolbar select {
+select, .model-trigger {
   height: 36px;
   min-width: 0;
   border-radius: 10px;
@@ -1168,7 +1168,16 @@ select option:disabled {
 
   select { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; }
   select option { white-space: normal; }
-  select::picker-icon { flex: none; }
+  select::picker-icon, .model-trigger::after {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin: -3px 3px 0 6px;
+    border: solid var(--muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
 }
 
 .model-picker-controls input {
@@ -1262,15 +1271,7 @@ select option:disabled {
   font-size: 20px;
 }
 
-.limit-settings {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--background-fill);
-}
-.limit-settings strong:not(:first-child) { margin-top: 8px; }
+.limit-settings { display: grid; gap: 12px; }
 .limit-field, .limit-actions {
   display: flex;
   align-items: center;
@@ -1325,16 +1326,6 @@ select option:disabled {
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--background-fill);
-}
-
-.settings-api-connections .settings-api-card {
-  border: none;
-  border-radius: 0;
-  background: transparent;
-}
-
-.settings-api-connections .settings-api-card + .settings-api-card {
-  border-top: 1px solid var(--border);
 }
 
 .settings-api-connections :is(.compatible-fields, p, h3, input[type='password']) {
@@ -1693,7 +1684,7 @@ select option:disabled {
 .server-data article { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .server-data textarea { resize: vertical; font: inherit; }
 .server-data button { white-space: normal; max-width: 100%; }
-.account-card input, .server-data textarea, .server-data select {
+.account-card input:not([type="checkbox"]), .server-data textarea {
   min-width: 0;
   padding: 10px;
   background: var(--background-fill);

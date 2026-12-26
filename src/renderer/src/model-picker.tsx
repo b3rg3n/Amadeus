@@ -63,7 +63,7 @@ export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCat
         ) : (
           <button type="button" className="model-trigger" popoverTarget={menuId} aria-label={`Модель: ${selectedId || 'не выбрана'}`}
             title={selectedId || 'Выберите модель'} disabled={disabled || !models.length}>
-            <span>{selectedId || 'Выберите модель'}</span> ▾
+            <span>{selectedId || 'Выберите модель'}</span>
           </button>
         )}
         {manual && !local && star(selectedId.trim())}

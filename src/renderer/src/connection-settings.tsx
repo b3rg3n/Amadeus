@@ -38,7 +38,8 @@ export function ConnectionSettings({ row, disabled, setBusy, onSaved }: {
     } catch { report('Не удалось изменить подключение. Проверьте настройки и ключ.'); }
     finally { pending(false); setBusy(false); }
   }
-  return <section className="settings-api-card">
+  return <details className="connection-editor">
+    <summary>{title} · {row.unavailable ? 'Недоступно' : labels[row.storage]}</summary>
     <form className="session-dialog-form" onSubmit={event => { event.preventDefault(); void save(event.currentTarget); }}>
       <fieldset className="compatible-fields" disabled={disabled || busy || row.unavailable}>
         <ApiKeyRow name={title} optional={local} busy={busy} hasKey={hasKey} onRemove={form => void save(form, true)} />
@@ -53,5 +54,5 @@ export function ConnectionSettings({ row, disabled, setBusy, onSaved }: {
         {error && <p role="alert">{error}</p>}
       </fieldset>
     </form>
-  </section>;
+  </details>;
 }

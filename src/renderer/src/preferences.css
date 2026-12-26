@@ -1,0 +1,145 @@
+/* Only the active panel scrolls. Keep native dialog and tab focus handling. */
+.settings-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(800px, calc(100% - 32px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
+}
+.settings-dialog > .settings-header {
+  flex: none;
+  padding: 16px 20px;
+}
+.settings-dialog > .settings-tabs {
+  flex: none;
+  margin: 0 20px 16px;
+}
+.settings-dialog > :is([role='tabpanel'], .account-scroll) {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px 20px;
+  scroll-padding: 14px;
+  container-type: inline-size;
+}
+.settings-dialog button:not(.interface-style-options button, .accent-palette button) {
+  border-radius: 9px;
+}
+.settings-dialog :is(.pref-group, .settings-api-card, .settings-api-connections) {
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--background-fill);
+}
+.settings-dialog :is(section.pref-group, .search-options, .settings-api-card:not(fieldset), .appearance-settings fieldset) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+}
+.settings-dialog :is(.account-card, .settings-api-connections fieldset.server-data) {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+}
+.settings-dialog .account-card > * + * { margin-top: 12px; }
+.settings-dialog [role="tabpanel"] > * + * { margin-top: 12px; }
+.settings-dialog .account-card > .pref-group { margin-block: 12px; }
+.settings-dialog .settings-api-connections { margin-top: 12px; }
+.settings-dialog :is(h3, legend:not(.visually-hidden), .whisper-library > summary) {
+  font-weight: 650;
+  font-size: 16px;
+  margin: 0;
+}
+.settings-dialog :is(.pref-group, .settings-api-card, .settings-api-connections) p,
+.settings-dialog .limit-settings small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  opacity: 1;
+}
+.settings-dialog p[role='alert'] { color: var(--text); font-weight: 600; }
+.settings-dialog .pref-group > button { justify-self: start; }
+.settings-dialog summary { cursor: pointer; padding-block: 4px; font-weight: 550; }
+.settings-dialog details[open] > summary { margin-bottom: 8px; }
+.settings-dialog :is(.pref-group, .account-card) > details { margin: 0; }
+.settings-dialog .pref-group details p + p { margin-top: 8px; }
+.settings-dialog .backup-group p { margin-bottom: 8px; }
+.settings-dialog .whisper-library .dictation-model { margin-top: 12px; }
+
+/* Shared field layout: label above the control, paired fields when space permits. */
+.settings-dialog :is(.pref-fields, .dictation-fields) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.settings-dialog :is(.pref-field, .pref-fields label, .search-options > label,
+  .connection-editor label, .pref-group > label:not(.limit-field)) {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.settings-dialog[open] label:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: none;
+  line-height: 21px;
+  cursor: pointer;
+}
+.settings-dialog label > input[type='checkbox'] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  margin: 2px 0;
+  accent-color: var(--accent);
+}
+.settings-dialog input:is([type='number'], [type='text'], [type='email'], [type='password'], :not([type])) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--panel-fill);
+}
+.settings-dialog .limit-field input { width: 132px; font-variant-numeric: tabular-nums; }
+.settings-dialog .limit-field select { max-width: 55%; }
+.settings-dialog .appearance-settings select { justify-self: stretch; }
+.settings-dialog :is(.limit-actions, .appearance-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.settings-dialog :is(.limit-actions, .appearance-actions) button:first-child { margin-right: auto; }
+.settings-dialog .search-options h3:not(:first-child) {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.settings-api-connections > .connection-editor,
+.settings-api-connections > .server-data > :is(section, .connection-editor) {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.settings-api-connections .connection-editor + p { margin: 6px 0; }
+.settings-dialog .connection-editor .compatible-fields { margin-block: 8px; }
+@container (max-width: 520px) {
+  .settings-dialog :is(.pref-fields, .dictation-fields) { grid-template-columns: minmax(0, 1fr); }
+  .settings-dialog .limit-field { flex-direction: column; align-items: stretch; gap: 4px; }
+  .settings-dialog .limit-field :is(select, input) { width: 100%; max-width: 100%; text-align: left; }
+}
+@media (max-height: 480px) {
+  .settings-dialog[open] { display: block; overflow: auto; }
+  .settings-dialog > :is([role='tabpanel'], .account-scroll) { overflow: visible; }
+}

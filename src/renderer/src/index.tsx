@@ -40,6 +40,7 @@ import { AttachmentList } from './attachment-list';
 import { useDictation } from './use-dictation';
 import { DictationPanel, DictationStatistics } from './dictation-settings';
 import './styles.css';
+import './preferences.css';
 
 const settingsTabs = [
   { id: 'appearance', label: 'Внешний вид' },
@@ -745,12 +746,14 @@ function App() {
             <h2 id="account-title">Аккаунт</h2>
             <button type="button" aria-label="Закрыть аккаунт" onClick={() => setAccountView(undefined)}>×</button>
           </header>
+          <div className="account-scroll">
           <AccountSettings recovery={cloudOwner && cloud.hidden.length > 0 ? <details>
             <summary>Скрытые на устройстве ({cloud.hidden.length})</summary>
             {cloud.hidden.map(row => <p key={row.syncKey}>{row.title}{' '}
               <button type="button" onClick={() => cloud.restore(row.syncKey)}>Вернуть в список</button>
             </p>)}
           </details> : null} destination={{ providerId, modelId, target: backgroundId || modelId, name: connections.find(row => row.id === providerId)?.name ?? providerId }} chats={data?.sessions.filter(chat => data.projects.some(p => p.id === chat.projectId)) ?? []} onUser={setAccount} current={session} onImport={history.openCopy} />
+          </div>
         </>}
       </Dialog>
 
@@ -812,7 +815,7 @@ function App() {
                 : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.models.length}`
                 : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
               {settingsTab === 'api' && activeProfile && settings && <>
-                <label>Вспомогательная модель для названий сессий
+                <label className="pref-field">Модель для названий чатов
                   <select value={backgroundId} disabled={apiDisabled || (!catalog.length && !backgroundId)}
                     onChange={event => void selectBackgroundModel(event.currentTarget.value)}>
                     <option value="">Использовать текущую модель</option>

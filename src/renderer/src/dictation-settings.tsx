@@ -105,19 +105,23 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
   const phase = runtime?.phase === 'unloaded' && dictation.phase === 'transcribing' ? 'recognizing' : runtime?.phase;
   return <section id="settings-panel-dictation" role="tabpanel" aria-labelledby="settings-tab-dictation" hidden={!visible}>
     <div className="settings-api-card dictation-settings">
+      <h3>Диктовка и загрузка Whisper</h3>
       <label className="dictation-check"><input type="checkbox" checked={value.enabled}
         onChange={(event) => onChange({ ...value, enabled: event.currentTarget.checked })} /> Включить диктовку</label>
       <label className="dictation-check"><input type="checkbox" checked={value.keepLoaded} disabled={!value.enabled}
         aria-describedby="whisper-keep-description" onChange={({ currentTarget: { checked } }) => onChange({ ...value, keepLoaded: checked, preloadOnStartup: checked && value.preloadOnStartup })} /> Не выгружать Whisper до закрытия Amadeus</label>
       <label className="dictation-check"><input type="checkbox" checked={value.preloadOnStartup} disabled={!value.enabled}
         aria-describedby="whisper-keep-description" onChange={({ currentTarget: { checked } }) => onChange({ ...value, preloadOnStartup: checked, keepLoaded: checked || value.keepLoaded })} /> Загружать Whisper при запуске Amadeus</label>
-      <p id="whisper-keep-description">При автозагрузке выбранная модель загружается в фоне до первой диктовки. Автозагрузка включает удержание модели в оперативной памяти или видеопамяти.</p>
+      <p id="whisper-keep-description">Автозагрузка удерживает модель в оперативной памяти или видеопамяти до закрытия приложения.</p>
       <div className="dictation-actions">
         <p role="status">Whisper: {phase ? runtimeLabels[phase] : 'Проверяем состояние…'}{runtime?.model ? ` · ${whisperModels[runtime.model].name}` : ''}.</p>
         <button type="button" disabled={!runtime || ['unloaded', 'unloading', 'error'].includes(runtime.phase)}
           onClick={() => void window.amadeus.unloadWhisper().catch(showError)}>Выгрузить из памяти</button>
       </div>
       {!dictation.available && <p>Движок диктовки не подготовлен для этой сборки.</p>}
+    </div>
+    <div className="settings-api-card dictation-settings">
+      <h3>Распознавание</h3>
       <div className="dictation-fields">
         <label>Устройство<select value={value.device} onChange={(event) => onChange({ ...value, device: event.currentTarget.value as DictationSettings['device'] })}>
           <option value="auto">Автоматически (рекомендуется)</option><option value="cpu">Процессор (CPU)</option><option value="vulkan">Видеокарта (Vulkan)</option>
@@ -188,8 +192,8 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
         <DictationStatistics stats={stats} /><p className="chat-text">{text || 'Речь не распознана.'}</p>
       </div>)}
     </div>
-    <div className="settings-api-card dictation-settings">
-      <h3>Модели Whisper</h3>
+    <details className="pref-group whisper-library">
+      <summary>Модели Whisper · установка и удаление</summary>
       <p>Все модели многоязычные. Требования к памяти приблизительны (RAM на CPU, VRAM на Vulkan).</p>
       {installed && modelIdSchema.options.map((id) => {
         const model = whisperModels[id];
@@ -210,6 +214,6 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
             {percent}% · {size(currentProgress?.received ?? 0)} из {size(model.bytes)} · {size(currentProgress?.bytesPerSecond ?? 0)}/с</div>}
         </div>;
       })}
-    </div>
+    </details>
   </section>;
 }

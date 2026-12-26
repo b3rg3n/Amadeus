@@ -18,7 +18,7 @@ export function SearchSettings({ rows, value, change, disabled }: {
     change(next);
   }
   const keyState = rows.find(row => row.slot === 'plusvibe')?.storage;
-  return <div className="settings-api-card">
+  return <div className="pref-group search-options">
     <h3>Веб-поиск в режимах «Чат» и «Агент»</h3>
     <label>Поисковый движок
       <select disabled={disabled} value={engine} onChange={event => save({ ...value,
@@ -31,16 +31,18 @@ export function SearchSettings({ rows, value, change, disabled }: {
       </select>
     </label>
     {engine !== 'off' && <>
+      <div className="pref-fields">
       {(['queries', 'results'] as const).map(field => {
         const limits = value.limits[engine] ?? DEFAULT_SEARCH;
         return <label key={field}>
-          {field === 'queries' ? 'Максимум поисков на сообщение' : 'Максимум результатов одного поиска'}
+          {field === 'queries' ? 'Поисков на сообщение' : 'Результатов на поиск'}
           <select disabled={disabled} value={limits[field]} onChange={event => save({ ...value,
             limits: { ...value.limits, [engine]: { ...limits, [field]: Number(event.target.value) } } })}>
             {Array.from({ length: SEARCH_MAX[field] }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
           </select>
         </label>;
       })}
+      </div>
       <p>Модель решает, когда искать. Лимиты сохраняются отдельно для каждого варианта поиска. Сервис может вернуть меньше результатов.</p>
       {engine === 'amadeus'
         ? <p>Нужен вход в Amadeus. Поисковая фраза даже из локального чата передаётся через сервер Amadeus в Bing и DuckDuckGo. До 20 запросов в минуту.</p>
