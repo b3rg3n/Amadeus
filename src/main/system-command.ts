@@ -1,4 +1,4 @@
-import { runMacTerminal } from './mac-terminal';
+import { runUnixTerminal } from './mac-terminal';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -15,7 +15,7 @@ export const systemCommandTool = {
   },
 };
 
-export const projectShell = process.platform === 'darwin' ? 'macOS zsh' : process.platform === 'win32' ? 'Windows PowerShell' : null;
+export const projectShell = process.platform === 'darwin' ? 'macOS zsh' : process.platform === 'win32' ? 'Windows PowerShell' : process.platform === 'linux' ? 'Linux Bash' : null;
 export const projectCommandSchema = z.strictObject({ command: z.string().trim().min(1).max(2000).refine((command) => !command.includes('\0')) });
 export const projectCommandTool = {
   type: 'function' as const,
@@ -40,7 +40,7 @@ export async function runSystemCommand(command: SystemCommand, signal: AbortSign
 }
 
 export async function runProjectCommand(command: string, cwd: string, signal: AbortSignal) {
-  if (process.platform === 'darwin') return runMacTerminal(projectCommandSchema.shape.command.parse(command), cwd, signal);
+  if (process.platform === 'darwin' || process.platform === 'linux') return runUnixTerminal(projectCommandSchema.shape.command.parse(command), cwd, signal);
   if (!projectShell) throw new Error('Терминал недоступен.');
   signal.throwIfAborted();
   const executable = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');

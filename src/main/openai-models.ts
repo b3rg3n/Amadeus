@@ -12,6 +12,8 @@ const catalogSchema = z.object({
     architecture: z.object({ input_modalities: z.array(z.string()) }).optional().catch(undefined),
     context_length: limit, context_window: limit, max_context: limit,
     supported_parameters: z.array(z.string()).optional().catch(undefined),
+    vision: capability,
+    reasoning_efforts: z.array(z.string()).optional().catch(undefined),
     capabilities: z.object({ ...commonCapabilities, tools: capability }).optional().catch(undefined),
   })),
 });
@@ -63,7 +65,7 @@ export async function listPlusVibeModels(apiKey: string | undefined, fetchReques
   return listOpenAIModels(PLUSVIBE_PROFILE.baseURL, apiKey, 'plusvibe', fetchRequest, includePublicCapabilities);
 }
 
-export async function listOpenAIModels(baseURL: string, key: string | null | undefined, format: 'compatible' | 'plusvibe' | 'polza' = 'compatible', fetchRequest = globalThis.fetch, includePublicCapabilities = false): Promise<ModelCatalogResult> {
+export async function listOpenAIModels(baseURL: string, key: string | null | undefined, format: 'compatible' | 'plusvibe' | 'polza' | 'refuseless' = 'compatible', fetchRequest = globalThis.fetch, includePublicCapabilities = false): Promise<ModelCatalogResult> {
   if (key === undefined) return { ok: false, reason: 'no-key' };
   const plusVibe = format === 'plusvibe';
   const client = createOpenAIClient(baseURL, key, 15_000, fetchRequest);
@@ -75,7 +77,8 @@ export async function listOpenAIModels(baseURL: string, key: string | null | und
       return { ok: false, reason: 'unavailable' };
     }
 
-    const models = catalog.data.data.filter((model) => format === 'compatible' || model.type === 'chat');
+    const refuseless = format === 'refuseless';
+    const models = catalog.data.data.filter((model) => refuseless || format === 'compatible' || model.type === 'chat');
     const byId = new Map<string, ModelInfo>();
     for (const model of models) {
       const caps = model.capabilities;
@@ -84,7 +87,10 @@ export async function listOpenAIModels(baseURL: string, key: string | null | und
         id: model.id, name: model.name ?? model.id,
         contextWindow: model.context_length ?? model.context_window ?? model.max_context,
         maxOutputTokens: model.max_output_tokens ?? model.max_completion_tokens ?? model.top_provider?.max_completion_tokens,
-        capabilities: {
+        capabilities: refuseless ? {
+          tools: true, streaming: true, vision: model.vision,
+          reasoning: model.reasoning_efforts?.some(level => level !== 'off'),
+        } : {
           tools: caps?.tool_calling ?? caps?.tools ?? params?.includes('tools'),
           vision: caps?.vision ?? model.architecture?.input_modalities.includes('image'),
           reasoning: caps?.reasoning ?? (params?.some(p => p === 'reasoning' || p === 'reasoning_effort') || undefined),

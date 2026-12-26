@@ -36,6 +36,10 @@ export function latestWindowsVersion(releases: Release[]) {
 }
 
 export async function previewVersion() {
+  return latestWindowsVersion(await githubReleases());
+}
+
+export async function githubReleases(): Promise<Release[]> {
   const response = await fetch('https://api.github.com/repos/b3rg3n/Amadeus/releases?per_page=100', {
     signal: AbortSignal.timeout(15000),
     cache: 'no-store',
@@ -43,7 +47,7 @@ export async function previewVersion() {
   if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0'))
     throw Error('ERR_RELEASE_RATE_LIMIT');
   if (!response.ok) throw Error(`GitHub releases: ${response.status}`);
-  return latestWindowsVersion(await response.json());
+  return response.json();
 }
 
 export function windowsFeed(version: string) {

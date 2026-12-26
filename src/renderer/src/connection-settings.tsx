@@ -21,7 +21,8 @@ export function ConnectionSettings({ row, disabled, setBusy, onSaved }: {
     if (disabled || busy || row.unavailable) return;
     const data = new FormData(form);
     const key = remove ? null : String(data.get('key') ?? '').trim();
-    const fields = local ? { previousId: row.id, name: String(data.get('name')), baseURL: String(data.get('baseURL')) } : {};
+    const fields = local ? { previousId: row.id, name: String(data.get('name')), baseURL: String(data.get('baseURL')) }
+      : {};
     if (local && !remove) {
       const parsed = saveCompatibleSchema.safeParse({ name: fields.name, baseURL: fields.baseURL,
         apiType: 'lm-studio', useKey: hasKey || !!key, key: key || undefined });
@@ -49,7 +50,11 @@ export function ConnectionSettings({ row, disabled, setBusy, onSaved }: {
           {row.replace && <label><input type="checkbox" required /> Заменить профиль «{row.replace}» и его ключ на LM Studio</label>}
           <p>Запустите сервер LM Studio. Появятся только загруженные чат-модели.</p>
           {hasKey && <p>Оставьте поле пустым, чтобы сохранить ключ для прежнего адреса.</p>}
+
         </> : <p>Адрес API: <code>{row.baseURL}</code></p>}
+        {row.slot === 'zai-coding' && <p role="alert">Amadeus не входит в список поддерживаемых клиентов Coding Plan. Используйте только с разрешения Z.AI. Автоперехода на платный API нет.</p>}
+        {row.slot === 'zai' && <p>Оплата по тарифам API, не из подписки Coding Plan.</p>}
+        {(row.slot === 'zai' || row.slot === 'zai-coding') && <p>Список GLM встроенный. Доступ к модели и ключ проверяются при запросе.</p>}
         {row.unavailable ? <p role="alert">Не удалось прочитать настройки подключения.</p> : !row.replace && <p role="status">{labels[row.storage]}</p>}
         {error && <p role="alert">{error}</p>}
       </fieldset>

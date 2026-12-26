@@ -83,6 +83,7 @@ import { generationsQuerySchema } from '../shared/generations';
 import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { allowsProjectTools } from '../shared/model-catalog';
 import { PolzaStore } from './polza-store';
+import { extraConnections } from './providers/extra';
 import { connectionSettings } from './providers/connections';
 import { CompatibleProfileStore } from './compatible-profile-store';
 
@@ -106,7 +107,8 @@ app.whenReady().then(async () => {
   const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
   const polza = new PolzaStore(app.getPath('userData'), encryption);
   const searchEngines = { duckduckgo: duckDuckGoSearch, plusvibe: plusVibeSearch(() => plusVibe.loadKey()) };
-  const providers = createProviders(plusVibe, polza, compatible);
+  const extras = extraConnections(app.getPath('userData'), encryption);
+  const providers = createProviders(plusVibe, polza, compatible, extras.map(extra => extra.provider));
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
@@ -126,7 +128,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
   const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
   const window = new BrowserWindow({
-    icon: join(app.getAppPath(), 'build/icon.ico'),
+    icon: join(app.getAppPath(), process.platform === 'linux' ? 'build/linux.png' : 'build/icon.ico'),
     title: 'Amadeus',
     width: Math.min(1024, screenWidth),
     height: Math.min(700, screenHeight),
@@ -293,7 +295,7 @@ app.whenReady().then(async () => {
     if (!id) return providers.invalidateProfile();
     providers.invalidate(id);
     keyChanged(id);
-  });
+  }, extras);
   ipcMain.handle(CONNECTIONS_CHANNEL, event => {
     assertTrustedSender(event);
     return connections.list();
@@ -461,10 +463,17 @@ app.whenReady().then(async () => {
     try { return existsSync(channelFile) && readFileSync(channelFile, 'utf8') === 'rc' ? 'rc' : 'stable'; }
     catch { return 'stable'; }
   }
-  const updater = app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
-    ? (await import('./updates')).updates((await import('electron-updater')).default.autoUpdater, state => {
-      if (canSendEvent()) webContents.send('amadeus:update-state', state);
-    }, readChannel(), channel => writeFileSync(channelFile, channel)) : null;
+  const { packageTarget, packageUpdates } = await import('./package-updates');
+  const target = app.isPackaged && packageTarget(process.platform, process.arch);
+  const notify = (state: import('../shared/amadeus').UpdateState) => {
+    if (canSendEvent()) webContents.send('amadeus:update-state', state);
+  };
+  const saveChannel = (channel: string) => writeFileSync(channelFile, channel);
+  const windowsUpdater = app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
+    ? (await import('./updates')).updates((await import('electron-updater')).default.autoUpdater, notify, readChannel(), saveChannel) : null;
+  const packages = target ? packageUpdates(target, app.getVersion(), join(app.getPath('downloads'), 'Amadeus'),
+    notify, readChannel(), saveChannel) : null;
+  const updater = windowsUpdater ?? packages;
   ipcMain.handle('amadeus:diagnostics', event => {
     assertTrustedSender(event);
     const metrics = app.getAppMetrics();
@@ -494,6 +503,23 @@ app.whenReady().then(async () => {
       confirmingUpdate = true;
       try {
         const busy = preparing || chat.running;
+        if (packages && !busy) {
+          const mac = process.platform === 'darwin';
+          const result = await withNativeDialog(() => dialog.showMessageBox(window, {
+            message: `Открыть ${mac ? 'DMG' : 'DEB'} Amadeus ${packages.current().version} и выйти?`,
+            detail: mac ? 'После выхода перетащи Amadeus в «Программы» с заменой. Сборка без подписи Developer ID.'
+              : 'Подтверди обновление в системном установщике. Если он не откроется, пакет лежит в Загрузки → Amadeus. После установки запусти приложение снова.',
+            buttons: ['Позже', 'Открыть и выйти'], defaultId: 0, cancelId: 0,
+          }));
+          if (result.response === 1 && !quitting && !preparing && !chat.running) {
+            const opened = await packages.install(async path => {
+              if (quitting || preparing || chat.running) throw Error('Busy');
+              if (await shell.openPath(path)) shell.showItemInFolder(path);
+            });
+            if (opened && !quitting && !preparing && !chat.running) app.quit();
+          }
+          return { ...packages.current(), channel: packages.channel() };
+        }
         const result = await withNativeDialog(() => dialog.showMessageBox(window, {
           message: busy ? 'Дождись завершения ответа.' : `Установить Amadeus ${updater.current().version}?`,
           detail: busy ? 'После этого можно будет обновить приложение.' : 'Amadeus закроется и запустится снова. Заверши диктовку и дождись окончания передачи файлов. Если ты запускаешь распакованную сборку, будет установлена отдельная версия.',
@@ -542,8 +568,8 @@ app.whenReady().then(async () => {
     void Promise.allSettled([dictation.dispose(), whisperModels.cancel(), interruptChat()]).then(results => {
       quitReady = true;
       if (results[2].status === 'rejected') notifyHistoryError();
-      if (installing && updater) {
-        if (results.every(result => result.status === 'fulfilled')) updater.install();
+      if (installing && windowsUpdater) {
+        if (results.every(result => result.status === 'fulfilled')) windowsUpdater.install();
         else dialog.showErrorBox('Amadeus', 'Не удалось штатно завершить работу. Обновление отменено.');
       }
       app.quit();

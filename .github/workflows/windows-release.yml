@@ -144,6 +144,23 @@ jobs:
           sha256sum "$exe" > SHA256SUMS.txt
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
             --title "Amadeus $version — Windows x64" --notes 'Тестовая версия. Перед установкой сделайте резервную копию чатов. Канал OTA: Настройки → Дополнительно → Тестовый (RC).' "$exe" "$exe.blockmap" latest.yml SHA256SUMS.txt
+      - name: Verify public RC feed and downloadable manifest
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          exe="Amadeus-Setup-${tag#windows-v}-x64.exe"
+          for delay in 0 10 20 40 60; do
+            sleep "$delay"
+            if curl -fsSL --max-time 20 "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" -o releases.json &&
+              jq -e --arg tag "$tag" --arg exe "$exe" 'any(.[]; .tag_name == $tag and .prerelease and (.draft | not) and
+                (([$exe, ($exe + ".blockmap"), "latest.yml"] - [.assets[] | select(.size > 0) | .name]) == []))' releases.json &&
+              curl -fsSL --max-time 20 "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/latest.yml" -o public.yml &&
+              cmp latest.yml public.yml; then
+              echo "Windows OTA verified: [$tag](https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo '::error::Release created but public Windows OTA verification failed'; exit 1
   release:
     needs: [prepare, build]
     if: >-

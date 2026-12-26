@@ -46,7 +46,7 @@ export function Billing({ providerId, owner }: { providerId: string; owner?: str
 
   if (!update) return null;
   const { snapshot, display: { header, name, rows, description, currency } } = update;
-  const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 4 });
+  const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: currency === 'USD' ? 6 : 4 });
 
   const readings = snapshot?.readings ?? {};
   const updatedAt = Math.max(0, ...Object.values(readings).map((reading) => reading.updatedAt));

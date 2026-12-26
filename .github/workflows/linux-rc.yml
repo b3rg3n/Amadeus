@@ -1,0 +1,70 @@
+name: Linux RC
+on:
+  push:
+    tags: ['linux-v*-rc*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check release tag
+        if: github.event_name == 'push'
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "linux-v$version" ]]
+      - run: npm ci
+      - run: npm run check
+      - run: npm run dist:linux
+      - name: Verify DEB and generate checksum
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          cd dist
+          deb="Amadeus-$version-linux-amd64.deb"
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test "$(dpkg-deb -f "$deb" Package)" = amadeus
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/verify"
+          test -s "$RUNNER_TEMP/verify/opt/Amadeus/resources/app.asar"
+          sha256sum "$deb" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linux-amd64
+          path: |
+            dist/*-linux-amd64.deb
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Linux-amd64
+      - name: Publish Linux preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=${GITHUB_REF_NAME#linux-v}
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
+            --title "Amadeus $version — Linux" \
+            --notes 'Тестовая сборка для Ubuntu x64. Терминал агента — Bash. Обновления через системный установщик DEB. Без локальной диктовки Whisper.' \
+            "Amadeus-$version-linux-amd64.deb" SHA256SUMS.txt

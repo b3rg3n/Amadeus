@@ -1,8 +1,9 @@
 {
   "name": "amadeus",
   "productName": "Amadeus",
+  "homepage": "https://github.com/b3rg3n/Amadeus",
   "description": "Настольное приложение для чата и работы с проектами через OpenAI-совместимые API",
-  "version": "1.0.0-rc13",
+  "version": "1.0.0-rc14",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
@@ -12,6 +13,7 @@
     "prepare:whisper": "pwsh -NoProfile -File scripts/prepare-whisper.ps1",
     "prepare:whisper:vulkan": "pwsh -NoProfile -File scripts/build-whisper-vulkan.ps1",
     "dist:win": "npm run prepare:whisper && npm run prepare:whisper:vulkan && npm run build && electron-builder --win nsis --x64 --publish never",
+    "dist:linux": "npm run build && electron-builder --linux deb --x64 --publish never",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "check": "npm run typecheck && npm run test -- --run"
@@ -22,8 +24,30 @@
       "out/main/**",
       "out/preload/**",
       "out/renderer/**",
-      "build/icon.ico"
+      "build/icon.ico",
+      "build/linux.png"
     ],
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2t64 | libasound2"
+      ]
+    },
+    "linux": {
+      "icon": "build/linux.png",
+      "target": "deb",
+      "category": "Development",
+      "maintainer": "Amadeus <b3rg3n@users.noreply.github.com>",
+      "artifactName": "Amadeus-${version}-linux-${arch}.${ext}"
+    },
     "mac": {
       "target": "dmg",
       "extendInfo": {

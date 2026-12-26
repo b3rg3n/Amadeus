@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 
-export function runMacTerminal(command: string, cwd: string, signal: AbortSignal) {
+export function runUnixTerminal(command: string, cwd: string, signal: AbortSignal) {
   signal.throwIfAborted();
   // Finder doesn't normally inherit the user's interactive Homebrew PATH.
   const path = [...new Set([...(process.env.PATH ?? '').split(':').filter(p => p.startsWith('/')),
     '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':');
   return new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn('/bin/zsh', ['-f', '-c', command], {
+    const linux = process.platform === 'linux';
+    const child = spawn(linux ? '/bin/bash' : '/bin/zsh', linux ? ['--noprofile', '--norc', '-c', command] : ['-f', '-c', command], {
       cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: path },
     });
     let done = false;

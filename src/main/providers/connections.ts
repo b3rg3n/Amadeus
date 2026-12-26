@@ -30,6 +30,7 @@ export function connectionSettings(
   polza: Pick<PolzaStore, 'loadStorage' | 'save' | 'remove'>,
   compatible: Pick<CompatibleProfileStore, 'load' | 'save'>,
   changed: (id?: string) => void,
+  extras: import('./extra').ExtraConnection[] = [],
 ) {
   const fixed = [
     {
@@ -55,11 +56,17 @@ export function connectionSettings(
     };
   }
   return {
-    list: () => Promise.all([...fixed.map(cloudRow), compatible.load().then(localRow, () => ({ ...localRow(), unavailable: true }))]),
+    list: () => Promise.all([...fixed.map(cloudRow), ...extras.map(extra => extra.row()), compatible.load().then(localRow, () => ({ ...localRow(), unavailable: true }))]),
     async save(input: unknown): Promise<ConnectionProfile> {
       const result = change.safeParse(input);
       if (!result.success) throw new Error('Некорректные настройки подключения');
       const { slot, key, previousId, name, baseURL } = result.data;
+      const extra = extras.find(item => item.slot === slot);
+      if (extra) {
+        await extra.write(result.data);
+        changed(extra.provider.id);
+        return extra.row();
+      }
       const adapter = fixed.find(item => item.slot === slot);
       if (adapter) {
         if (key === '' || name !== undefined || baseURL !== undefined || previousId !== undefined) throw new Error('Ожидался только ключ');

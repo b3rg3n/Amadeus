@@ -2,7 +2,7 @@ import type { AppUpdater } from 'electron-updater';
 import type { UpdateState } from '../shared/amadeus';
 
 // Keep raw HTTP errors (including signed URLs and response bodies) out of IPC.
-function reason(error: unknown): NonNullable<UpdateState['reason']> {
+export function reason(error: unknown): NonNullable<UpdateState['reason']> {
   const { code, statusCode, message } = (error ?? {}) as NodeJS.ErrnoException & { statusCode?: number };
   const text = `${code ?? ''} ${String(message ?? error).slice(0, 500)}`;
   if (text.includes('ERR_RELEASE_RATE_LIMIT')) return 'rateLimit';

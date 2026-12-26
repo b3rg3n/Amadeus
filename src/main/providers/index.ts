@@ -18,6 +18,7 @@ export function createProviders(
   plusVibe: Pick<PlusVibeKeyStore, 'loadKey'>,
   polza: Pick<PolzaStore, 'credentials'>,
   compatible: Pick<CompatibleProfileStore, 'load' | 'credentials'>,
+  extras: AIProvider[] = [],
 ) {
   const external = plusVibeSearch(() => plusVibe.loadKey());
   const fixed: AIProvider[] = [
@@ -62,7 +63,7 @@ export function createProviders(
       listModels: ({ baseURL, key }) => listOpenAIModels(baseURL, key, 'polza'),
     },
   ];
-  return new ProviderRegistry(fixed, async () => {
+  return new ProviderRegistry([...fixed, ...extras], async () => {
     const profile = await compatible.load();
     if (!profile) return undefined;
     const { id, apiType } = profile;

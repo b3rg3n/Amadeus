@@ -86,5 +86,5 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
             --title "Amadeus $version — macOS" \
-            --notes 'Apple Silicon: arm64. Intel: x64. Тестовые сборки без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. Локальная диктовка Whisper Base Q5_1: Metal или CPU на Apple Silicon, CPU на Intel. Требуется разрешение на микрофон. OTA для macOS пока нет.' \
+            --notes 'Apple Silicon: arm64. Intel: x64. Тестовые сборки без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. Локальная диктовка Whisper Base Q5_1: Metal или CPU на Apple Silicon, CPU на Intel. Требуется разрешение на микрофон. Обновления через загрузку DMG в приложении и ручную замену Amadeus в Applications.' \
             "${files[@]}" SHA256SUMS.txt
