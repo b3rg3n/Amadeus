@@ -280,6 +280,40 @@ it('keeps memory opt-in per owner, refreshes after save and clears on logout', a
   expect(next.memory()).toBe('');
 });
 
+it('keeps local pins per account without turning on memory or calling the provider', async () => {
+  const { call, store, owner, profile } = await syncFixture();
+  const input = { action: 'fact-filter', owner, selective: true, pins: ['Язык'] };
+  const before = fetchApi.mock.calls.length;
+  await call(input);
+  await call({ ...input, owner: randomUUID(), pins: [] });
+  expect(fetchApi.mock.calls.length).toBe(before);
+  expect(call.memory()).toBe('');
+  const next = createAccount(true, store);
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile());
+  expect((await next({ action: 'me' })).memory?.filter).toEqual({ selective: true, pins: ['Язык'] });
+  await next({ action: 'forget' });
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(profile(randomUUID()));
+  await next({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  expect(next.factFilter()).toEqual({ selective: false, pins: [] });
+});
+
+it('filters even small profiles only on opt-in, matching words and prioritizing pins', () => {
+  const request = { sessionId: randomUUID(), runId: randomUUID(), modelId: 'm',
+    messages: [{ role: 'user' as const, content: 'Как работает AMADEUS?' }] };
+  const facts = factContext({ Город: 'Москва', Проект: 'Amadeus', Язык: 'русский' });
+  const filter = { selective: true, pins: ['Язык'] };
+  expect(relevantFacts(facts, 'дальше')).toBe(facts);
+  expect(relevantFacts(facts, 'Что дальше?', { ...filter, pins: [] })).toBe('');
+  for (const mode of ['agent', 'chat'] as const) {
+    const result = withFacts(request, facts, mode, undefined, filter).messages[0].content;
+    expect(result).toContain('{"Язык":"русский","Проект":"Amadeus"}');
+    expect(result).not.toContain('Москва');
+    expect(withFacts(request, '', mode, undefined, filter)).toBe(request);
+  }
+  const large = factContext({ Проект: 'x'.repeat(8180), Язык: 'русский' });
+  expect(relevantFacts(large, 'проект', filter)).toBe('{"Язык":"русский"}');
+});
+
 async function syncFixture() {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const store = new WorkspaceStore(dir, vi.fn());

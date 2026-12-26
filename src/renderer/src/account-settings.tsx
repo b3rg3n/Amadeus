@@ -139,7 +139,9 @@ export function AccountSettings({ recovery, onUser, chats, destination, ...props
           {!!state.sync.pending && <p role="status">Чатов в очереди: {state.sync.pending}. Повторим отправку автоматически. Отключение очистит очередь.</p>}
           {state.sync.error && <p role="alert">{state.sync.error}</p>}
         </>}
-        <ServerData {...props} key={user.email} send={request => run({ action: 'data', request })} />
+        <ServerData {...props} key={user.email} send={request => run({ action: 'data', request })}
+          selection={state.sync && state.memory?.filter ? { filter: state.memory.filter, enabled: state.memory.enabled,
+            update: filter => void run({ action: 'fact-filter', owner: state.sync!.owner, ...filter }) } : undefined} />
         <button onClick={() => run({ action: 'sessions' })}>Активные сессии</button>
         {state.sessions?.map(s => <p key={s.createdAt}>
           {s.current ? 'Это устройство' : 'Другая сессия'} · {new Date(s.createdAt).toLocaleString()} — {new Date(s.expiresAt).toLocaleString()}

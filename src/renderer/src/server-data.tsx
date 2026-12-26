@@ -6,18 +6,44 @@ type Send = (request: DataCommand) => Promise<AccountData | undefined>;
 type Page = { target: Target; title: string; offset: number; items: Row[]; locked: boolean };
 const tabs = { sessions: 'Чаты', providers: 'Провайдеры' } as const;
 
-function FactEditor({ facts }: Pick<ProfileFields, 'facts'>) {
+import { relevantFacts, type FactFilter } from '../../shared/fact-selection';
+
+type SelectionProps = { selection?: { filter: FactFilter; enabled: boolean; update: (next: FactFilter) => void } };
+
+function FactEditor({ facts, selection }: Pick<ProfileFields, 'facts'> & SelectionProps) {
+  const [search, setSearch] = useState('');
+  const [example, setExample] = useState('');
+  const query = search.toLowerCase().trim();
+  const pins = selection?.filter.pins ?? [];
+  const preview = selection?.enabled && example.trim() ? relevantFacts(JSON.stringify(Object.fromEntries(
+    Object.entries(facts).filter(([, value]) => value.trim()))), example, selection.filter) : '';
   const [rows, setRows] = useState(() => Object.entries(facts).map(([key, value], id) => ({ key, value, id })));
   return <>
     <h4>Память · {rows.length} из 500</h4>
     <p>Добавляй факты вручную. Изменения и удаления вступят в силу после сохранения профиля на сервере.</p>
-    {rows.map(row => <div key={row.id}>
-      <label>Что запомнить<input name="factKey" required maxLength={256} placeholder="Город" defaultValue={row.key} /></label>
-      <label>Значение<textarea name="factValue" rows={2} maxLength={8192} placeholder="Москва" defaultValue={row.value} /></label>
+    {selection && <>
+      <label><input type="checkbox" checked={selection.filter.selective}
+        onChange={e => selection.update({ ...selection.filter, selective: e.target.checked })} /> Экономный режим: только закреплённые факты и совпадения по словам</label>
+      <p>Фильтр и закрепления по названию действуют сразу, только на этом устройстве. Приоритет у закреплённых, общий лимит — 8192 символа. Подбор по словам может пропустить нужное. Фоновый анализ не меняется.</p>
+      {pins.length > 0 && <details><summary>Закреплено: {pins.length}</summary>
+        {pins.map(key => <button key={key} type="button" onClick={() => selection.update({ ...selection.filter, pins: pins.filter(k => k !== key) })}>Открепить: {key}</button>)}
+      </details>}
+      {selection.enabled ? <details><summary>Проверить подбор без отправки</summary>
+        <label>Пример сообщения для сохранённого профиля<textarea rows={2} value={example} onChange={e => setExample(e.target.value)} /></label>
+        {example.trim() && <p style={{ overflowWrap: 'anywhere' }}>{preview ? `${preview.length} символов · ${preview}` : 'Ни один факт не выбран.'}</p>}
+      </details> : <p>Передача памяти выключена.</p>}
+    </>}
+    <label>Поиск по названию и значению<input type="search" value={search} onChange={e => setSearch(e.target.value)}
+      onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} /></label>
+    {rows.map(row => <div key={row.id} style={query && row.key.trim() && !`${row.key} ${row.value}`.toLowerCase().includes(query) ? { display: 'none' } : undefined}>
+      <label>Что запомнить<input name="factKey" required maxLength={256} placeholder="Город" defaultValue={row.key} onBlur={e => { const text = e.currentTarget.value; setRows(prev => prev.map(r => r.id === row.id ? { ...r, key: text } : r)); }} /></label>
+      <label>Значение<textarea name="factValue" rows={2} maxLength={8192} placeholder="Москва" defaultValue={row.value} onBlur={e => { const text = e.currentTarget.value; setRows(prev => prev.map(r => r.id === row.id ? { ...r, value: text } : r)); }} /></label>
+      {selection && Object.hasOwn(facts, row.key) && <button type="button" onClick={() => selection.update({ ...selection.filter,
+        pins: pins.includes(row.key) ? pins.filter(k => k !== row.key) : [...pins, row.key] })}>{pins.includes(row.key) ? 'Открепить' : 'Закрепить'}</button>}
       <button type="button" onClick={() => setRows(rows.filter(item => item.id !== row.id))}>Удалить факт</button>
     </div>)}
-    <button type="button" disabled={rows.length >= 500} onClick={() => setRows([...rows,
-      { key: '', value: '', id: (rows.at(-1)?.id ?? -1) + 1 }])}>+ Добавить факт</button>
+    <button type="button" disabled={rows.length >= 500} onClick={() => { setSearch(''); setRows([...rows,
+      { key: '', value: '', id: (rows.at(-1)?.id ?? -1) + 1 }]); }}>+ Добавить факт</button>
   </>;
 }
 
@@ -26,7 +52,7 @@ export type TransferProps = {
   onImport: (session: import('../../shared/workspace').Session) => Promise<boolean>;
 };
 
-export function ServerData({ send, current, onImport }: TransferProps & { send: Send }) {
+export function ServerData({ send, current, onImport, selection }: TransferProps & SelectionProps & { send: Send }) {
   const [profile, setProfile] = useState<ProfileFields>();
   const [page, setPage] = useState<Page>();
   const [edit, setEdit] = useState<Row | 'new'>();
@@ -93,7 +119,7 @@ export function ServerData({ send, current, onImport }: TransferProps & { send: 
     }}>
       <label>Имя<input name="name" required maxLength={80} defaultValue={profile.name} /></label>
       <label>Системный промпт<textarea name="prompt" rows={5} maxLength={65536} defaultValue={profile.systemPrompt} /></label>
-      <FactEditor facts={profile.facts} />
+      <FactEditor selection={selection} facts={profile.facts} />
       <button>Сохранить профиль на сервере</button>
     </form>}
     {page && kind && <>

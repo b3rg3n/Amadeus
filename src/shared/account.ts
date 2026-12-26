@@ -11,6 +11,7 @@ export type HistoryFact = z.infer<typeof fact>;
 export const historyRequest = z.object({ action: z.literal('history-facts'), owner: z.uuid(), providerId: z.string().min(1), modelId: z.string().min(1), target: z.string().min(1), messages: z.array(z.string().min(1).max(4096)).min(1).max(40).refine(items => JSON.stringify(items).length <= 6000) });
 export const command = z.discriminatedUnion('action', [
   historyRequest, summaryRequest,
+  z.object({ action: z.literal('fact-filter'), owner: z.uuid(), selective: z.boolean(), pins: z.array(z.string().min(1).max(256)).max(500) }),
   z.object({action:z.literal('media-progress'), owner:z.uuid()}),
   z.object({ action: z.literal('remember-history'), owner: z.uuid(), items: z.array(fact).min(1).max(500) }),
   z.object({ action: z.literal('remember'), owner: z.uuid(), key: z.string().min(1).max(256), value: z.string().min(1).max(240), previous: z.string().max(8192).optional() }),
@@ -34,7 +35,7 @@ export type AccountState = {
   remembered?: boolean;
   summary?: Notes;
   candidates?: HistoryFact[];
-  memory?: { promptEnabled?: boolean; smart: boolean; enabled: boolean; error?: string };
+  memory?: { filter?: { selective: boolean; pins: string[] }; promptEnabled?: boolean; smart: boolean; enabled: boolean; error?: string };
   batchResult?: 'saved' | 'changed' | 'conflict' | 'invalid';
   sync?: { owner: string; enabled: boolean; pending: number; error?: string; tracked: Record<string, string> };
   mediaProgress?: { current: number; total: number };

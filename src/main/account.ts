@@ -44,6 +44,20 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   let syncError: string | undefined;
 
   let smart = false;
+  const filterFile = () => `${file}.${owner}.fact-filter.json`;
+  let filter: import('../shared/fact-selection').FactFilter = { selective: false, pins: [] };
+  function loadFilter() {
+    filter = { selective: false, pins: [] };
+    if (!owner || !existsSync(filterFile())) return;
+    try {
+      const saved = command.parse(JSON.parse(readFileSync(filterFile(), 'utf8')));
+      if (saved.action !== 'fact-filter' || saved.owner !== owner) throw new Error();
+      filter = { selective: saved.selective, pins: saved.pins };
+    } catch {
+      filter = { selective: true, pins: [] };
+      syncError = 'Не удалось прочитать фильтр памяти. Проверь настройки подбора фактов.';
+    }
+  }
   let revision = 0;
   let promptEnabled = false;
   let prompt = '';
@@ -95,6 +109,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     promptEnabled = false;
     prompt = '';
     smart = false;
+    filter = { selective: false, pins: [] };
     revision++;
     memoryEnabled = false;
     context = '';
@@ -482,7 +497,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
 
   function state(message?: string): AccountState {
     return { signedIn: existsSync(file), user, message: message ?? syncError,
-      memory: owner ? { promptEnabled, smart, enabled: memoryEnabled, error: memoryError } : undefined,
+      memory: owner ? { filter, promptEnabled, smart, enabled: memoryEnabled, error: memoryError } : undefined,
       mediaConsent: owner ? { ...mediaConsent } : undefined,
       sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } : undefined };
   }
@@ -526,6 +541,14 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         } catch { return state('Не удалось изменить настройку промпта.'); }
         promptEnabled = parsed.data.enabled;
         await refreshProfile();
+        return state();
+      } else if (parsed.data.action === 'fact-filter') {
+        if (!owner || owner !== parsed.data.owner) return state('Аккаунт изменился.');
+        try {
+          writeFileSync(filterFile() + '.tmp', JSON.stringify(parsed.data), { mode: 0o600 });
+          renameSync(filterFile() + '.tmp', filterFile());
+        } catch { return state('Не удалось сохранить фильтр памяти.'); }
+        filter = { selective: parsed.data.selective, pins: parsed.data.pins };
         return state();
       } else if (parsed.data.action === 'memory') {
         if (!owner || owner !== parsed.data.owner) return state('Аккаунт изменился.');
@@ -600,6 +623,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       const mode = owner && existsSync(marker()) ? readFileSync(marker(), 'utf8') : '';
       smart = mode === 'smart';
       memoryEnabled = smart || mode === '1';
+      loadFilter();
       mediaConsent = loadMediaConsent();
       await refreshProfile();
       if (me.avatar === `/api/v1${avatarRoute}`) {
@@ -675,5 +699,5 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       },
     };
   }
-  return Object.assign(call, { beginRun, startSuggestion, search, prompt: (mode: string) => mode === 'chat' || mode === 'agent' ? prompt : '', memory: () => context });
+  return Object.assign(call, { beginRun, startSuggestion, search, prompt: (mode: string) => mode === 'chat' || mode === 'agent' ? prompt : '', factFilter: () => filter, memory: () => context });
 }
