@@ -3,6 +3,33 @@ import type { AppUpdater } from 'electron-updater';
 import { expect, it, vi } from 'vitest';
 import { updates } from './updates';
 
+it.each([['net::ERR_INTERNET_DISCONNECTED', 'network'], ['ENOSPC', 'space'], ['EACCES', 'access']])(
+  'keeps the download available after %s without retrying automatically', async (message, reason) => {
+    const { client, ota } = setup();
+    await ota.check();
+    client.downloadUpdate.mockRejectedValueOnce(Error(message));
+    await ota.download();
+    await ota.check(true);
+    expect(ota.current()).toEqual({ phase: 'error', version: '1.0.0', reason });
+    expect(client.downloadUpdate).toHaveBeenCalledTimes(1);
+    await ota.download();
+    expect(ota.current().phase).toBe('ready');
+    expect(client.checkForUpdates).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([['404', 'missing'], ['sha512 checksum mismatch', 'integrity']])(
+  'requires new metadata after %s and does not expose raw errors', async (message, reason) => {
+    const { client, ota } = setup();
+    await ota.check();
+    client.downloadUpdate.mockRejectedValueOnce(Error(`${message} private-url`));
+    await ota.download();
+    await ota.download();
+    expect(client.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(ota.current()).toEqual({ phase: 'error', reason });
+  },
+);
+
 function setup() {
   const client = Object.assign(new EventEmitter(), {
     checkForUpdates: vi.fn(async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.0.0' } })),

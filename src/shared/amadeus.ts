@@ -108,4 +108,4 @@ export interface AmadeusApi {
   onNativeDialog(listener: (open: boolean) => void): () => void;
 }
 
-export type UpdateState = { phase: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'; version?: string; progress?: number };
+export type UpdateState = { phase: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'; version?: string; progress?: number; reason?: 'network' | 'missing' | 'integrity' | 'space' | 'access' | 'unknown' };
