@@ -82,6 +82,15 @@ export class ChatSync {
       : turns.length === 1);
   }
 
+  deferRetry(id: string) {
+    const chats = { ...this.value.chats };
+    const entry = chats[id];
+    if (!entry?.pending) return;
+    delete chats[id];
+    chats[id] = entry;
+    this.save({ ...this.value, chats });
+  }
+
   // A newer local turn may already be saved but not yet processed by the sync queue.
   pauseRetry(id: string) {
     const entry = { ...this.value.chats[id], pending: false };

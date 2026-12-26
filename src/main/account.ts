@@ -35,7 +35,7 @@ class HttpError extends Error {
   constructor(readonly status: number) { super(); }
 }
 
-import type { WorkspaceStore } from './workspace-store';
+import { MissingSessionError, type WorkspaceStore } from './workspace-store';
 import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
@@ -596,12 +596,18 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       if (!source?.enabled || source !== sync || source.epoch !== epoch || !workspace || !existsSync(file)) return;
       // A manual upload or newer turn can complete while a retry waits in the account queue.
       if (!runId && !source.pending.includes(id)) return;
-      const local = await workspace.exportChat(id).catch(() => undefined);
-      if (!local || !source.accepts(id, local, runId)) {
-        if (!runId) {
-          if (!local) source.stop(id);
-          else source.pauseRetry(id);
+      const local = await workspace.exportChat(id).catch(error => {
+        if (error instanceof MissingSessionError) {
+          if (!runId) source.stop(id);
+        } else {
+          source.deferRetry(id);
+          syncError = 'Не удалось прочитать локальный чат. Проверь синхронизацию.';
         }
+        return undefined;
+      });
+      if (!local) return;
+      if (!source.accepts(id, local, runId)) {
+        if (!runId) source.pauseRetry(id);
         return;
       }
       source.track(id, local, true);

@@ -56,6 +56,8 @@ async function writeJson(path: string, value: unknown): Promise<void> {
   }
 }
 
+export class MissingSessionError extends Error {}
+
 export class WorkspaceStore {
   private readonly indexPath: string;
   private readonly sessionsDir: string;
@@ -488,7 +490,7 @@ export class WorkspaceStore {
 
   private getSession(id: string): Session {
     const session = this.sessions.get(id);
-    if (!session) throw new Error('Сессия не найдена');
+    if (!session) throw new MissingSessionError('Сессия не найдена');
     return session;
   }
 

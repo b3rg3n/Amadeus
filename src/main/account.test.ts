@@ -564,6 +564,25 @@ it('при обрыве и конфликте отмечает конкретн�
   } finally { vi.useRealTimers(); }
 });
 
+it.each(['unreadable', 'deleted'])('handles a %s local chat during retry', async scenario => {
+  vi.useFakeTimers();
+  try {
+    const { call, turn, id, store } = await syncFixture();
+    fetchApi.mockRejectedValueOnce(new Error('offline'));
+    await (await turn())();
+    if (scenario === 'deleted') await store.deleteSession(id);
+    else vi.spyOn(store, 'exportChat').mockRejectedValueOnce(new Error('temporary failure'));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(fetchApi).toHaveBeenCalledTimes(3);
+    expect((await call({ action: 'invalid' })).sync?.pending).toBe(scenario === 'deleted' ? 0 : 1);
+    fetchApi.mockResolvedValueOnce(ack('2'));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(fetchApi).toHaveBeenCalledTimes(scenario === 'deleted' ? 3 : 4);
+    if (scenario !== 'deleted') expect(fetchApi.mock.calls[3][1].body).toEqual(fetchApi.mock.calls[2][1].body);
+    expect((await call({ action: 'invalid' })).sync?.pending).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
+
 it('retries transient failures without a new message and drops callbacks across account changes', async () => {
   vi.useFakeTimers();
   try {
