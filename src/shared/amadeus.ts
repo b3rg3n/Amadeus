@@ -57,7 +57,7 @@ export const NATIVE_DIALOG_CHANNEL = 'amadeus:nativeDialog';
 export interface AmadeusApi {
   account(input: import('./account').AccountCommand): Promise<import('./account').AccountState>;
   getSystemName(): Promise<string>;
-  update(action: 'status' | 'check' | 'download' | 'install'): Promise<UpdateState>;
+  update(action: 'stable' | 'rc' | 'status' | 'check' | 'download' | 'install'): Promise<UpdateState>;
   onUpdate(listener: (state: UpdateState) => void): () => void;
   getVersion(): Promise<string>;
   discordStatus(): Promise<string>;
@@ -108,4 +108,4 @@ export interface AmadeusApi {
   onNativeDialog(listener: (open: boolean) => void): () => void;
 }
 
-export type UpdateState = { phase: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'; version?: string; progress?: number; reason?: 'network' | 'missing' | 'integrity' | 'space' | 'access' | 'unknown' };
+export type UpdateState = { channel?: 'stable' | 'rc'; phase: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'; version?: string; progress?: number; reason?: 'network' | 'missing' | 'integrity' | 'space' | 'access' | 'unknown' };

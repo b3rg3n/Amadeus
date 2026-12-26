@@ -1,4 +1,4 @@
-import { memo, useId, useState } from 'react';
+import { memo, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Attachment } from '../../shared/attachment';
 import { Dialog } from './dialog';
 
@@ -14,6 +14,53 @@ export function attachmentKey(file: Attachment) {
     attachmentKeys.set(file, key);
   }
   return key;
+}
+
+function ImageViewer({ id, name, src, close }: { id: string; name: string; src: string; close: () => void }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const [zoom, setZoom] = useState(100);
+  const previous = useRef(100);
+  const step = (delta: number) => setZoom(value => Math.max(100, Math.min(800, value + delta)));
+  useLayoutEffect(() => {
+    const box = viewport.current!;
+    const ratio = zoom / previous.current;
+    box.scrollLeft = (box.scrollLeft + box.clientWidth / 2) * ratio - box.clientWidth / 2;
+    box.scrollTop = (box.scrollTop + box.clientHeight / 2) * ratio - box.clientHeight / 2;
+    previous.current = zoom;
+  }, [zoom]);
+  useLayoutEffect(() => {
+    const box = viewport.current!;
+    function wheel(event: WheelEvent) {
+      event.preventDefault();
+      if (event.deltaY) step(event.deltaY < 0 ? 25 : -25);
+    }
+    box.addEventListener('wheel', wheel, { passive: false });
+    return () => box.removeEventListener('wheel', wheel);
+  }, []);
+  return <>
+    <div className="settings-header">
+      <h2 id={`${id}-title`} title={name}>{name}</h2>
+      <button type="button" aria-label="Уменьшить" disabled={zoom === 100} onClick={() => step(-25)}>−</button>
+      <button type="button" title="Вписать в окно" onClick={() => setZoom(100)}>{zoom}%</button>
+      <button type="button" aria-label="Увеличить" disabled={zoom === 800} onClick={() => step(25)}>+</button>
+      <button type="button" aria-label="Закрыть предпросмотр" onClick={close}>×</button>
+    </div>
+    <div className="preview-viewport" ref={viewport} data-zoomed={zoom > 100 || undefined}
+      onDoubleClick={() => setZoom(zoom === 100 ? 200 : 100)}
+      onPointerDown={event => {
+        if (zoom === 100 || event.button !== 0) return;
+        const box = event.currentTarget;
+        box.setPointerCapture(event.pointerId);
+        drag.current = { x: box.scrollLeft + event.clientX, y: box.scrollTop + event.clientY };
+      }}
+      onLostPointerCapture={() => { drag.current = null; }}
+      onPointerMove={event => {
+        if (drag.current) event.currentTarget.scrollTo(drag.current.x - event.clientX, drag.current.y - event.clientY);
+      }}>
+      <img src={src} alt={name} draggable={false} style={{ width: `${zoom}%`, height: `${zoom}%` }} />
+    </div>
+  </>;
 }
 
 export function formatBytes(bytes: number): string {
@@ -64,13 +111,7 @@ export const AttachmentList = memo(function AttachmentList({ files, onRemove, on
       })}
     </ul>
     <Dialog id={id} className="attachment-preview" labelledBy={`${id}-title`} open={Boolean(preview)} onCancel={() => setPreview(undefined)}>
-      {preview && <>
-      <div className="settings-header">
-        <h2 id={`${id}-title`}>{preview.name}</h2>
-        <button type="button" aria-label="Закрыть предпросмотр" onClick={() => setPreview(undefined)}>×</button>
-      </div>
-      <img src={preview.src} alt={preview.name} />
-      </>}
+      {preview && <ImageViewer {...preview} id={id} close={() => setPreview(undefined)} />}
     </Dialog>
   </>;
 });

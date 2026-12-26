@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { projectShell } from './system-command';
 import { ProjectProgress } from './project-progress';
 import { summaryRequest, summaryPreview } from '../shared/project-summary';
@@ -455,10 +456,15 @@ app.whenReady().then(async () => {
   let quitReady = false;
   let installing = false;
   let confirmingUpdate = false;
+  const channelFile = join(app.getPath('userData'), 'update-channel');
+  function readChannel() {
+    try { return existsSync(channelFile) && readFileSync(channelFile, 'utf8') === 'rc' ? 'rc' : 'stable'; }
+    catch { return 'stable'; }
+  }
   const updater = app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
     ? (await import('./updates')).updates((await import('electron-updater')).default.autoUpdater, state => {
       if (canSendEvent()) webContents.send('amadeus:update-state', state);
-    }) : null;
+    }, readChannel(), channel => writeFileSync(channelFile, channel)) : null;
   if (updater) {
     const check = () => { if (!quitting) void updater.check(true); };
     setTimeout(check, 15000).unref();
@@ -467,6 +473,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('amadeus:update', async (event, action: unknown) => {
     assertTrustedSender(event);
     if (!updater || quitting) return { phase: 'disabled' };
+    if ((action === 'stable' || action === 'rc') && !confirmingUpdate && !installing) await updater.change(action);
     if (action === 'check') await updater.check();
     if (action === 'download') await updater.download();
     if (action === 'install' && updater.current().phase === 'ready' && !confirmingUpdate) {
@@ -484,7 +491,7 @@ app.whenReady().then(async () => {
         }
       } finally { confirmingUpdate = false; }
     }
-    return updater.current();
+    return { ...updater.current(), channel: updater.channel() };
   });
   function interruptBackground() {
     rendererGeneration++;

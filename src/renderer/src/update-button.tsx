@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { UpdateState } from '../../shared/amadeus';
 
-export function UpdateButton({ label }: { label: string }) {
+export function UpdateButton({ label, settings = false }: { label: string; settings?: boolean }) {
+  const [saveError, setSaveError] = useState(false);
   const [state, set] = useState<UpdateState>({ phase: 'disabled' });
   useEffect(() => {
     let pending = true;
@@ -10,7 +11,23 @@ export function UpdateButton({ label }: { label: string }) {
     return () => { pending = false; unsubscribe(); };
   }, []);
   const { phase, version, progress } = state;
-  if (phase === 'disabled') return <small>{label}</small>;
+  if (phase === 'disabled') return settings ? null : <small>{label}</small>;
+  if (settings) return <fieldset>
+    <legend>Обновления</legend>
+    <label className="limit-field">Канал OTA
+      <select value={state.channel ?? 'stable'} disabled={phase === 'checking' || phase === 'downloading'}
+        onChange={event => {
+          setSaveError(false);
+          void window.amadeus.update(event.target.value === 'rc' ? 'rc' : 'stable').then(set, () => setSaveError(true));
+        }}>
+        <option value="stable">Стабильный</option>
+        <option value="rc">Тестовый (RC)</option>
+      </select>
+    </label>
+    <p>Тестовый канал включает стабильные и предварительные версии. Смена канала не откатывает установленную версию.</p>
+    {saveError && <p role="alert">Не удалось сохранить канал обновлений.</p>}
+    <UpdateButton label={label} />
+  </fieldset>;
   const retryDownload = phase === 'error' && !!version;
   const action = phase === 'available' || retryDownload ? 'download' : phase === 'ready' ? 'install' : 'check';
   const [problem, hint] = {

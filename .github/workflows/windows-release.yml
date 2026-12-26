@@ -106,31 +106,16 @@ jobs:
           "VULKAN_SDK=$root" >> $env:GITHUB_ENV
           if (!(Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y }
       - run: npm run dist:win
-      - name: Check RC installer
-        if: env.WINDOWS_RC == 'true'
-        run: |
-          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $file = Get-Item "dist/Amadeus-Setup-$v-x64.exe" -ErrorAction Stop
-          if (!$file.Length) { throw 'Empty installer' }
-          Get-FileHash $file.FullName
-      - uses: actions/upload-artifact@v4
-        if: env.WINDOWS_RC == 'true'
-        with:
-          name: windows-rc-x64
-          if-no-files-found: error
-          path: dist/Amadeus-Setup-*-x64.exe
       - name: Verify update bundle
-        if: env.WINDOWS_RC != 'true'
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $exe = "Amadeus-Setup-$v-x64.exe"
           $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "dist/$exe" -Algorithm SHA512).Hash))
           $manifest = Get-Content dist/latest.yml -Raw
-          if (!$manifest.Contains("sha512: $hash") -or !$manifest.Contains("path: $exe") -or !(Test-Path "dist/$exe.blockmap") -or !(Test-Path dist/win-unpacked/resources/app-update.yml)) { throw 'Incomplete bundle' }
+          if (!$manifest.Contains("version: $v") -or !$manifest.Contains("sha512: $hash") -or !$manifest.Contains("path: $exe") -or !(Test-Path "dist/$exe.blockmap") -or !(Test-Path dist/win-unpacked/resources/app-update.yml)) { throw 'Incomplete bundle' }
       - uses: actions/upload-artifact@v4
-        if: env.WINDOWS_RC != 'true'
         with:
-          name: windows-x64
+          name: ${{ env.WINDOWS_RC == 'true' && 'windows-rc-x64' || 'windows-x64' }}
           path: |
             dist/Amadeus-Setup-*-x64.exe
             dist/Amadeus-Setup-*-x64.exe.blockmap
@@ -145,7 +130,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows-rc-x64
-      - name: Publish Windows preview without OTA metadata
+      - name: Publish Windows preview with OTA metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -158,7 +143,7 @@ jobs:
           test -s "$exe"
           sha256sum "$exe" > SHA256SUMS.txt
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
-            --title "Amadeus $version — Windows x64" --notes 'Тестовая версия для ручной установки. Перед установкой сделайте резервную копию чатов.' "$exe" SHA256SUMS.txt
+            --title "Amadeus $version — Windows x64" --notes 'Тестовая версия. Перед установкой сделайте резервную копию чатов. Канал OTA: Настройки → Дополнительно → Тестовый (RC).' "$exe" "$exe.blockmap" latest.yml SHA256SUMS.txt
   release:
     needs: [prepare, build]
     if: >-

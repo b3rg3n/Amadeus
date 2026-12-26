@@ -13,7 +13,11 @@ function reason(error: unknown): NonNullable<UpdateState['reason']> {
   return 'unknown';
 }
 
-export function updates(client: AppUpdater, publish: (state: UpdateState) => void) {
+import { compareWindowsVersions, previewVersion, stableFeed, windowsFeed } from './windows-feed';
+
+export function updates(client: AppUpdater, publish: (state: UpdateState) => void,
+  initial: 'stable' | 'rc' = 'stable', save = (_channel: 'stable' | 'rc') => {}, resolve = previewVersion) {
+  let channel = initial;
   client.autoDownload = false;
   client.autoInstallOnAppQuit = false;
   client.allowPrerelease = false;
@@ -21,7 +25,7 @@ export function updates(client: AppUpdater, publish: (state: UpdateState) => voi
   let state: UpdateState = { phase: 'idle' };
   function set(next: UpdateState) {
     state = next;
-    publish(state);
+    publish({ ...state, channel });
   }
   // checkForUpdates/downloadUpdate reject as well as emitting error.
   client.on('error', error => console.warn('Update:', error.message));
@@ -32,13 +36,33 @@ export function updates(client: AppUpdater, publish: (state: UpdateState) => voi
   });
   return {
     current: () => state,
+    channel: () => channel,
+    async change(next: 'stable' | 'rc') {
+      if (next === channel || ['checking', 'downloading'].includes(state.phase)) return;
+      save(next);
+      channel = next;
+      set({ phase: 'idle' });
+      await this.check();
+    },
     async check(background = false) {
       if (background && state.phase === 'error') return;
       if (!['idle', 'latest', 'error'].includes(state.phase)) return;
       set({ phase: 'checking' });
       try {
-        const result = await client.checkForUpdates();
+        const target = channel === 'rc' ? await resolve() : undefined;
+        client.allowPrerelease = channel === 'rc';
+        client.setFeedURL(target ? windowsFeed(target) : stableFeed);
+        if (target && compareWindowsVersions(target, client.currentVersion.version) <= 0) {
+          set({ phase: background ? 'idle' : 'latest' });
+          return;
+        }
+        // Only permit SemVer's lexical rc9 -> rc10 inversion for a numerically
+        // newer pinned target. Never offer a manifest with a different version.
+        client.allowDowngrade = !!target && client.currentVersion.compare(target) > 0;
+        const result = await client.checkForUpdates().finally(() => { client.allowDowngrade = false; });
         if (!result) throw Error();
+        if (target ? result.updateInfo.version !== target : !/^\d+\.\d+\.\d+$/.test(result.updateInfo.version))
+          throw Error('Invalid update checksum or version');
         if (result.isUpdateAvailable) set({ phase: 'available', version: result.updateInfo.version });
         else set({ phase: background ? 'idle' : 'latest' });
       } catch (error) {

@@ -803,6 +803,7 @@ function App() {
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
+            <UpdateButton label={versionLabel} settings />
             <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
             {settings ? <AdvancedSettings aiTitles={settings.aiTitles} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
               target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,

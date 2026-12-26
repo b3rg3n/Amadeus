@@ -2,6 +2,49 @@ import { EventEmitter } from 'node:events';
 import type { AppUpdater } from 'electron-updater';
 import { expect, it, vi } from 'vitest';
 import { updates } from './updates';
+import { latestWindowsVersion, windowsFeed } from './windows-feed';
+
+it('ignores Mac, drafts and incomplete RC bundles and orders RC numbers before stable', () => {
+  function release(version: string, prerelease = true) {
+    const exe = `Amadeus-Setup-${version}-x64.exe`;
+    return { tag_name: (prerelease ? 'windows-v' : 'v') + version, draft: false, prerelease,
+      assets: [exe, exe + '.blockmap', 'latest.yml'].map(name => ({ name })) };
+  }
+  const releases = [release('1.0.0-rc9'), release('1.0.0-rc10'), release('0.9.9', false),
+    { ...release('1.0.0-rc11'), assets: [] }, { ...release('1.0.0-rc12'), draft: true },
+    { ...release('1.0.0-rc13'), tag_name: 'macos-v1.0.0-rc13' }];
+  expect(latestWindowsVersion(releases)).toBe('1.0.0-rc10');
+  expect(latestWindowsVersion([...releases, release('1.0.0', false)])).toBe('1.0.0');
+});
+
+it('pins the selected RC; switching to stable clears a ready preview', async () => {
+  const { client } = setup();
+  const save = vi.fn();
+  const ota = updates(client as unknown as AppUpdater, vi.fn(), 'stable', save, async () => '1.0.0-rc8');
+  client.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version: '1.0.0-rc8' } });
+  await ota.change('rc');
+  expect(save).toHaveBeenCalledWith('rc');
+  expect(client.setFeedURL).toHaveBeenCalledWith(windowsFeed('1.0.0-rc8'));
+  await ota.download();
+  expect(ota.current().phase).toBe('ready');
+  await ota.change('stable');
+  ota.install();
+  expect(client.quitAndInstall).not.toHaveBeenCalled();
+  expect(ota.current().version).toBe('1.0.0');
+});
+
+it('rejects a different manifest and skips older releases', async () => {
+  const { client } = setup();
+  const resolve = vi.fn().mockResolvedValueOnce('1.0.0-rc8').mockResolvedValueOnce('0.9.9');
+  const ota = updates(client as unknown as AppUpdater, vi.fn(), 'rc', vi.fn(), resolve);
+  await ota.check();
+  expect(ota.current().reason).toBe('integrity');
+  await ota.download();
+  expect(client.downloadUpdate).not.toHaveBeenCalled();
+  await ota.check();
+  expect(ota.current().phase).toBe('latest');
+  expect(client.checkForUpdates).toHaveBeenCalledTimes(1);
+});
 
 it.each([['net::ERR_INTERNET_DISCONNECTED', 'network'], ['ENOSPC', 'space'], ['EACCES', 'access']])(
   'keeps the download available after %s without retrying automatically', async (message, reason) => {
@@ -32,6 +75,7 @@ it.each([['404', 'missing'], ['sha512 checksum mismatch', 'integrity']])(
 
 function setup() {
   const client = Object.assign(new EventEmitter(), {
+    setFeedURL: vi.fn(), currentVersion: { version: '1.0.0-rc7', compare: () => -1 },
     checkForUpdates: vi.fn(async () => ({ isUpdateAvailable: true, updateInfo: { version: '1.0.0' } })),
     downloadUpdate: vi.fn(async () => ['setup.exe']), quitAndInstall: vi.fn(),
     autoDownload: true, autoInstallOnAppQuit: true,
