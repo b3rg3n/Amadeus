@@ -1,0 +1,81 @@
+name: macOS RC
+on:
+  push:
+    tags: ['macos-v*-rc*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check release tag
+        if: github.event_name == 'push'
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == "macos-v$version" ]]
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx --no-install electron-builder --mac dmg --${ARCH} --publish never
+      - name: Verify disk image and packaged application
+        run: |
+          image=(dist/*-macOS-"$ARCH".dmg)
+          hdiutil verify "${image[0]}"
+          mount="$RUNNER_TEMP/verify"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${image[0]}"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Amadeus.app"
+          codesign --verify --deep --strict "$app"
+          cpu=$ARCH
+          if [[ $cpu == x64 ]]; then cpu=x86_64; fi
+          lipo "$app/Contents/MacOS/Amadeus" -verify_arch "$cpu"
+          test -s "$app/Contents/Resources/app.asar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-${{ matrix.arch }}
+          path: dist/*-macOS-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macOS-*
+          merge-multiple: true
+      - name: Publish macOS preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=${GITHUB_REF_NAME#macos-v}
+          files=("Amadeus-$version-macOS-arm64.dmg" "Amadeus-$version-macOS-x64.dmg")
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
+            --title "Amadeus $version — macOS" \
+            --notes 'Apple Silicon: arm64. Intel: x64. Тестовые сборки без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. OTA, локальная диктовка Whisper и терминал агента недоступны.' \
+            "${files[@]}" SHA256SUMS.txt
