@@ -226,8 +226,8 @@ function App() {
   const projectModeUnavailable = !project?.path ? 'Для режимов «План» и «Агент» откройте папку проекта.'
     : webUnavailable || (!allowsProjectTools(selectedModel, local) ? 'Провайдер не подтвердил поддержку вызова инструментов для этой модели.' : '');
   const lastTurn = session?.turns.at(-1);
-  const savedMode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined) ?? 'chat';
-  const mode = savedMode === 'web' || savedMode === 'commands' ? 'chat' : savedMode;
+  const savedMode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined);
+  const mode = !project?.path || savedMode === 'web' || savedMode === 'commands' ? 'chat' : savedMode ?? 'agent';
   const modeDisabled = !providerId || !session || Boolean(history.runningId) || history.busy || providerSwitching;
   function switchMode(next: 'chat' | 'agent' | 'plan') {
     if (!session || modeDisabled || mode === next) return;
@@ -475,18 +475,13 @@ function App() {
       <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!visibleSidebar}>
         <div className="brand">
           <div>
-            <strong>Amadeus</strong>
-            <small title={project?.path ?? undefined}>{project?.path ? project.name : 'Рабочая область'}</small>
+            <strong>Рабочая область</strong>
+            <small title={project?.path ?? undefined}>{project?.name ?? 'Локальный чат'}</small>
           </div>
           {compactLayout && <button type="button" className="sidebar-close" aria-label="Свернуть боковую панель" onClick={() => setCompactSidebar(false)}>×</button>}
         </div>
         <div className="sidebar-actions">
-          <div className="workspace-mode" role="group" aria-label="Режим работы">
-            <button type="button" aria-pressed={mode !== 'agent'} disabled={modeDisabled}
-              onClick={() => { if (mode === 'agent') switchMode('chat'); }}>Чат</button>
-            <button type="button" aria-pressed={mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
-              title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>
-          </div>
+          <h2 className="project-heading">Проекты</h2>
           <button type="button" className="project-trigger" popoverTarget="project-list" disabled={!data || history.busy}
             aria-label={`Проект: ${project?.name ?? 'Проекты'}`} title={project?.path ?? undefined}>
             <span>{project?.name ?? 'Проекты'}</span> ▾
@@ -712,11 +707,15 @@ function App() {
                 if (files.length) void attachments.add(files);
                 messageInput.current?.focus();
               }} />
-              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
-                value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>
+              <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
+                value={mode} disabled={modeDisabled} onChange={event => {
+                  const next = event.currentTarget.value;
+                  if (next === 'chat' || next === 'plan' || next === 'agent') switchMode(next);
+                }}>
                 <option value="chat">Чат</option>
                 <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
-              </select>}
+                {project?.path && <option value="agent" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>Агент</option>}
+              </select>
               {mode === 'agent' && <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
                 onChange={(event) => {
                   const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
