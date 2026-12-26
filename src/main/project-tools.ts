@@ -40,7 +40,11 @@ const pathSchema = z.string().max(1024);
 export const projectToolSchemas = {
   list_files: z.strictObject({ path: pathSchema.optional() }),
   search_text: z.strictObject({ query: z.string().min(1).max(256), path: pathSchema.optional() }),
-  read_file: z.strictObject({ path: pathSchema.min(1) }),
+  read_file: z.strictObject({
+    path: pathSchema.min(1),
+    startLine: z.number().int().positive().optional(),
+    endLine: z.number().int().positive().optional(),
+  }),
   delete_file: z.strictObject({ path: pathSchema.min(1) }),
   move_file: z.strictObject({ path: pathSchema.min(1), destination: pathSchema.min(1) }),
   create_directory: z.strictObject({ path: pathSchema.min(1) }),
@@ -52,7 +56,7 @@ export type ProjectToolName = keyof typeof projectToolSchemas;
 const toolDescriptions: Record<ProjectToolName, string> = {
   list_files: 'List readable text files under a project-relative directory. Omit path for the project root.',
   search_text: 'Find literal, case-sensitive text in project files. Omit path to search the project root.',
-  read_file: 'Read a text file by its project-relative path.',
+  read_file: 'Read project text. Prefer search_text then startLine/endLine (1-based, inclusive). Max 20000 chars; use nextLine to continue.',
   delete_file: 'Send one project-relative UTF-8 file (max 64 KiB) to the recycle bin. Subject to deletion approval. Check deleted before reporting success. Never retry via terminal.',
   move_file: 'Rename or move a UTF-8 text file (max 64 KiB). Use project-relative path and destination including filename in an existing directory. Never overwrites. Subject to edit approval. Check moved before reporting success.',
   create_directory: 'Create a project-relative directory including missing parents, subject to edit approval. Check created or alreadyExists before using the directory.',
@@ -99,9 +103,21 @@ export class ProjectTools {
     signal.throwIfAborted();
     switch (name) {
       case 'read_file': {
-        const { path } = projectToolSchemas.read_file.parse(input);
+        const { path, startLine, endLine } = projectToolSchemas.read_file.parse(input);
         const text = await this.read(path, signal);
-        return { path, text: text.slice(0, MAX_RESULT_CHARS), truncated: text.length > MAX_RESULT_CHARS };
+        if (!startLine && !endLine && text.length <= MAX_RESULT_CHARS) return { path, text, truncated: false };
+        const lines = text.split(/(?<=\n)/);
+        const start = startLine ?? 1;
+        if (start > lines.length || (endLine && endLine < start)) return { error: 'Invalid line range', totalLines: lines.length };
+        const end = Math.min(endLine ?? lines.length, lines.length);
+        let last = start - 1, size = 0;
+        while (last < end && size + lines[last].length <= MAX_RESULT_CHARS) size += lines[last++].length;
+        const partialLine = last < start;
+        if (partialLine) last = start;
+        const chunk = lines.slice(start - 1, last).join('');
+        const limit = /[\uD800-\uDBFF]/.test(chunk.charAt(MAX_RESULT_CHARS - 1)) ? MAX_RESULT_CHARS - 1 : MAX_RESULT_CHARS;
+        return { path, text: chunk.slice(0, limit), startLine: start, endLine: last, totalLines: lines.length,
+          truncated: partialLine || last < end, partialLine, nextLine: last < lines.length ? last + 1 : undefined };
       }
       case 'delete_file': return (await this.previewDeletion(input, signal)).preview;
       case 'move_file': return (await this.previewMove(input, signal)).preview;

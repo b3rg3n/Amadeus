@@ -32,6 +32,12 @@ it('читает и ищет только допустимые текстовы�
     await expect(tools.execute('list_files', { path: 'escape' }, signal)).rejects.toThrow();
     await writeFile(join(root, 'long.txt'), 'a'.repeat(30000));
     expect(await tools.execute('read_file', { path: 'long.txt' }, signal)).toMatchObject({ text: 'a'.repeat(20000), truncated: true });
+    await writeFile(join(root, 'lines.txt'), 'a'.repeat(19998) + '\r\nsecond\r\nthird');
+    expect(await tools.execute('read_file', { path: 'lines.txt' }, signal)).toMatchObject({ nextLine: 2, truncated: true });
+    expect(await tools.execute('read_file', { path: 'lines.txt', startLine: 2, endLine: 2 }, signal))
+      .toMatchObject({ text: 'second\r\n', truncated: false, totalLines: 3 });
+    expect(await tools.execute('read_file', { path: 'lines.txt', startLine: 3, endLine: 2 }, signal)).toHaveProperty('error');
+    await expect(tools.execute('read_file', { path: 'lines.txt', startLine: 0 }, signal)).rejects.toThrow();
     const cancelled = new AbortController();
     cancelled.abort();
     await expect(tools.execute('list_files', {}, cancelled.signal)).rejects.toThrow();
