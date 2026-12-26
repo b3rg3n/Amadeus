@@ -1,3 +1,4 @@
+import { cloudAppearance } from './settings';
 import { summaryRequest, summaryPreview, type Notes } from './project-summary';
 import { z } from 'zod';
 import { dataCommand, mediaConsentSchema, type AccountData, type MediaConsent } from './account-data';
@@ -15,6 +16,7 @@ export const historyPreview = historyRequest.omit({ messages: true, historyScope
 });
 export const wallpaper = z.string().max(800000).regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/);
 export const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('appearance'), owner: z.uuid(), value: cloudAppearance.optional() }),
   z.object({ action: z.literal('wallpaper'), owner: z.uuid(), jpeg: wallpaper.nullable().optional() }),
   historyRequest, historyPreview, summaryRequest, summaryPreview,
   z.object({ action: z.literal('fact-filter'), owner: z.uuid(), selective: z.boolean(), pins: z.array(z.string().min(1).max(256)).max(500) }),
@@ -46,6 +48,7 @@ export type AccountState = {
   persistentHistory?: boolean;
   historyScope?: string;
   memory?: { filter?: { selective: boolean; pins: string[] }; promptEnabled?: boolean; smart: boolean; enabled: boolean; error?: string };
+  appearance?: z.infer<typeof cloudAppearance> | null;
   wallpaper?: string | null;
   batchResult?: 'saved' | 'changed' | 'conflict' | 'invalid';
   sync?: { owner: string; enabled: boolean; pending: number; error?: string; issues: Record<string, { error?: string; pending?: boolean }>; tracked: Record<string, string> };

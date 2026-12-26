@@ -64,5 +64,5 @@ export function useWallpaper(owner?: string) {
       {error && <p role="alert">{error}</p>}
     </>}
   </section>;
-  return { controls, style: url ? { backgroundImage: `linear-gradient(#08091099, #08091099), url("${url}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined };
+  return { controls, layer: url && <div aria-hidden="true" className="chat-wallpaper" style={{ backgroundImage: `linear-gradient(var(--wallpaper-shade), var(--wallpaper-shade)), url("${url}")` }} /> };
 }

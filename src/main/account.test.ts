@@ -427,6 +427,21 @@ it('retries a failed local read after timeout and finishes the original cloud tu
   } finally { vi.useRealTimers(); }
 });
 
+it('syncs only visual settings and rejects mismatched owners and invalid blur', async () => {
+  const { call, owner } = await syncFixture();
+  const request = { action: 'appearance', owner };
+  const value = { wallpaperBlur: 12, wallpaperDim: 20, discordRpcEnabled: true };
+  await call({ ...request, owner: randomUUID(), value });
+  await call({ ...request, value: { wallpaperBlur: 31 } });
+  expect(fetchApi).toHaveBeenCalledTimes(2);
+  fetchApi.mockResolvedValueOnce(ack('1')).mockResolvedValueOnce(Response.json(value));
+  const saved = (await call({ ...request, value })).appearance;
+  expect(saved).toMatchObject({ wallpaperBlur: 12, wallpaperDim: 20 });
+  expect(saved).not.toHaveProperty('discordRpcEnabled');
+  expect(JSON.parse(String(fetchApi.mock.calls[2][1].body))).toEqual(saved);
+  expect((await call(request)).appearance).toEqual(saved);
+});
+
 it('isolates wallpaper reads, writes and removals by owner', async () => {
   const { call, owner } = await syncFixture();
   const request = { action: 'wallpaper', owner };

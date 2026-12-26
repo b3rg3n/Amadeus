@@ -40,7 +40,28 @@ async function verify(channel) {
     if(ctx.getImageData(0,0,1,1).data[channel]!==255) throw Error('wrong account');
   }
 }
+function verifyBubbles() {
+  const shell = document.body;
+  shell.classList.add('app-shell');
+  const ctx = document.createElement('canvas').getContext('2d');
+  for (const theme of ['classic', 'liquid-glass']) {
+    shell.dataset.interfaceStyle = theme;
+    for (const [user, assistant] of [[25,75],[100,0],[0,100]]) {
+      shell.style.setProperty('--user-opacity', user+'%');
+      shell.style.setProperty('--assistant-opacity', assistant+'%');
+      for (const [selector, pct] of [['.message-user', user], ['.assistant-bubble', assistant]]) {
+        const style = getComputedStyle(document.querySelector(selector));
+        ctx.clearRect(0,0,1,1);
+        ctx.fillStyle = style.backgroundColor;
+        ctx.fillRect(0,0,1,1);
+        if (style.opacity !== '1' || Math.abs(ctx.getImageData(0,0,1,1).data[3] - pct*2.55) > 1)
+          throw Error(theme+' '+selector+' expected '+pct+'%, got '+style.backgroundColor);
+      }
+    }
+  }
+}
 window.check = async()=>{
+  verifyBubbles();
   await verify(0); verifyBackground(true);
   render(blue); await verify(2); verifyBackground(true);
   render(undefined); verifyBackground(false);

@@ -15,7 +15,7 @@ import { allowedSearch, readSearchPreferences } from '../../shared/search-settin
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { DEFAULT_SETTINGS, generationKey, getWindowMaterial, updateGeneration, type Settings } from '../../shared/settings';
+import { cloudAppearance, DEFAULT_SETTINGS, generationKey, getWindowMaterial, updateGeneration, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { ChatBackup } from './chat-backup';
 import { AdvancedSettings } from './advanced-settings';
@@ -361,6 +361,60 @@ function App() {
     setSettingsTab(tab);
   }
 
+  const owner = account?.signedIn ? account.sync?.owner : undefined;
+  const [appearanceNotice, setAppearanceNotice] = useState('');
+  const appearanceRequest = useRef(0);
+  const loadedOwner = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    loadedOwner.current = undefined;
+    setAppearanceNotice('');
+    return () => { appearanceRequest.current++; };
+  }, [owner]);
+
+  useEffect(() => {
+    if (!owner || !settings || settingsOpen || loadedOwner.current === owner) return;
+    const token = ++appearanceRequest.current;
+    void (async () => {
+      try {
+        const result = await window.amadeus.account({ action: 'appearance', owner });
+        if (appearanceRequest.current !== token) return;
+        loadedOwner.current = owner;
+        if (result.sync?.owner !== owner || result.appearance === undefined) throw Error();
+        if (result.appearance && JSON.stringify(result.appearance) !== JSON.stringify(cloudAppearance.parse(settings))) {
+          const saved = await persistSettings({ ...settings, ...result.appearance });
+          setSettings(saved);
+        }
+      } catch {
+        if (appearanceRequest.current === token) {
+          loadedOwner.current = owner;
+          setAppearanceNotice('Не удалось загрузить оформление из облака. Используются настройки устройства.');
+        }
+      }
+    })();
+    return () => { appearanceRequest.current++; };
+  }, [owner, settings, settingsOpen]);
+
+  async function saveAppearance(next: Settings) {
+    const token = ++appearanceRequest.current;
+    loadedOwner.current = owner;
+    setSaving(true);
+    try {
+      const saved = await persistSettings({ ...next, dictation: settings?.dictation ?? DEFAULT_SETTINGS.dictation });
+      setSettings(saved);
+      if (owner && token === appearanceRequest.current) {
+        const value = cloudAppearance.parse(saved);
+        const result = await window.amadeus.account({ action: 'appearance', owner, value }).catch(() => undefined);
+        if (token !== appearanceRequest.current) return;
+        if (result?.sync?.owner !== owner || !result.appearance) {
+          setAppearanceNotice('Сохранено только на устройстве. Для повторной отправки нажми «Сохранить» ещё раз.');
+          return;
+        }
+      }
+      setAppearanceNotice('');
+      setSettingsOpen(false);
+    } finally { setSaving(false); }
+  }
+
   async function saveSettings(next: Settings) {
     setSaving(true);
     try {
@@ -387,6 +441,12 @@ function App() {
     '--accent': appearance.accent,
     '--accent-foreground': getAccentForeground(appearance.accent),
     '--surface-opacity': `${appearance.surfaceOpacity}%`,
+    '--wallpaper-shade': `rgb(8 9 16 / ${appearance.wallpaperDim}%)`,
+    '--wallpaper-blur': `${appearance.wallpaperBlur}px`,
+    '--composer-alpha': appearance.messageOpacity[appearance.interfaceStyle].composer / 100,
+    '--composer-opacity': `${appearance.messageOpacity[appearance.interfaceStyle].composer}%`,
+    '--user-opacity': `${appearance.messageOpacity[appearance.interfaceStyle].user}%`,
+    '--assistant-opacity': `${appearance.messageOpacity[appearance.interfaceStyle].assistant}%`,
   } as CSSProperties;
 
   const renderLocal = (row: ConnectionProfile) => <ConnectionSettings key={`${row.slot}:${row.id}:${row.name}:${row.baseURL}`}
@@ -554,7 +614,7 @@ function App() {
         </footer>
       </aside>
 
-      <main style={wallpaper.style} ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
+      <main ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files') || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
@@ -585,6 +645,7 @@ function App() {
           }
         }}
       >
+        {wallpaper.layer}
         <header className="workspace-header">
           <button
             className="sidebar-toggle"
@@ -801,8 +862,9 @@ function App() {
           </div>
           <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
             {wallpaper.controls}
+            {appearanceNotice && <p role="alert">{appearanceNotice}</p>}
             {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
-              onPreview={setPreview} onSave={saveSettings} onClose={cancelSettings} />
+              onPreview={setPreview} onSave={saveAppearance} onClose={cancelSettings} />
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>

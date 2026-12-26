@@ -1,3 +1,4 @@
+import { cloudAppearance } from '../shared/settings';
 import { expenseRows, projectList, cloudProject, DEFAULT_MEDIA_CONSENT, mediaConsentSchema, mediaItemSchema, mediaQuotaSchema, type MediaConsent } from '../shared/account-data';
 import { attachmentKind, decodeAttachment, type Attachment } from '../shared/attachment';
 import { createHash } from 'node:crypto';
@@ -725,6 +726,15 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         sync.toggle(parsed.data.enabled);
         syncError = undefined;
         return state();
+      } else if (parsed.data.action === 'appearance') {
+        if (!user || parsed.data.owner !== owner) return state('Аккаунт изменился.');
+        const { value } = parsed.data;
+        if (value) {
+          await authorized('/appearance', value, 'PUT');
+          return { ...state(), appearance: value };
+        }
+        const result = await authorized('/appearance');
+        return { ...state(), appearance: result === null ? null : cloudAppearance.parse(result) };
       } else if (parsed.data.action === 'wallpaper') {
         if (!user || parsed.data.owner !== owner) return state('Аккаунт изменился.');
         const path = '/media/wallpaper';

@@ -119,6 +119,39 @@ export function AppearanceSettings({
 
           </section>
           <section className="pref-group">
+            <h3>Обои переписки</h3>
+            {(['wallpaperDim', 'wallpaperBlur'] as const).map(key => {
+              const dim = key === 'wallpaperDim';
+              return <div key={key}>
+                <div className="opacity-label">
+                  <label htmlFor={key}>{dim ? 'Затемнение' : 'Размытие'}</label>
+                  <output htmlFor={key}>{preview[key]}{dim ? '%' : ' px'}</output>
+                </div>
+                <input id={key} type="range" min={0} max={dim ? 100 : 30} value={preview[key]}
+                  onChange={event => onPreview({ ...preview, [key]: event.currentTarget.valueAsNumber })} />
+              </div>;
+            })}
+          </section>
+          <section className="pref-group">
+            <h3>Непрозрачность фона сообщений и поля ввода</h3>
+            <p>Для текущей темы. Текст и вложения останутся непрозрачными.</p>
+            {(['user', 'assistant', 'composer'] as const).map(role => {
+              const theme = preview.interfaceStyle;
+              const values = preview.messageOpacity[theme];
+              const id = `message-opacity-${role}`;
+              return <div key={role}>
+                <div className="opacity-label">
+                  <label htmlFor={id}>{role === 'user' ? 'Мои сообщения' : role === 'composer' ? 'Поле ввода' : 'Ответы Amadeus'}</label>
+                  <output htmlFor={id}>{values[role]}%</output>
+                </div>
+                <input id={id} type="range" min={0} max={100} value={values[role]}
+                  aria-valuetext={`${values[role]}%`} onChange={event => onPreview({ ...preview,
+                    messageOpacity: { ...preview.messageOpacity, [theme]: { ...values, [role]: event.currentTarget.valueAsNumber } },
+                  })} />
+              </div>;
+            })}
+          </section>
+          <section className="pref-group">
             <h3>Фон и прозрачность</h3>
             <div className="opacity-label">
               <label htmlFor="appearance-opacity">Непрозрачность фона</label>
@@ -175,7 +208,9 @@ export function AppearanceSettings({
             <button type="button" onClick={() => {
               setHex(DEFAULT_SETTINGS.accent);
               const { accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled } = DEFAULT_SETTINGS;
-              onPreview({ ...preview, accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled });
+              onPreview({ ...preview, accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled,
+                wallpaperDim: DEFAULT_SETTINGS.wallpaperDim, wallpaperBlur: DEFAULT_SETTINGS.wallpaperBlur,
+                messageOpacity: DEFAULT_SETTINGS.messageOpacity });
             }}>Сбросить</button>
             <button type="button" onClick={onClose}>Отмена</button>
             <button className="accent-button" type="submit" disabled={!validHex}>

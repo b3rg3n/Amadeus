@@ -6,12 +6,22 @@ export const HEX_ACCENT_PATTERN = /^#[0-9a-fA-F]{6}$/;
 export const MIN_SURFACE_OPACITY = 20;
 export const MAX_SURFACE_OPACITY = 100;
 
+const percent = z.number().int().min(0).max(100);
+const bubbleOpacity = z.object({ user: percent, assistant: percent, composer: percent });
+const messageOpacity = z.object({
+  classic: bubbleOpacity.default({ user: 100, assistant: 100, composer: 100 }),
+  'liquid-glass': bubbleOpacity.default({ user: 75, assistant: 75, composer: 65 }),
+});
+
 export const DEFAULT_SETTINGS = {
   aiTitles: true,
   sharedHistory: false,
   limits: DEFAULT_LIMITS,
   discordRpcEnabled: false,
   accent: '#E4002B',
+  wallpaperDim: 60,
+  wallpaperBlur: 0,
+  messageOpacity: messageOpacity.parse({}),
   surfaceOpacity: MAX_SURFACE_OPACITY,
   windowBackground: 'solid',
   interfaceStyle: 'classic',
@@ -43,6 +53,9 @@ export const settingsSchema = z.object({
   limits: runLimitsSchema.default(DEFAULT_LIMITS),
   discordRpcEnabled: z.boolean().default(DEFAULT_SETTINGS.discordRpcEnabled),
   accent: z.string().regex(HEX_ACCENT_PATTERN).default(DEFAULT_SETTINGS.accent),
+  wallpaperDim: percent.default(60),
+  wallpaperBlur: z.number().int().min(0).max(30).default(0),
+  messageOpacity: messageOpacity.prefault({}),
   surfaceOpacity: z.number().int().min(MIN_SURFACE_OPACITY).max(MAX_SURFACE_OPACITY)
     .default(DEFAULT_SETTINGS.surfaceOpacity),
   windowBackground: z.enum(['solid', 'system']).default(DEFAULT_SETTINGS.windowBackground),
@@ -59,3 +72,9 @@ export function getWindowMaterial(settings: Settings, systemBackgroundAvailable:
   if (settings.interfaceStyle === 'liquid-glass') return 'acrylic';
   return settings.windowBackground === 'system' ? 'mica' : 'none';
 }
+
+// Allowlist shared across the IPC and cloud boundaries.
+export const cloudAppearance = settingsSchema.pick({
+  accent: true, interfaceStyle: true, surfaceOpacity: true,
+  wallpaperDim: true, wallpaperBlur: true, messageOpacity: true,
+});
