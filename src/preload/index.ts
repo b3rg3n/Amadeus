@@ -49,6 +49,12 @@ import type { BillingUpdate } from '../shared/billing';
 const amadeus: AmadeusApi = {
   account: input => ipcRenderer.invoke('amadeus:account', input),
   getSystemName: () => ipcRenderer.invoke(GET_SYSTEM_NAME_CHANNEL),
+  update: action => ipcRenderer.invoke('amadeus:update', action),
+  onUpdate(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, state: import('../shared/amadeus').UpdateState) => listener(state);
+    ipcRenderer.on('amadeus:update-state', handler);
+    return () => { ipcRenderer.removeListener('amadeus:update-state', handler); };
+  },
   getVersion: () => ipcRenderer.invoke(GET_VERSION_CHANNEL),
   discordStatus: () => ipcRenderer.invoke(DISCORD_STATUS_CHANNEL),
   loadSettings: () => ipcRenderer.invoke(LOAD_SETTINGS_CHANNEL),

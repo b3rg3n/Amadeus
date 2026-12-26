@@ -452,6 +452,39 @@ app.whenReady().then(async () => {
   let rendererGeneration = 0;
   let quitting = false;
   let quitReady = false;
+  let installing = false;
+  let confirmingUpdate = false;
+  const updater = app.isPackaged && process.platform === 'win32' && process.arch === 'x64'
+    ? (await import('./updates')).updates((await import('electron-updater')).default.autoUpdater, state => {
+      if (canSendEvent()) webContents.send('amadeus:update-state', state);
+    }) : null;
+  if (updater) {
+    const check = () => { if (!quitting) void updater.check(true); };
+    setTimeout(check, 15000).unref();
+    setInterval(check, 6 * 3600000).unref();
+  }
+  ipcMain.handle('amadeus:update', async (event, action: unknown) => {
+    assertTrustedSender(event);
+    if (!updater || quitting) return { phase: 'disabled' };
+    if (action === 'check') await updater.check();
+    if (action === 'download') await updater.download();
+    if (action === 'install' && updater.current().phase === 'ready' && !confirmingUpdate) {
+      confirmingUpdate = true;
+      try {
+        const busy = preparing || chat.running;
+        const result = await withNativeDialog(() => dialog.showMessageBox(window, {
+          message: busy ? 'Дождись завершения ответа.' : `Установить Amadeus ${updater.current().version}?`,
+          detail: busy ? 'После этого можно будет обновить приложение.' : 'Amadeus закроется и запустится снова. Заверши диктовку и дождись окончания передачи файлов. Если ты запускаешь распакованную сборку, будет установлена отдельная версия.',
+          buttons: busy ? ['Хорошо'] : ['Позже', 'Установить и перезапустить'], defaultId: 0, cancelId: 0,
+        }));
+        if (!busy && result.response === 1 && !quitting && !preparing && !chat.running) {
+          installing = true;
+          app.quit();
+        }
+      } finally { confirmingUpdate = false; }
+    }
+    return updater.current();
+  });
   function interruptBackground() {
     rendererGeneration++;
     background.abort();
@@ -484,8 +517,13 @@ app.whenReady().then(async () => {
     discord.setEnabled(false);
     if (canSendEvent()) webContents.send(DICTATION_SHUTDOWN_CHANNEL);
     activate(null);
-    void Promise.allSettled([dictation.dispose(), whisperModels.cancel(), interruptChat().catch(notifyHistoryError)]).then(() => {
+    void Promise.allSettled([dictation.dispose(), whisperModels.cancel(), interruptChat()]).then(results => {
       quitReady = true;
+      if (results[2].status === 'rejected') notifyHistoryError();
+      if (installing && updater) {
+        if (results.every(result => result.status === 'fulfilled')) updater.install();
+        else dialog.showErrorBox('Amadeus', 'Не удалось штатно завершить работу. Обновление отменено.');
+      }
       app.quit();
     });
   });

@@ -1,3 +1,4 @@
+import { UpdateButton } from './update-button';
 import { CompareChat } from './compare-chat';
 import { CloudProviders } from './cloud-providers';
 import { uploadModels } from './model-sync';
@@ -547,7 +548,7 @@ function App() {
             onClick={openSettings}
           >Настройки</button>
           {loadFailed && <small role="alert">Не удалось загрузить настройки.</small>}
-          <small>{versionLabel}</small>
+          <UpdateButton label={versionLabel} />
         </footer>
       </aside>
 

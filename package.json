@@ -2,7 +2,7 @@
   "name": "amadeus",
   "productName": "Amadeus",
   "description": "Настольное приложение для чата и работы с проектами через OpenAI-совместимые API",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
@@ -46,12 +46,18 @@
       "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Amadeus-Setup-${version}-${arch}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "b3rg3n",
+      "repo": "Amadeus"
     }
   },
   "overrides": {
     "tar": "8.1.12"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "highlight.js": "^11.13.0",
     "lowlight": "^3.3.0",
     "openai": "^7.80.0",

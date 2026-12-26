@@ -376,6 +376,15 @@ code {
   margin-top: auto;
 }
 
+.sidebar-footer .update-button {
+  color: var(--muted);
+  font-size: 12px;
+  padding-block: 4px;
+}
+.sidebar-footer .update-button[data-highlight] {
+  color: var(--focus);
+  border-color: currentColor;
+}
 .sidebar-footer small {
   padding-inline: 12px;
 }
