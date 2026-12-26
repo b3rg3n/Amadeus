@@ -305,6 +305,7 @@ export class WorkspaceStore {
       await rm(this.sessionPath(sessionId), { force: true });
       this.sessions.delete(sessionId);
       this.unsaved.delete(sessionId);
+      this.afterSave.delete(sessionId);
       if (this.selection.sessionId === sessionId) {
         this.selection = { projectId: session.projectId, sessionId: this.latestSession(session.projectId)?.id ?? null };
         // A stale selection is recoverable from the remaining session files at startup.
@@ -343,7 +344,10 @@ export class WorkspaceStore {
     });
   }
 
-  recordEvent(event: ChatEvent): Promise<void> {
+  // Never await the account queue here: it may need to export this same session.
+  private readonly afterSave = new Map<string, { runId: string; notify: () => void }>();
+
+  recordEvent(event: ChatEvent, notify?: () => void): Promise<void> {
     return this.enqueue(async () => {
       if (event.type === 'editPreview' || event.type === 'editOutcome') return;
       const session = this.sessions.get(event.sessionId);
@@ -367,10 +371,10 @@ export class WorkspaceStore {
       }
       turn.status = event.type;
       if (event.type === 'error') turn.error = event.reason;
+      if (notify) this.afterSave.set(session.id, { runId: event.runId, notify });
       try {
         await this.saveSession(session);
       } catch (error) {
-        // Retry only the local write, never the generation or its account callback.
         this.unsaved.add(session.id);
         this.scheduleCheckpoint();
         throw error;
@@ -478,6 +482,11 @@ export class WorkspaceStore {
     await writeJson(this.sessionPath(session.id), session);
     this.unsaved.delete(session.id);
     this.sessions.set(session.id, session);
+    const deferred = this.afterSave.get(session.id);
+    if (deferred) {
+      this.afterSave.delete(session.id);
+      if (session.turns.at(-1)?.runId === deferred.runId) queueMicrotask(deferred.notify);
+    }
   }
 
   private async saveIndex(projects: Project[], selection: Selection): Promise<void> {

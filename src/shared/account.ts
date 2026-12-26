@@ -44,7 +44,7 @@ export type AccountState = {
   historyScope?: string;
   memory?: { filter?: { selective: boolean; pins: string[] }; promptEnabled?: boolean; smart: boolean; enabled: boolean; error?: string };
   batchResult?: 'saved' | 'changed' | 'conflict' | 'invalid';
-  sync?: { owner: string; enabled: boolean; pending: number; error?: string; tracked: Record<string, string> };
+  sync?: { owner: string; enabled: boolean; pending: number; error?: string; issues: Record<string, { error?: string; pending?: boolean }>; tracked: Record<string, string> };
   mediaProgress?: { current: number; total: number };
   mediaConsent?: MediaConsent;
   data?: AccountData;

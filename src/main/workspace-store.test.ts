@@ -152,7 +152,7 @@ it('восстанавливает промежуточный текст пос�
   store = recovered;
 });
 
-async function failedFinish() {
+async function failedFinish(notify?: () => void) {
   const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
   const ids = { sessionId, runId: randomUUID() };
   await store.beginChat({ ...ids, modelId: 'M', prompt: 'Вопрос' });
@@ -160,15 +160,17 @@ async function failedFinish() {
   await rm(path);
   await mkdir(path); // Force rename to fail on Windows and POSIX.
   await store.recordEvent({ ...ids, type: 'text', text: 'Ответ' });
-  await expect(store.recordEvent({ ...ids, type: 'done' })).rejects.toThrow();
+  await expect(store.recordEvent({ ...ids, type: 'done' }, notify)).rejects.toThrow();
   return { sessionId, path };
 }
 
 it('повторяет запись готового ответа без нового события модели', async () => {
-  const { path } = await failedFinish();
+  const notify = vi.fn();
+  const { path } = await failedFinish(notify);
+  expect(notify).not.toHaveBeenCalled();
   await rm(path, { recursive: true });
-  await vi.waitFor(async () => expect(JSON.parse(await readFile(path, 'utf8')).turns)
-    .toMatchObject([{ answer: 'Ответ', status: 'done' }]), { timeout: 3000 });
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  expect(JSON.parse(await readFile(path, 'utf8')).turns).toMatchObject([{ answer: 'Ответ', status: 'done' }]);
 });
 
 it('при выходе сбой одного чата не мешает сохранить другой, повтор сохраняет финальный статус', async () => {

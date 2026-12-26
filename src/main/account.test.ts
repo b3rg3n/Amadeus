@@ -1,5 +1,5 @@
 ﻿import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAccount } from './account';
@@ -428,6 +428,55 @@ it('syncs completed chats by default, persists opt-out and never backfills priva
   await (await turn())();
   fetchApi.mockResolvedValueOnce(profile());
   expect((await call({ action: 'me' })).sync?.error).toContain('Истории разошлись');
+});
+
+it('отправляет готовый ответ один раз после восстановления записи на диск', async () => {
+  const { call, store, id } = await syncFixture();
+  const ids = { sessionId: id, runId: randomUUID() };
+  const finish = call.beginRun(id, ids.runId);
+  await store.beginChat({ ...ids, prompt: 'Hello', modelId: 'M' });
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await finish();
+  const path = join(dir, 'sessions', `${id}.json`);
+  rmSync(path);
+  mkdirSync(path);
+  await store.recordEvent({ ...ids, type: 'text', text: 'Hi' });
+  await expect(store.recordEvent({ ...ids, type: 'done' }, finish)).rejects.toThrow();
+  expect(fetchApi).toHaveBeenCalledTimes(3);
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  rmSync(path, { recursive: true });
+  await store.interrupt();
+  await store.renameSession(id, 'New title');
+  await call({ action: 'invalid' }); // drain the serialized account queue
+  expect(fetchApi).toHaveBeenCalledTimes(4);
+  expect(JSON.parse(fetchApi.mock.calls[3][1].body).turns).toMatchObject([{ runId: ids.runId, answer: 'Hi' }]);
+});
+
+it('после выключения и включения синхронизации не отправляет старый отложенный ответ', async () => {
+  const { turn, toggle } = await syncFixture();
+  const finish = await turn();
+  await toggle(false);
+  await toggle(true);
+  await finish();
+  expect(fetchApi).toHaveBeenCalledTimes(2);
+});
+
+it('при обрыве и конфликте отмечает конкретный чат и не загружает поверх него облачную копию', async () => {
+  vi.useFakeTimers();
+  try {
+    const { id, call, turn, owner } = await syncFixture();
+    fetchApi.mockRejectedValueOnce(new Error('offline'));
+    await (await turn())();
+    expect((await call({ action: 'invalid' })).sync?.issues).toEqual({ [id]: { pending: true } });
+    fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(fetchApi.mock.calls[3][1].body).toEqual(fetchApi.mock.calls[2][1].body);
+    const result = await call({ action: 'data', owner, request: { op: 'pull', owner, id: randomUUID(), syncKey: id, localId: id } });
+    expect(result.sync?.issues[id].error).toContain('Истории разошлись');
+    expect(result.message).toContain('сравни копии');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(fetchApi).toHaveBeenCalledTimes(4);
+  } finally { vi.useRealTimers(); }
 });
 
 it('retries transient failures without a new message and drops callbacks across account changes', async () => {

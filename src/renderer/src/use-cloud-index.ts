@@ -4,7 +4,9 @@ import type { ChatChange } from '../../shared/account-data';
 import type { Session } from '../../shared/workspace';
 
 type Head = ChatChange & { revision: string; id: string; syncKey: string; title: string; lastRunId?: string | null };
-type Index = { checked: number; error?: string; pending: number; owner: string; rows: Map<string, Head>; deleted: Map<string, ChatChange>; tracked: Record<string, string> };
+type Index = NonNullable<import('../../shared/account').AccountState['sync']> & {
+  checked?: number; rows: Map<string, Head>; deleted: Map<string, ChatChange>;
+};
 
 export function useCloudIndex(owner: string | undefined, sessions: Session[], signedInOwner = owner) {
   const [index, setIndex] = useState<Index>();
@@ -48,7 +50,12 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
             return;
           }
           const items = result.data?.changes;
-          if (!items) throw new Error();
+          if (!items) {
+            // Queue state is local and still valid when the remote feed is unavailable.
+            const sync = result.sync;
+            setIndex(previous => ({ ...(previous?.owner === accountId ? previous : { rows: new Map(), deleted: new Map() }), ...sync }));
+            throw new Error();
+          }
           for (const item of items) {
             if (BigInt(item.revision) <= BigInt(after)) throw new Error();
             after = item.revision;
@@ -67,7 +74,7 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
             cursor = after;
             heads = rows;
             removed = deleted;
-            setIndex({ checked: Date.now(), error: result.sync.error, pending: result.sync.pending, owner: accountId, rows, deleted, tracked: result.sync.tracked });
+            setIndex({ ...result.sync, checked: Date.now(), rows, deleted });
             setFailed(false);
             break;
           }
@@ -78,7 +85,13 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     void refresh();
     const timer = window.setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
-    return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+    window.addEventListener('online', refresh);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
   }, [owner, revision]);
 
   const current = index?.owner === owner ? index : undefined;
@@ -101,6 +114,9 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
   function status(s: Session) {
     const gone = removed(s);
     if (gone) return { icon: '⚠', label: gone.everywhere ? 'Удалено на другом устройстве. Локальная копия сохранена без синхронизации.' : 'Копия удалена из аккаунта' };
+    const issue = current?.issues[s.id];
+    if (issue?.error) return { icon: '⚠', label: issue.error };
+    if (issue?.pending) return { icon: '↻', label: 'Чат в очереди. Повторим отправку автоматически.' };
     const head = current?.rows.get(s.syncKey ?? s.id);
     if (!head || !current?.tracked[s.id]) return;
     let i = s.turns.length - 1;
@@ -109,5 +125,6 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (s.turns.some(t => t.runId === head.lastRunId)) return { icon: '↑', label: 'Локальная история новее' };
     return { icon: '↓', label: 'При открытии проверить продолжение в облаке', head };
   }
-  return { hidden, restore, checking, checked: current?.checked, error: current?.error, catalog: [...(current?.rows.values() ?? [])], pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
+  const blocked = (s: Session) => !!current?.issues[s.id] || !!removed(s);
+  return { blocked, hidden, restore, checking, checked: current?.checked, error: current?.error, catalog: [...(current?.rows.values() ?? [])], pending: current?.pending, removed, missing, status, failed, linked, hide, reload };
 }

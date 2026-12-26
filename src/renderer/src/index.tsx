@@ -228,6 +228,8 @@ function App() {
   useEffect(() => {
     if (!session || !remoteSession || !cloudOwner || sessionAction || history.busy || history.runningId ||
         draft || attachments.files.length || attachments.loading || dictation.phase !== 'idle' || cloud.failed) return;
+    const status = cloud.status(session);
+    if (cloud.blocked(session)) return;
     const { expectedTitle, revision, id } = remoteSession;
     const baseline = `agreed-title:${cloudOwner}:${session.id}:${id}`;
     const key = `${baseline}:${revision}`;
@@ -238,7 +240,6 @@ function App() {
       void history.renameSession(session.id, expectedTitle);
       return;
     }
-    const status = cloud.status(session);
     const head = status?.head ?? (!status?.icon && remoteSession.lastRunId === session.turns.at(-1)?.runId &&
       (session.appliedFeed?.owner !== cloudOwner || session.appliedFeed.revision !== revision)
       ? { id, revision, syncKey: session.syncKey ?? session.id } : undefined);

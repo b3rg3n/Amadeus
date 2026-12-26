@@ -411,7 +411,7 @@ app.whenReady().then(async () => {
   let runBilling: BillingSession | undefined;
   let syncAfterSave: ReturnType<typeof account.beginRun> | undefined;
   const chat = new ChatRunner((event) => {
-    const saved = workspace.recordEvent(event);
+    const saved = workspace.recordEvent(event, syncAfterSave);
     if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'editPreview' || event.type === 'editOutcome') {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
@@ -419,9 +419,7 @@ app.whenReady().then(async () => {
       discord.track(event.runId, event.type);
       if (runBilling === billing) billing?.service.afterChat();
       runBilling = undefined;
-      const onSaved = syncAfterSave;
       syncAfterSave = undefined;
-      if (onSaved) void saved.then(() => onSaved(), () => {});
       void saved.catch(notifyHistoryError).then(() => {
         if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
       });

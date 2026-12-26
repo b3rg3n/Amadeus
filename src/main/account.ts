@@ -303,7 +303,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     if (input.op === 'pull') {
       if (!workspace || !sync?.enabled || owner !== input.owner) throw new Notice('Проверь аккаунт и автосинхронизацию.');
       const last = input.localId && sync.tracked[input.localId];
-      if (input.localId && (!last || sync.pending.includes(input.localId))) throw new Notice('Сначала дождись отправки локальной истории.');
+      if (input.localId && (!last || sync.blocked(input.localId))) throw new Notice('Локальная история не отправлена. Проверь очередь или сравни копии.');
       const copy = snapshot.parse(await authorized(`/sessions/${input.id}/snapshot`));
       if (copy.syncKey !== input.syncKey || owner !== input.owner) throw new Notice('Обнови список чатов.');
       if (copy.turns.at(-1)?.outcome === 'pending') throw new Notice('Ответ ещё не получен. Открой чат позднее.');
@@ -477,9 +477,9 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     retry.unref();
   }
 
-  function enqueueSync(source: ChatSync | undefined, id: string, runId?: string) {
+  function enqueueSync(source: ChatSync | undefined, id: string, runId?: string, epoch = source?.epoch) {
     queue = queue.then(async () => {
-      if (!source?.enabled || source !== sync || !workspace || !existsSync(file)) return;
+      if (!source?.enabled || source !== sync || source.epoch !== epoch || !workspace || !existsSync(file)) return;
       // A manual upload or newer turn can complete while a retry waits in the account queue.
       if (!runId && !source.pending.includes(id)) return;
       const local = await workspace.exportChat(id).catch(() => undefined);
@@ -517,7 +517,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     return { signedIn: existsSync(file), user, message: message ?? syncError,
       memory: owner ? { filter, promptEnabled, smart, enabled: memoryEnabled, error: memoryError } : undefined,
       mediaConsent: owner ? { ...mediaConsent } : undefined,
-      sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, tracked: sync.tracked } : undefined };
+      sync: sync && owner ? { owner, enabled: sync.enabled, pending: sync.pending.length, error: sync.error, issues: sync.issues, tracked: sync.tracked } : undefined };
   }
 
   async function execute(input: unknown): Promise<AccountState> {
@@ -685,7 +685,8 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   }
   function beginRun(id: string, runId: string) {
     const source = sync?.enabled ? sync : undefined;
-    return () => enqueueSync(source, id, runId);
+    const epoch = source?.epoch;
+    return () => enqueueSync(source, id, runId, epoch);
   }
   function startSuggestion() {
     if (!owner || !smart || memoryError) return;

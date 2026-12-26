@@ -26,7 +26,18 @@ export class ChatSync {
     this.value = next;
   }
 
+  private generation = 0;
+  get epoch() { return this.generation; }
   get enabled() { return this.value.enabled; }
+  get issues() {
+    return Object.fromEntries(Object.entries(this.value.chats)
+      .filter(([, c]) => c.error || c.pending)
+      .map(([id, c]) => [id, c.error ? { error: c.error } : { pending: true }]));
+  }
+  blocked(id: string) {
+    const chat = this.value.chats[id];
+    return !!(chat?.pending || chat?.error);
+  }
   get tracked() {
     return Object.fromEntries(Object.entries(this.value.chats).map(([id, c]) => [id, c.last]));
   }
@@ -39,6 +50,7 @@ export class ChatSync {
       if (c.pending || c.awaiting || c.error) delete chats[id];
     }
     this.save({ enabled, chats });
+    if (!enabled) this.generation++;
   }
 
   track(id: string, { turns }: Chat, pending = false) {
