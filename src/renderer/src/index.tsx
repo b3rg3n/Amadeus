@@ -6,6 +6,7 @@ import { Avatar } from './avatar';
 import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
 import { useCloudIndex } from './use-cloud-index';
+import { visibleSessions } from './feed-cache';
 import { LOCAL_PROJECT_ID } from '../../shared/workspace';
 import { SearchSettings } from './search-settings';
 import { allowedSearch, readSearchPreferences } from '../../shared/search-settings';
@@ -127,8 +128,8 @@ function App() {
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string; cloud?: import('./session-dialog').CloudTitle }>();
   const history = useWorkspace();
   const activeOwner = account?.signedIn ? account.sync?.owner : undefined;
-  const data = history.workspace && { ...history.workspace, sessions: history.workspace.sessions.filter(s =>
-    !s.syncKey || (s.cacheOwner ? s.cacheOwner === activeOwner : !!activeOwner && !!account?.sync?.tracked[s.id])) };
+  const data = history.workspace && { ...history.workspace,
+    sessions: visibleSessions(history.workspace.sessions, activeOwner, account?.sync?.tracked) };
   const cloudOwner = account?.signedIn && account.sync?.enabled ? account.sync.owner : undefined;
   const cloud = useCloudIndex(cloudOwner, data?.sessions ?? [], account?.signedIn ? account.sync?.owner : undefined);
   const project = data?.projects.find((item) => item.id === data.selection.projectId);

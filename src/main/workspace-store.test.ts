@@ -152,6 +152,48 @@ it('восстанавливает промежуточный текст пос�
   store = recovered;
 });
 
+async function failedFinish() {
+  const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId, runId: randomUUID() };
+  await store.beginChat({ ...ids, modelId: 'M', prompt: 'Вопрос' });
+  const path = join(root, 'sessions', `${sessionId}.json`);
+  await rm(path);
+  await mkdir(path); // Force rename to fail on Windows and POSIX.
+  await store.recordEvent({ ...ids, type: 'text', text: 'Ответ' });
+  await expect(store.recordEvent({ ...ids, type: 'done' })).rejects.toThrow();
+  return { sessionId, path };
+}
+
+it('повторяет запись готового ответа без нового события модели', async () => {
+  const { path } = await failedFinish();
+  await rm(path, { recursive: true });
+  await vi.waitFor(async () => expect(JSON.parse(await readFile(path, 'utf8')).turns)
+    .toMatchObject([{ answer: 'Ответ', status: 'done' }]), { timeout: 3000 });
+});
+
+it('при выходе сбой одного чата не мешает сохранить другой, повтор сохраняет финальный статус', async () => {
+  const { path, sessionId } = await failedFinish();
+  const other = await store.createSession(LOCAL_PROJECT_ID);
+  const ids = { sessionId: other.id, runId: randomUUID() };
+  await store.beginChat({ ...ids, modelId: 'M', prompt: 'Другой' });
+  await store.recordEvent({ ...ids, type: 'text', text: 'Часть' });
+  await expect(store.interrupt()).rejects.toThrow();
+  const file = join(root, 'sessions', `${other.id}.json`);
+  expect(JSON.parse(await readFile(file, 'utf8')).turns[0]).toMatchObject({ status: 'interrupted', answer: 'Часть' });
+  await rm(path, { recursive: true });
+  await store.interrupt();
+  const snapshot = await new WorkspaceStore(root, checkpointError).load();
+  expect(snapshot.sessions.find(s => s.id === sessionId)?.turns).toMatchObject([{ answer: 'Ответ', status: 'done' }]);
+});
+
+it('не восстанавливает удалённую сессию при повторной записи', async () => {
+  const { path, sessionId } = await failedFinish();
+  await rm(path, { recursive: true });
+  await store.deleteSession(sessionId);
+  await store.interrupt();
+  expect(await readdir(join(root, 'sessions'))).toEqual([]);
+});
+
 it('оставляет повреждённый файл сессии на диске и открывает остальные', async () => {
   const session = await store.createSession(LOCAL_PROJECT_ID);
   const brokenPath = join(root, 'sessions', `${randomUUID()}.json`);

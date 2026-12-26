@@ -304,6 +304,7 @@ export class WorkspaceStore {
 
       await rm(this.sessionPath(sessionId), { force: true });
       this.sessions.delete(sessionId);
+      this.unsaved.delete(sessionId);
       if (this.selection.sessionId === sessionId) {
         this.selection = { projectId: session.projectId, sessionId: this.latestSession(session.projectId)?.id ?? null };
         // A stale selection is recoverable from the remaining session files at startup.
@@ -366,32 +367,48 @@ export class WorkspaceStore {
       }
       turn.status = event.type;
       if (event.type === 'error') turn.error = event.reason;
-      await this.saveSession(session);
+      try {
+        await this.saveSession(session);
+      } catch (error) {
+        // Retry only the local write, never the generation or its account callback.
+        this.unsaved.add(session.id);
+        this.scheduleCheckpoint();
+        throw error;
+      }
     });
   }
 
+  private readonly unsaved = new Set<string>();
+
   interrupt(): Promise<void> {
-    if (this.checkpoint) clearTimeout(this.checkpoint);
-    this.checkpoint = undefined;
     return this.enqueue(async () => {
-      for (const session of this.sessions.values()) {
-        const turn = session.turns.at(-1);
-        if (turn?.status !== 'running') continue;
-        turn.status = 'interrupted';
-        await this.saveSession(session);
-      }
+      if (this.checkpoint) clearTimeout(this.checkpoint);
+      this.checkpoint = undefined;
+      await this.flushSessions(true);
     });
+  }
+
+  private async flushSessions(interrupt: boolean): Promise<void> {
+    const failures: unknown[] = [];
+    for (const session of this.sessions.values()) {
+      const turn = session.turns.at(-1);
+      if (turn?.status !== 'running' && !this.unsaved.has(session.id)) continue;
+      if (interrupt && turn?.status === 'running') turn.status = 'interrupted';
+      try {
+        await this.saveSession(session);
+      } catch (error) {
+        this.unsaved.add(session.id);
+        failures.push(error);
+      }
+    }
+    if (failures.length) throw failures[0];
   }
 
   private scheduleCheckpoint(): void {
     if (this.checkpoint) return;
     this.checkpoint = setTimeout(() => {
       this.checkpoint = undefined;
-      void this.enqueue(async () => {
-        for (const session of this.sessions.values()) {
-          if (session.turns.at(-1)?.status === 'running') await this.saveSession(session);
-        }
-      }).catch(this.onCheckpointError);
+      void this.enqueue(() => this.flushSessions(false)).catch(this.onCheckpointError);
     }, 250);
   }
 
@@ -459,6 +476,7 @@ export class WorkspaceStore {
 
   private async saveSession(session: Session): Promise<void> {
     await writeJson(this.sessionPath(session.id), session);
+    this.unsaved.delete(session.id);
     this.sessions.set(session.id, session);
   }
 
