@@ -2,11 +2,17 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { Snapshot } from '../shared/account-data';
 
+const checkpoint = z.object({
+  revision: z.string().regex(/^[1-9]\d{0,18}$/), offset: z.int().min(0).max(500), digest: z.string().length(64),
+});
+type Checkpoint = z.infer<typeof checkpoint>;
+
 // Store only progress, never a second copy of prompts or answers.
 const progress = z.object({
   enabled: z.boolean(),
   chats: z.record(z.uuid(), z.object({
     count: z.int().positive(), last: z.uuid(), pending: z.boolean(), awaiting: z.boolean().optional(), error: z.string().optional(),
+    checkpoint: checkpoint.optional(),
   })),
 });
 type Progress = z.infer<typeof progress>;
@@ -53,8 +59,11 @@ export class ChatSync {
     if (!enabled) this.generation++;
   }
 
-  track(id: string, { turns }: Chat, pending = false) {
-    const entry = { count: turns.length, last: turns[turns.length - 1].runId, pending, awaiting: turns.at(-1)?.outcome === 'pending' };
+  checkpoint(id: string) { return this.value.chats[id]?.checkpoint; }
+
+  track(id: string, { turns }: Chat, pending = false, confirmed?: Checkpoint) {
+    const entry = { count: turns.length, last: turns[turns.length - 1].runId, pending, awaiting: turns.at(-1)?.outcome === 'pending',
+      checkpoint: confirmed ?? (pending ? this.checkpoint(id) : undefined) };
     const chats = { ...this.value.chats };
     delete chats[id];
     chats[id] = entry;

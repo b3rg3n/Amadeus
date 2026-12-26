@@ -396,6 +396,58 @@ async function syncFixture() {
   return { call, toggle, turn, store, id, profile, login, owner };
 }
 
+function ack(revision: string) {
+  return new Response(null, { status: 204, headers: { 'X-Chat-Revision': revision } });
+}
+
+it('sends only the new pending pair, then completes the same offset with the next revision', async () => {
+  const { call, store, id, turn } = await syncFixture();
+  fetchApi.mockResolvedValueOnce(ack('9007199254740993'));
+  await (await turn())();
+  const ids = { sessionId: id, runId: randomUUID() };
+  const send = call.beginRun(id, ids.runId);
+  await store.beginChat({ ...ids, prompt: 'Next', modelId: 'M' });
+  fetchApi.mockResolvedValueOnce(ack('9007199254740994'));
+  await send();
+  expect(fetchApi.mock.calls.at(-1)![0]).toContain(`/sync/${id}/delta/9007199254740993/1`);
+  await store.recordEvent({ ...ids, type: 'text', text: 'OK' });
+  await store.recordEvent({ ...ids, type: 'done' });
+  fetchApi.mockResolvedValueOnce(ack('9007199254740995'));
+  await send();
+  const [url, options] = fetchApi.mock.calls.at(-1)!;
+  expect(url).toContain(`/sync/${id}/delta/9007199254740994/1`);
+  expect(JSON.parse(options.body).turns).toMatchObject([{ prompt: 'Next', answer: 'OK' }]);
+});
+
+it('reconciles stale revisions with normal PUT, never replacement', async () => {
+  const { id, turn } = await syncFixture();
+  fetchApi.mockResolvedValueOnce(ack('12'));
+  await (await turn())();
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 409 })).mockResolvedValueOnce(ack('14'));
+  await (await turn())();
+  expect(fetchApi.mock.calls.at(-2)![0]).toContain('/delta/12/1');
+  const [url, options] = fetchApi.mock.calls.at(-1)!;
+  expect(url.endsWith(`/sync/${id}`)).toBe(true);
+  expect(JSON.parse(options.body).turns).toHaveLength(2);
+});
+
+it('resumes a large manual upload from the last acknowledged batch', async () => {
+  const { id, call, store, turn } = await syncFixture();
+  await turn(); await turn();
+  const local = await store.exportChat(id);
+  local.turns[0].answer = 'Я'.repeat(140000);
+  vi.spyOn(store, 'exportChat').mockResolvedValue(local);
+  const upload = () => call({ action: 'data', request: { op: 'upload', id } });
+  fetchApi.mockResolvedValueOnce(ack('25')).mockRejectedValueOnce(new Error('offline'));
+  await upload();
+  expect(fetchApi.mock.calls.at(-2)![0]).toContain('/delta/0/0');
+  fetchApi.mockResolvedValueOnce(ack('26'));
+  expect((await upload()).data?.uploaded).toBe(2);
+  const [url, options] = fetchApi.mock.calls.at(-1)!;
+  expect(url).toContain('/delta/25/1');
+  expect(JSON.parse(options.body).turns).toHaveLength(1);
+});
+
 it('only replaces the confirmed cloud revision for an unchanged local chat', async () => {
   const { call, turn, toggle, store, id } = await syncFixture();
   const owner = (await toggle(false)).sync!.owner;

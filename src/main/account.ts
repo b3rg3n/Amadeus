@@ -153,6 +153,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new HttpError(response.status);
+    if (response.status === 204 && path.startsWith('/sessions/sync/')) return response.headers.get('X-Chat-Revision');
     return response.status === 204 ? null : response.json();
   }
   async function issue(path: 'login' | 'register' | 'refresh', body?: unknown) {
@@ -441,9 +442,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId: string, revision?: string) {
     try {
       return await transfer(sessionId, 'upload', async report => {
-        const result = await sendChat(local, sessionId, report, revision);
-        sync?.track(sessionId, local);
-        return result;
+        return sendChat(local, sessionId, report, revision);
       });
     }
     finally { mediaProgress = undefined; }
@@ -504,12 +503,58 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     if (local.title.trim().length < 1 || local.title.length > 120 || preparedTurns.length > 500 ||
         preparedTurns.some(t => t.prompt.length > 524288 || t.answer.length > 524288 || (!t.outcome && !t.answer.trim())))
       throw new Notice('Проверь формат и размер истории: до 500 пар, до 524288 символов на сообщение.');
-    if (Buffer.byteLength(JSON.stringify(body)) > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
-    report(0.7);
-    const suffix = revision ? `/replace/${revision}` : '';
-    await authorized(`/sessions/sync/${local.syncKey}${suffix}`, body, 'PUT');
-    report(0.95);
+    const bytes = Buffer.byteLength(JSON.stringify(body));
+    if (bytes > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
+    const path = `/sessions/sync/${local.syncKey}`;
+    // Newly assigned attachment IDs disappear from later exports. Check them separately
+    // so enabling media for old turns always forces a full, prefix-checked upload.
+    const digest = (end: number) => createHash('sha256').update(JSON.stringify([
+      local.syncKey, body.turns.slice(0, end).map(({ attachmentIds: _, ...turn }) => turn),
+    ])).digest('hex');
+    const saved = sync?.checkpoint(sessionId);
+    const reusable = saved && saved.offset < preparedTurns.length && saved.digest === digest(saved.offset)
+      && !preparedTurns.slice(0, saved.offset).some(t => t.attachmentIds);
+    const checkpoint = (stamp: unknown, offset: number) =>
+      typeof stamp === 'string' && /^[1-9]\d{0,18}$/.test(stamp) ? { revision: stamp, offset, digest: digest(offset) } : undefined;
+    const target = 256 * 1024;
+    let stamp: unknown;
+    let complete = false;
+    if (!revision && sync && (reusable || bytes > target)) {
+      const sizes = preparedTurns.map(t => Buffer.byteLength(JSON.stringify(t)) + 1);
+      let start = reusable ? saved.offset : 0;
+      let basis = reusable ? saved.revision : '0';
+      const totalBytes = sizes.slice(start).reduce((a, b) => a + b, 0);
+      let sent = 0;
+      try {
+        while (start < preparedTurns.length) {
+          let end = start + 1;
+          let size = sizes[start];
+          while (end < sizes.length && size + sizes[end] <= target) size += sizes[end++];
+          const part = { title: local.title, turns: preparedTurns.slice(start, end) };
+          stamp = await authorized(`${path}/delta/${basis}/${start}`, part, 'PUT');
+          sent += size;
+          report(0.7 + 0.25 * sent / totalBytes);
+          if (end === preparedTurns.length) { complete = true; break; }
+          const cursor = checkpoint(stamp, end);
+          if (!cursor) break;
+          sync.track(sessionId, local, true, cursor);
+          basis = cursor.revision;
+          start = end;
+        }
+      } catch (error) {
+        // Old API, lost acknowledgement or a concurrent writer: reconcile via the
+        // normal full PUT. It verifies every pair and never replaces another branch.
+        if (!(error instanceof HttpError) || ![404, 405, 409].includes(error.status)) throw error;
+      }
+    }
+    if (!complete) {
+      report(0.7);
+      stamp = await authorized(path + (revision ? `/replace/${revision}` : ''), body, 'PUT');
+      report(0.95);
+    }
     if (assignments.length) await workspace?.recordAttachmentIds?.(sessionId, assignments);
+    const offset = preparedTurns.length - Number(preparedTurns.at(-1)?.outcome === 'pending');
+    sync?.track(sessionId, local, false, checkpoint(stamp, offset));
     return uploadedMedia ? { uploadedMedia } : {};
   }
 
