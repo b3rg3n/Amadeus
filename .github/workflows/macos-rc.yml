@@ -11,12 +11,8 @@ jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, x64]
     env:
-      ARCH: ${{ matrix.arch }}
+      ARCH: arm64
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,7 +46,6 @@ jobs:
           app="$mount/Amadeus.app"
           codesign --verify --deep --strict "$app"
           cpu=$ARCH
-          if [[ $cpu == x64 ]]; then cpu=x86_64; fi
           lipo "$app/Contents/MacOS/Amadeus" -verify_arch "$cpu"
           test -s "$app/Contents/Resources/app.asar"
           plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
@@ -60,8 +55,8 @@ jobs:
           npm test -- --run src/main/mac-whisper.test.ts
       - uses: actions/upload-artifact@v4
         with:
-          name: macOS-${{ matrix.arch }}
-          path: dist/*-macOS-${{ matrix.arch }}.dmg
+          name: macOS-arm64
+          path: dist/*-macOS-arm64.dmg
           if-no-files-found: error
           compression-level: 0
 
@@ -74,17 +69,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: macOS-*
-          merge-multiple: true
+          name: macOS-arm64
       - name: Publish macOS preview only
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           version=${GITHUB_REF_NAME#macos-v}
-          files=("Amadeus-$version-macOS-arm64.dmg" "Amadeus-$version-macOS-x64.dmg")
-          sha256sum "${files[@]}" > SHA256SUMS.txt
+          image="Amadeus-$version-macOS-arm64.dmg"
+          sha256sum "$image" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
-            --title "Amadeus $version — macOS" \
-            --notes 'Apple Silicon: arm64. Intel: x64. Тестовые сборки без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. Локальная диктовка Whisper Base Q5_1: Metal или CPU на Apple Silicon, CPU на Intel. Требуется разрешение на микрофон. Обновления через загрузку DMG в приложении и ручную замену Amadeus в Applications.' \
-            "${files[@]}" SHA256SUMS.txt
+            --title "Amadeus $version — macOS (Apple Silicon)" \
+            --notes 'Только Apple Silicon (arm64). Тестовая сборка без подписи Apple Developer ID и нотарификации. macOS может заблокировать запуск. Терминал агента использует zsh. Локальная диктовка Whisper Base Q5_1: Metal или CPU. Требуется разрешение на микрофон. Обновления через загрузку DMG в приложении и ручную замену Amadeus в Applications.' \
+            "$image" SHA256SUMS.txt
