@@ -23,6 +23,8 @@ import { restoreConnection, type ConnectionProfile } from '../../shared/connecti
 import { allowsProjectTools, type ModelCatalogResult } from '../../shared/model-catalog';
 import { autoApprovalSchema, supportsWebSearch, usesProjectTools } from '../../shared/chat-mode';
 import { Dialog, DialogLayer } from './dialog';
+import { SettingsWriter } from './settings-writer';
+import { ComposerGeneration } from './composer-generation';
 import { ModelPicker } from './model-picker';
 import { useMemo } from 'react';
 import { applyModelPreferences, readFavorites, resolveModel, toggleFavorite } from './model-default';
@@ -89,6 +91,10 @@ function App() {
   }, []);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
   const [settings, setSettings] = useState<Settings>();
+  const [writer] = useState(() => new SettingsWriter());
+  function persistSettings(next: Settings) {
+    return writer.save(settings, next, value => window.amadeus.saveSettings(value));
+  }
   const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
   const [accountView, setAccountView] = useState<'profile'>();
   const [account, setAccount] = useState<AccountState>();
@@ -107,6 +113,7 @@ function App() {
   const [settingsTab, setSettingsTab] = useState<(typeof settingsTabs)[number]['id']>('appearance');
   const [loadFailed, setLoadFailed] = useState(false);
   const [systemBackgroundAvailable, setSystemBackgroundAvailable] = useState(false);
+  const [generationError, setGenerationError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connections, setConnections] = useState<ConnectionProfile[]>([]);
@@ -170,7 +177,7 @@ function App() {
     setSaving(true);
     setProviderError('');
     try {
-      const saved = await window.amadeus.saveSettings({ ...settings, backgroundModels });
+      const saved = await persistSettings({ ...settings, backgroundModels });
       setSettings(saved);
       const stars = readFavorites(providerId);
       void uploadModels(account?.sync?.owner, providerId, { favorites: stars, backgroundModel: backgroundId || null },
@@ -243,7 +250,7 @@ function App() {
   const modeNotice = mode === 'chat' ? webUnavailable : modeError || (
     local && selectedModel?.capabilities.trainedForTools === false
       ? 'Модель не обучалась вызову инструментов. В LM Studio они могут работать нестабильно.' : '');
-  const canSend = Boolean(session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
+  const canSend = Boolean(!saving && session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
     && !history.runningId && !history.busy && !providerSwitching && !modeError
     && activeProfile && !connectionBusy && (activeProfile.storage === 'encrypted' || activeProfile.storage === 'memory'
       || (activeProfile.fields === 'local' && activeProfile.storage === 'none')));
@@ -324,6 +331,7 @@ function App() {
   useEffect(() => window.amadeus.onNativeDialog(setNativeDialogOpen), []);
 
   function openSettings() {
+    if (saving) return;
     setPreview(settings ?? DEFAULT_SETTINGS);
     setSettingsTab(loadFailed ? 'api' : 'appearance');
     setSettingsOpen(true);
@@ -343,7 +351,7 @@ function App() {
   async function saveSettings(next: Settings) {
     setSaving(true);
     try {
-      setSettings(await window.amadeus.saveSettings({ ...next, dictation: settings?.dictation ?? DEFAULT_SETTINGS.dictation }));
+      setSettings(await persistSettings({ ...next, dictation: settings?.dictation ?? DEFAULT_SETTINGS.dictation }));
       setSettingsOpen(false);
     } finally {
       setSaving(false);
@@ -354,7 +362,7 @@ function App() {
     if (!settings) return;
     setSaving(true);
     try {
-      setSettings(await window.amadeus.saveSettings({ ...settings, dictation: preview.dictation }));
+      setSettings(await persistSettings({ ...settings, dictation: preview.dictation }));
     } finally {
       setSaving(false);
     }
@@ -607,6 +615,7 @@ function App() {
             {dictation.owner === 'composer' && dictation.error && <p role="alert" className="attachment-status">{dictation.error}</p>}
             {dictation.owner === 'composer' && dictation.error && dictation.stats && <DictationStatistics stats={dictation.stats} />}
             </div>
+            {generationError && <p role="alert" className="attachment-status">Не удалось сохранить параметры генерации. Проверь значения и повтори выбор.</p>}
             <div className="composer-toolbar">
               <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
@@ -614,6 +623,41 @@ function App() {
                 if (files.length) void attachments.add(files);
                 messageInput.current?.focus();
               }} />
+              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
+                value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>
+                <option value="chat">Чат</option>
+                <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
+              </select>}
+              {mode === 'agent' && <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
+                onChange={(event) => {
+                  const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
+                  if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
+                }}>
+                <option value="ask">Всегда спрашивать</option>
+                <option value="edits">Только правки</option>
+                <option value="commands">Только команды</option>
+                <option value="deletions">Только удаление</option>
+                <option value="all">Апрув всего</option>
+              </select>}
+              {settings && providerId && modelId.trim() && <ComposerGeneration
+                options={settings.generation?.[optionsKey]} reasoning={selectedModel?.capabilities.reasoning}
+                disabled={apiDisabled || !session} save={options => {
+                  setGenerationError(false);
+                  void saveSettings({ ...settings, generation: updateGeneration(settings.generation, optionsKey, options) })
+                    .catch(() => setGenerationError(true));
+                }} />}
+              {activeProfile ? <ModelPicker
+                key={`${providerId}:${modelRefresh}`}
+                profile={activeProfile}
+                selectedId={modelId}
+                favorites={favorites}
+                onFavorite={changeFavorite}
+                onSelect={(id) => {
+                  if (session) history.updatePreferences(session.id, providerId, { modelId: id });
+                }}
+                onCatalogChange={setCatalog}
+                disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
+              /> : <span>{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
               <div className="composer-input-tools">
               <button type="button" className="attach-button" aria-label="Прикрепить файлы" title="Прикрепить файлы"
                 disabled={!session || attachments.loading} onClick={() => fileInput.current?.click()}>
@@ -642,35 +686,6 @@ function App() {
               {session && <ContextMeter fullHistory={settings?.fullHistory} sharedHistory={settings?.sharedHistory} turns={session.turns} modelId={modelId} providerId={providerId}
                 limit={selectedModel?.contextWindow}
                 draft={draft} files={attachments.files} />}
-              </div>
-              {mode !== 'agent' && <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
-                value={mode} disabled={modeDisabled} onChange={(event) => switchMode(event.currentTarget.value === 'plan' ? 'plan' : 'chat')}>
-                <option value="chat">Чат</option>
-                <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
-              </select>}
-              {mode === 'agent' && <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
-                onChange={(event) => {
-                  const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
-                  if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
-                }}>
-                <option value="ask">Всегда спрашивать</option>
-                <option value="edits">Только правки</option>
-                <option value="commands">Только команды</option>
-                <option value="deletions">Только удаление</option>
-                <option value="all">Апрув всего</option>
-              </select>}
-              {activeProfile ? <ModelPicker
-                key={`${providerId}:${modelRefresh}`}
-                profile={activeProfile}
-                selectedId={modelId}
-                favorites={favorites}
-                onFavorite={changeFavorite}
-                onSelect={(id) => {
-                  if (session) history.updatePreferences(session.id, providerId, { modelId: id });
-                }}
-                onCatalogChange={setCatalog}
-                disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
-              /> : <span>{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
               {history.runningId ? (
                 <button type="button" className="accent-button" disabled={history.stopping} onClick={history.stop}>Стоп</button>
               ) : (
@@ -678,6 +693,7 @@ function App() {
                   <span aria-hidden="true">↑</span>
                 </button>
               )}
+              </div>
             </div>
             <div className="composer-hints">
             {modeNotice && <p id="chat-mode-description" className="chat-mode-description" role="status">{modeNotice}</p>}
@@ -816,7 +832,7 @@ function App() {
                   setSaving(true);
                   try {
                     await applyModelPreferences(id, stars, async () => {
-                      const saved = await window.amadeus.saveSettings({ ...settings, backgroundModels });
+                      const saved = await persistSettings({ ...settings, backgroundModels });
                       setSettings(saved);
                       setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
                     });

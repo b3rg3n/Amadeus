@@ -436,11 +436,17 @@ app.whenReady().then(async () => {
     return !signal.aborted && result.response === 1;
   });
   let preparing = false;
+  let background = new AbortController();
   let rendererGeneration = 0;
   let quitting = false;
   let quitReady = false;
-  function interruptChat() {
+  function interruptBackground() {
     rendererGeneration++;
+    background.abort();
+    background = new AbortController();
+  }
+  function interruptChat() {
+    interruptBackground();
     chat.dispose();
     discord.interrupt();
     return workspace.interrupt();
@@ -454,9 +460,8 @@ app.whenReady().then(async () => {
     if (event.isMainFrame && !event.isSameDocument) {
       void dictation.cancel();
       void whisperModels.cancel();
-    }
-    if (event.isMainFrame && !event.isSameDocument && (chat.running || preparing)) {
-      void interruptChat().catch(notifyHistoryError);
+      if (chat.running || preparing) void interruptChat().catch(notifyHistoryError);
+      else interruptBackground();
     }
   });
   app.on('before-quit', (event) => {
@@ -570,7 +575,18 @@ app.whenReady().then(async () => {
         throw error;
       }
       if (share === sharedHistory && !quitting && generation === rendererGeneration && canSendEvent()) {
-        runBilling = billing?.providerId === provider.id ? billing : undefined;
+        const charges = billing?.providerId === provider.id ? billing : undefined;
+        runBilling = charges;
+        const { signal } = background;
+        const owner = account.projectOwner();
+        function checkBackground() {
+          signal.throwIfAborted();
+          if (owner !== account.projectOwner()) throw Error('Account changed');
+          assertCurrent();
+        }
+        function refreshCharges() {
+          if (charges && billing === charges && !charges.signal.aborted) charges.service.afterChat();
+        }
         const { sessionId, runId } = storedRequest;
         const selectedBackground = backgroundModels?.[providerId];
         const limits = savedLimits;
@@ -579,9 +595,10 @@ app.whenReady().then(async () => {
           if (!memory?.current()) return;
           const model = await backgroundModel(selectedBackground);
           if (!model || quitting || generation !== rendererGeneration || !memory.current()) return;
-          assertCurrent();
+          checkBackground();
           const message = storedRequest.messages.at(-1)?.content ?? '';
-          const item = await suggestFact(message, memory.context, model, key, connection.baseURL, limits.backgroundSeconds);
+          const item = await suggestFact(message, memory.context, model, key, connection.baseURL, limits.backgroundSeconds, signal).finally(refreshCharges);
+          checkBackground();
           if (item && memory.current() && generation === rendererGeneration && canSendEvent()) {
             webContents.send('amadeus:suggestion', { ...item, sessionId, owner: memory.owner });
           }
@@ -594,12 +611,14 @@ app.whenReady().then(async () => {
           try {
             const titleModel = await backgroundModel(selectedBackground);
             if (!titleModel || quitting || generation !== rendererGeneration) return;
-            assertCurrent();
-            title = await generateTitle(prompt, titleModel, key, connection.baseURL, undefined, limits.backgroundSeconds);
+            checkBackground();
+            title = await generateTitle(prompt, titleModel, key, connection.baseURL, undefined, limits.backgroundSeconds, signal).finally(refreshCharges);
+            checkBackground();
           } catch {
             return;
           }
           if (title && !quitting && await workspace.applyGeneratedTitle(sessionId, runId, title)) {
+            if (signal.aborted || owner !== account.projectOwner()) return;
             publishTitle(sessionId, title);
           }
         }

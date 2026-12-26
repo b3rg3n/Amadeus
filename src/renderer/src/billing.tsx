@@ -56,11 +56,12 @@ export function Billing({ providerId, owner }: { providerId: string; owner?: str
 
   return (
     <div className="billing">
-      <span>{balance && !balance.stale && !failed && low && balance.value <= Number(low) && <b style={{color:'#ffad69'}} role="status">Мало средств · </b>}{header === 'available' ? 'Доступно' : 'Баланс'} <strong><Reading format={money} reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
+      <span>{balance && !balance.stale && !failed && low && balance.value <= Number(low) && <b style={{color:'#ffad69'}} role="status">Мало средств · </b>}{header === 'available' ? 'Доступно' : 'Баланс'} <strong title={balance ? `Обновлено: ${timestamp.format(balance.updatedAt)}` : undefined}><Reading format={money} reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
       <button type="button" aria-haspopup="dialog" aria-controls="billing-dialog" onClick={() => setOpen(true)}>Расходы</button>
       <Dialog id="billing-dialog" labelledBy="billing-title" open={open} onCancel={() => setOpen(false)}>
         <h2 id="billing-title">Расходы {name}</h2>
         <p>{description}</p>
+        <p>При запуске сверяется баланс. После первого ответа в чате модель может создать название, а в режиме «Чат» с умной памятью — предложить факт. Эти запросы могут оплачиваться отдельно. Если фоновая модель не выбрана, используется основная.</p>
         <label>Предупреждать при остатке ≤ ({currency}) <input type="number" min="0" step="any" placeholder="Выкл." value={low} onChange={e => {setLow(e.target.value);localStorage.setItem(alertKey,e.target.value);}} /></label>
         <dl className="billing-summary">
           {rows.map(([metric, label]) => {

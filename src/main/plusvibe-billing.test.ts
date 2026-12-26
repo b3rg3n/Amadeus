@@ -49,6 +49,32 @@ it('deduplicates in-flight requests and coalesces chat completions into a delaye
   expect(publish).toHaveBeenLastCalledWith({ status: 'partial', readings: { balance: expect.objectContaining({ value: 5 }) } });
 });
 
+it('rechecks after a slow summary that started before the completion', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  let finish!: () => void;
+  const slow = new Promise<void>(resolve => { finish = resolve; });
+  const load = vi.fn(async () => { await slow; return { status: 'partial' as const, readings: {} }; });
+  const service = new BillingService(async () => 'fixture', vi.fn(), load);
+  const first = service.refresh();
+  service.afterChat();
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(load).toHaveBeenCalledTimes(1);
+  finish();
+  await first;
+  await vi.advanceTimersByTimeAsync(2_001);
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('cancels a scheduled balance check on reset', async () => {
+  vi.useFakeTimers();
+  const load = vi.fn();
+  const service = new BillingService(async () => 'fixture', vi.fn(), load);
+  service.afterChat();
+  service.reset();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(load).not.toHaveBeenCalled();
+});
+
 it('discards old-key results and makes no request after key removal', async () => {
   let key: string | undefined = 'old-key';
   let finish!: (response: Response) => void;

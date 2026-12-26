@@ -36,10 +36,15 @@ export class BillingService {
 
   afterChat(): void {
     if (this.timer) return;
-    const delay = Math.max(0, AUTO_REFRESH_INTERVAL - (performance.now() - this.lastStartedAt));
+    const delay = Math.max(2_000, AUTO_REFRESH_INTERVAL - (performance.now() - this.lastStartedAt));
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.refresh();
+      // A summary started before the charge may still be in flight.
+      const active = this.pending;
+      if (!active) void this.refresh();
+      else void active.promise.then(() => {
+        if (!active.controller.signal.aborted && !this.pending) this.afterChat();
+      });
     }, delay);
   }
 

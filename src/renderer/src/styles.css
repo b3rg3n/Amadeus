@@ -834,14 +834,19 @@ code {
 
 .composer-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 8px;
   margin-top: 8px;
   flex: none;
 }
 
-.composer-toolbar > button { flex: none; }
+.composer-toolbar > select { max-width: 165px; }
+.composer-generation { display: flex; gap: 6px; min-width: 0; }
+.composer-generation select { padding-inline: 7px; max-width: 135px; }
+.composer-toolbar .model-picker { min-width: min(148px, 100%); }
+.composer-toolbar .model-options { position-area: top span-right; position-try-fallbacks: flip-inline; }
 
 .composer-mode {
   min-height: 36px;
@@ -866,7 +871,7 @@ code {
 .composer-input-tools {
   display: flex;
   gap: 4px;
-  margin-right: auto;
+  margin-left: auto;
   flex: none;
 }
 
@@ -1620,27 +1625,7 @@ select option:disabled {
     justify-content: space-between;
   }
 
-  .composer-toolbar {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    gap: 6px;
-  }
-
-  .composer-mode {
-    min-width: 0;
-    max-width: 94px;
-  }
-}
-
-@container (max-width: 400px) {
-  .composer-toolbar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  .composer-toolbar .model-picker {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
+  .composer-toolbar { gap: 6px; }
 }
 
 @media (max-width: 1199px) {
