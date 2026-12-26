@@ -76,11 +76,10 @@ export function useAttachments(sessionId?: string) {
     });
   }
 
-  function clear() {
-    if (!sessionId) return;
+  function clear(prefix: string) {
     setDrafts((current) => {
       const next = { ...current };
-      delete next[sessionId];
+      for (const key of Object.keys(next)) if (key.startsWith(prefix)) delete next[key];
       return next;
     });
   }

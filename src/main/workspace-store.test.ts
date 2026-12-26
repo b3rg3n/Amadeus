@@ -199,6 +199,17 @@ it('восстанавливает промежуточный текст пос�
   store = recovered;
 });
 
+it('retries a failed checkpoint even when the model sends no more events', async () => {
+  const notify = vi.fn();
+  checkpointError.mockClear();
+  const { path } = await failedFinish(notify);
+  await vi.waitFor(() => expect(checkpointError).toHaveBeenCalled(), { timeout: 3000 });
+  expect(notify).not.toHaveBeenCalled();
+  await rm(path, { recursive: true });
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1), { timeout: 3500 });
+  expect(JSON.parse(await readFile(path, 'utf8')).turns[0]).toMatchObject({ status: 'done', answer: 'Ответ' });
+});
+
 async function failedFinish(notify?: () => void) {
   const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
   const ids = { sessionId, runId: randomUUID() };

@@ -38,6 +38,7 @@ import { ProjectDialog } from './project-dialog';
 import { SessionDialog } from './session-dialog';
 import { SessionFeed } from './session-feed';
 import { useWorkspace } from './use-workspace';
+import { draftKey, draftPrefix, useTextDrafts } from './text-drafts';
 import { useAttachments } from './use-attachments';
 import { AttachmentList } from './attachment-list';
 import { useDictation } from './use-dictation';
@@ -129,11 +130,11 @@ function App() {
   const [providerError, setProviderError] = useState('');
   const [modelCatalog, setCatalog] = useState<ModelCatalogResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [projectAction, setProjectAction] = useState<{ id: string; action: 'memory' | 'hide' }>();
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string; cloud?: import('./session-dialog').CloudTitle }>();
   const history = useWorkspace();
   const activeOwner = account?.signedIn ? account.sync?.owner : undefined;
+  const drafts = useTextDrafts(activeOwner);
   const { downloadAttachment } = history;
   const downloadForOwner = useMemo(() => activeOwner
     ? (sessionId: string, runId: string, mediaId: string) => downloadAttachment(activeOwner, sessionId, runId, mediaId)
@@ -168,8 +169,8 @@ function App() {
   const [dismissed, dismiss] = useState<string>();
   const [showArchived, setShowArchived] = useState(false);
   const archived = projectSessions.filter(s => cloud.removed(s)?.everywhere && s.id !== session?.id &&
-    !drafts[s.id] && !s.turns.some(t => t.status !== 'done' || t.attachments?.length || t.activity?.length));
-  const attachments = useAttachments(session?.id);
+    !drafts.read(s.id) && !s.turns.some(t => t.status !== 'done' || t.attachments?.length || t.activity?.length));
+  const attachments = useAttachments(session ? draftKey(session.id, activeOwner) : undefined);
   const dictation = useDictation();
   const fileInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
@@ -233,7 +234,7 @@ function App() {
   }
   const autoApproval = mode === 'agent' ? preferences?.autoApproval ?? 'ask' : 'ask';
   const modeError = usesProjectTools(mode) ? projectModeUnavailable : '';
-  const draft = session ? drafts[session.id] ?? '' : '';
+  const draft = session ? drafts.read(session.id) : '';
   const attempted = useRef(''), titleAttempt = useRef('');
   const remoteSession = cloud.linked(session);
   useEffect(() => {
@@ -292,7 +293,7 @@ function App() {
   }
 
   function setDraft(value: string) {
-    if (session) setDrafts((current) => ({ ...current, [session.id]: value }));
+    if (session) drafts.edit(session.id, () => value);
   }
 
   const targetSession = projectSessions.find(item => item.id === sessionAction?.id);
@@ -309,7 +310,7 @@ function App() {
       void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, supportsWebSearch(mode) ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
         searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine]).then((sent) => {
         if (!sent) return;
-        setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current);
+        drafts.edit(session.id, current => current === draft ? '' : current);
         attachments.remove(files);
       });
     }
@@ -697,6 +698,7 @@ function App() {
             />
             {!!attachments.files.length && <AttachmentList files={attachments.files} onRemove={(file) => attachments.remove([file])} />}
             {attachments.loading && <p role="status" className="attachment-status">Читаем вложения…</p>}
+            {session && drafts.failed(session.id) && <p role="alert" className="attachment-status">Не удалось сохранить черновик на устройстве. Скопируй текст перед выходом.</p>}
             {attachments.error && <p role="alert" className="attachment-status">{attachments.error}</p>}
             {dictation.owner === 'composer' && dictation.error && <p role="alert" className="attachment-status">{dictation.error}</p>}
             {dictation.owner === 'composer' && dictation.error && dictation.stats && <DictationStatistics stats={dictation.stats} />}
@@ -761,10 +763,7 @@ function App() {
                 disabled={dictation.phase === 'starting' || dictation.phase === 'transcribing' || (dictation.owner === 'test' && dictation.phase !== 'idle') || (!session && dictation.phase !== 'recording')}
                 onClick={() => void dictation.toggle('composer', ({ text }) => {
                   if (!session || !text) return;
-                  setDrafts((current) => {
-                    const existing = current[session.id] ?? '';
-                    return { ...current, [session.id]: existing && !/\s$/.test(existing) ? `${existing} ${text}` : existing + text };
-                  });
+                  drafts.edit(session.id, existing => existing && !/\s$/.test(existing) ? `${existing} ${text}` : existing + text);
                   if (messageInput.current?.dataset.sessionId === session.id) messageInput.current.focus();
                 })}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
@@ -817,7 +816,7 @@ function App() {
           if (both && (!remote || remote.owner !== cloudOwner || !remote.lastRunId || remote.lastRunId !== targetSession.turns.at(-1)?.runId)) return false;
           const deleted = await history.deleteSession(targetSession.id, () => cloud.hide(targetSession), remote);
           if (remote) cloud.reload();
-          if (deleted && targetSession.id === session?.id) attachments.clear();
+          if (deleted) { drafts.forget(targetSession.id); attachments.clear(draftPrefix(targetSession.id)); }
           return deleted;
         }}
       />

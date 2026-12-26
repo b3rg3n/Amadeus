@@ -33,6 +33,17 @@ it('pins the selected RC; switching to stable clears a ready preview', async () 
   expect(ota.current().version).toBe('1.0.0');
 });
 
+it.each(['1.0.0-rc12', '1.0.0'])('offers %s from rc11 without enabling downgrades', async version => {
+  const { client } = setup();
+  client.currentVersion.version = '1.0.0-rc11';
+  const app = client as unknown as AppUpdater;
+  const ota = updates(app, vi.fn(), 'rc', vi.fn(), async () => version);
+  client.checkForUpdates.mockImplementationOnce(async () => ({ isUpdateAvailable: !app.allowDowngrade, updateInfo: { version } }));
+  await ota.check();
+  expect(ota.current()).toMatchObject({ phase: 'available', version });
+  expect(client.setFeedURL).toHaveBeenCalledWith(windowsFeed(version));
+});
+
 it('rejects a different manifest and skips older releases', async () => {
   const { client } = setup();
   const resolve = vi.fn().mockResolvedValueOnce('1.0.0-rc8').mockResolvedValueOnce('0.9.9');

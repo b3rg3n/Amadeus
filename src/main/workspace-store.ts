@@ -411,6 +411,8 @@ export class WorkspaceStore {
 
   interrupt(): Promise<void> {
     return this.enqueue(async () => {
+      if (this.retry) clearTimeout(this.retry);
+      this.retry = undefined;
       if (this.checkpoint) clearTimeout(this.checkpoint);
       this.checkpoint = undefined;
       await this.flushSessions(true);
@@ -433,11 +435,32 @@ export class WorkspaceStore {
     if (failures.length) throw failures[0];
   }
 
+  private retry?: ReturnType<typeof setTimeout>;
+  private retryDelay = 1000;
+
   private scheduleCheckpoint(): void {
     if (this.checkpoint) return;
+    // New activity should never wait for a backed-off retry.
+    if (this.retry) clearTimeout(this.retry);
+    this.retry = undefined;
     this.checkpoint = setTimeout(() => {
       this.checkpoint = undefined;
-      void this.enqueue(() => this.flushSessions(false)).catch(this.onCheckpointError);
+      void this.enqueue(async () => {
+        try {
+          await this.flushSessions(false);
+          this.retryDelay = 1000;
+        } catch {
+          if (!this.checkpoint && !this.retry && this.unsaved.size) {
+            this.retry = setTimeout(() => {
+              this.retry = undefined;
+              if (this.unsaved.size) this.scheduleCheckpoint();
+            }, this.retryDelay);
+            this.retry.unref();
+            this.retryDelay = Math.min(30000, this.retryDelay * 2);
+          }
+          this.onCheckpointError();
+        }
+      }).catch(this.onCheckpointError);
     }, 250);
   }
 
