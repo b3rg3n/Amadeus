@@ -3,17 +3,78 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Режим запуска'
+        type: choice
+        required: true
+        default: build-only
+        options: [build-only, build-and-publish, publish-existing]
+      tag:
+        description: 'Для публикации из main: существующий тег, например v0.9.8'
+        type: string
+      run_id:
+        description: 'Для publish-existing: ID успешной сборки из URL /actions/runs/…'
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - id: source
+        name: Resolve source and validate previous build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [[ $MODE == build-only ]]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            [[ -z $TAG || $TAG == "$GITHUB_REF_NAME" ]] || exit 1
+            TAG=$GITHUB_REF_NAME
+          elif [[ $GITHUB_REF != refs/heads/main ]]; then
+            echo '::error::Publish from main or a release tag'; exit 1
+          fi
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::Specify a tag like v0.9.8'; exit 1; }
+          api="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api "$api/commits/refs/tags/$TAG" --jq .sha)
+          [[ $GITHUB_REF_TYPE != tag || $sha == "$GITHUB_SHA" ]] || exit 1
+          version=$(gh api "$api/contents/package.json?ref=$sha" --jq .content | base64 -d | jq -er .version)
+          [[ $TAG == "v$version" ]] || { echo '::error::Tag and package.json differ'; exit 1; }
+          if [[ $MODE == publish-existing ]]; then
+            [[ $RUN_ID =~ ^[1-9][0-9]*$ ]] || { echo '::error::Specify a numeric run ID'; exit 1; }
+            gh api "$api/actions/runs/$RUN_ID" | jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_repository.full_name == $repo and
+              .path == ".github/workflows/windows-release.yml" and .conclusion == "success" and
+              (.event == "workflow_dispatch" or .event == "push")' || {
+                echo '::error::Expected a successful Windows build of the tagged commit'; exit 1;
+              }
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
   build:
+    needs: prepare
+    if: inputs.mode != 'publish-existing'
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -54,17 +115,43 @@ jobs:
             dist/Amadeus-Setup-*-x64.exe.blockmap
             dist/latest.yml
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [prepare, build]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' &&
+      (needs.build.result == 'success' || (inputs.mode == 'publish-existing' && needs.build.result == 'skipped'))
     runs-on: ubuntu-latest
+    concurrency: release-${{ needs.prepare.outputs.tag }}
     permissions:
+      actions: read
       contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      SHA: ${{ needs.prepare.outputs.sha }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.mode == 'publish-existing' && inputs.run_id || github.run_id }}
+          path: bundle
+      - name: Verify installer and OTA metadata
+        working-directory: bundle
+        run: |
+          ruby -ryaml -rdigest -e '
+            version = ENV.fetch("TAG").delete_prefix("v")
+            exe = "Amadeus-Setup-#{version}-x64.exe"
+            data = YAML.safe_load_file("latest.yml")
+            abort "Invalid bundle" unless File.size?(exe) && File.size?(exe + ".blockmap")
+            hash = Digest::SHA512.file(exe).base64digest
+            abort "Wrong version or checksum" unless data.values_at("version", "path", "sha512") == [version, exe, hash]
+            files = data.fetch("files")
+            abort "Invalid OTA payload" unless files.size == 1 && files.first.values_at("url", "size", "sha512") == [exe, File.size(exe), hash]
+          '
       - name: Publish complete release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Amadeus $GITHUB_REF_NAME" Amadeus-Setup-*.exe Amadeus-Setup-*.blockmap latest.yml
+          set -euo pipefail
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha) == "$SHA" ]] || exit 1
+          exe="bundle/Amadeus-Setup-${TAG#v}-x64.exe"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Amadeus $TAG" "$exe" "$exe.blockmap" bundle/latest.yml
