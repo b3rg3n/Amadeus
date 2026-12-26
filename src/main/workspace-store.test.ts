@@ -10,6 +10,32 @@ let root: string;
 let store: WorkspaceStore;
 const checkpointError = vi.fn();
 
+it('shortens only the outgoing history after filtering and keeps original turns for full mode', async () => {
+  const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
+  const modelId = 'M';
+  for (let i = 0; i < 25; i++) {
+    const ids = { sessionId, runId: randomUUID() };
+    await store.beginChat({ ...ids, modelId, prompt: `p${i}`, providerId: i === 20 ? 'local' : 'plusvibe',
+      attachments: [{ name: 'a.txt', type: 'text', content: `file-${i}!` }] });
+    await store.recordEvent({ ...ids, type: 'text', text: `reply-${i}!` + 'x'.repeat(3000) });
+    await store.recordEvent({ ...ids, type: 'done' });
+  }
+  const next = { sessionId, modelId, runId: randomUUID(), prompt: 'now' };
+  const compact = await store.beginChat(next);
+  expect(compact.messages.at(-1)?.content).toBe('now');
+  expect(compact.messages[0].content).toContain('p0');
+  expect(compact.messages.length).toBe(41);
+  const body = JSON.stringify(compact.messages);
+  expect(body).not.toContain('reply-20!');
+  expect(body).not.toContain('file-0!');
+  expect(body).toContain('file-24!');
+  await store.recordEvent({ ...next, type: 'cancelled' });
+  const full = await store.beginChat({ ...next, runId: randomUUID() }, false, true);
+  expect(full.messages.length).toBe(49);
+  expect(full.messages[0]).toMatchObject({ attachments: [{ name: 'a.txt', content: 'file-0!' }] });
+  expect(body.length).toBeLessThan(JSON.stringify(full.messages).length * 0.6);
+});
+
 it('keeps dedicated artifact sessions on disk but out of chat and sync', async () => {
   const normal = await store.createSession(LOCAL_PROJECT_ID);
   const old = await store.createSession(LOCAL_PROJECT_ID);

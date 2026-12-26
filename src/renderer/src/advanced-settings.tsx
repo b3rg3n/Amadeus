@@ -10,9 +10,10 @@ const labels = {
   toolCalls: 'Вызовы инструментов',
 };
 
-export function AdvancedSettings({ shared, value, busy, save }: {
-  shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean) => Promise<void>;
+export function AdvancedSettings({ full, shared, value, busy, save }: {
+  full?: boolean; shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean, fullHistory: boolean) => Promise<void>;
 }) {
+  const [complete, setComplete] = useState(!!full);
   const [sharing, setSharing] = useState(shared);
   const [draft, setDraft] = useState<Partial<Record<keyof RunLimits, string | number>>>(value);
   const [error, setError] = useState('');
@@ -28,7 +29,7 @@ export function AdvancedSettings({ shared, value, busy, save }: {
     const parsed = runLimitsSchema.safeParse(Object.fromEntries(Object.entries(draft).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])));
     if (!parsed.success) return setError('Введите целые числа в указанных пределах. Для бюджета укажи ставку.');
     setError('');
-    try { await save(parsed.data, sharing); } catch { setError('Не удалось сохранить настройки.'); }
+    try { await save(parsed.data, sharing, complete); } catch { setError('Не удалось сохранить настройки.'); }
   }}>
     <strong>Тайм-ауты запросов</strong>
     {field('responseSeconds')}{field('backgroundSeconds')}
@@ -40,6 +41,8 @@ export function AdvancedSettings({ shared, value, busy, save }: {
     {field('rateRub')}{field('budgetRub')}
     <small>Одна ставка для всех моделей, входа и выхода без скидок. Для порога нужна ставка. Проверка перед каждым запросом, не гарантия максимального списания. Пусто — выключено.</small>
     <small>Для продолжения после вызова инструментов нужен ещё один запрос к модели. При лимите 1 инструменты агента не выполняются.</small>
+    <label><input type="checkbox" checked={!complete} disabled={busy} onChange={e => setComplete(!e.target.checked)} /> Сокращать длинную историю в чате и агенте</label>
+    <small>Вместо старых сообщений модель получает выдержки без вложений. Часть пар пропускается. Последние 2–10 пар передаются полностью. Отключи для работы с давними деталями. На диске история не меняется.</small>
     <label className="limit-field">
       История между провайдерами
       <select disabled={busy} value={sharing ? 'shared' : 'isolated'} onChange={e => setSharing(e.target.value === 'shared')}>
@@ -51,7 +54,7 @@ export function AdvancedSettings({ shared, value, busy, save }: {
     {sharing && !shared && <label><input type="checkbox" required disabled={busy} /> Разрешаю передавать историю и вложения между провайдерами, включая облачные.</label>}
     {error && <div role="alert">{error}</div>}
     <div className="limit-actions">
-      <button type="button" disabled={busy} onClick={() => { setDraft(DEFAULT_LIMITS); setSharing(false); setError(''); }}>По умолчанию</button>
+      <button type="button" disabled={busy} onClick={() => { setDraft(DEFAULT_LIMITS); setSharing(false); setComplete(false); setError(''); }}>По умолчанию</button>
       <button type="submit" className="primary" disabled={busy}>Сохранить</button>
     </div>
   </form>;

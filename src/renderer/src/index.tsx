@@ -629,7 +629,7 @@ function App() {
                   <path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6" />
                 </svg>
               </button>}
-              {session && <ContextMeter sharedHistory={settings?.sharedHistory} turns={session.turns} modelId={modelId} providerId={providerId}
+              {session && <ContextMeter fullHistory={settings?.fullHistory} sharedHistory={settings?.sharedHistory} turns={session.turns} modelId={modelId} providerId={providerId}
                 limit={selectedModel?.contextWindow}
                 draft={draft} files={attachments.files} />}
               </div>
@@ -752,8 +752,8 @@ function App() {
               : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
           </section>
           <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
-            {settings ? <AdvancedSettings shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
-              save={(limits, sharedHistory) => saveSettings({ ...settings, limits, sharedHistory })} /> : 'Настройки недоступны'}
+            {settings ? <AdvancedSettings full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
+              save={(limits, sharedHistory, fullHistory) => saveSettings({ ...settings, limits, sharedHistory, fullHistory })} /> : 'Настройки недоступны'}
           </section>
           <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>
             <SearchSettings rows={connections} value={searchSettings} change={setSearchSettings} disabled={apiDisabled} />

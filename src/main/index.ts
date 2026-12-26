@@ -111,6 +111,7 @@ app.whenReady().then(async () => {
   const discord = new DiscordRpc();
   discord.setEnabled(initialSettings.discordRpcEnabled);
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
+  let fullHistory = 'fullHistory' in initialSettings ? initialSettings.fullHistory : undefined;
   let sharedHistory = initialSettings.sharedHistory;
   let savedLimits = initialSettings.limits;
   let backgroundModels = 'backgroundModels' in initialSettings ? initialSettings.backgroundModels : undefined;
@@ -251,6 +252,7 @@ app.whenReady().then(async () => {
     const saved = await settings.save(input);
     if (!quitting) discord.setEnabled(saved.discordRpcEnabled);
     const previousDictation = savedDictation;
+    fullHistory = saved.fullHistory;
     sharedHistory = saved.sharedHistory;
     savedLimits = saved.limits;
     backgroundModels = saved.backgroundModels;
@@ -543,7 +545,7 @@ app.whenReady().then(async () => {
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
       const share = request.data.sharedHistory === true;
       if (share !== sharedHistory) return false;
-      const storedRequest = await workspace.beginChat(request.data, share);
+      const storedRequest = await workspace.beginChat(request.data, share, fullHistory);
       try {
         assertCurrent();
       } catch (error) {

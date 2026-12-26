@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
 } as const;
 
 export const settingsSchema = z.object({
+  fullHistory: z.boolean().optional(),
   sharedHistory: z.boolean().default(false),
   limits: runLimitsSchema.default(DEFAULT_LIMITS),
   discordRpcEnabled: z.boolean().default(DEFAULT_SETTINGS.discordRpcEnabled),

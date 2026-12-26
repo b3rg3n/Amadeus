@@ -1,5 +1,5 @@
 import { summarizeAgent } from '../shared/agent-journal';
-import { historyTurns } from '../shared/history';
+import { requestHistory } from '../shared/history';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -313,7 +313,7 @@ export class WorkspaceStore {
     });
   }
 
-  beginChat(input: StartSessionChat, sharedHistory = false): Promise<ChatRequest> {
+  beginChat(input: StartSessionChat, sharedHistory = false, fullHistory = false): Promise<ChatRequest> {
     return this.enqueue(async () => {
       const session = this.getSession(input.sessionId);
       if (usesProjectTools(input.mode) && !this.getProject(session.projectId).path) {
@@ -324,7 +324,7 @@ export class WorkspaceStore {
       }
       const messages: ChatMessage[] = [];
       const providerId = input.providerId ?? PLUSVIBE_PROFILE.id;
-      for (const turn of historyTurns(session.turns, providerId, sharedHistory)) {
+      for (const turn of requestHistory(session.turns, providerId, sharedHistory, fullHistory).history) {
         if (turn.answer) {
           messages.push({ role: 'user', content: turn.prompt.trim() || turn.attachments?.length ? turn.prompt : '[Вложение недоступно]', attachments: turn.attachments }, { role: 'assistant', content: turn.answer });
         }
