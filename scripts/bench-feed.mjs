@@ -11,6 +11,15 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { SessionFeed } from './src/renderer/src/session-feed.tsx';
+import './src/renderer/src/styles.css';
+import './src/renderer/src/preferences.css';
+// The app normally sets this variable when applying the user's theme.
+document.documentElement.style.setProperty('--accent', '#a02040');
+function verifyBackground(photo) {
+  const avatar = document.querySelector('.user-author .account-avatar');
+  const bg = getComputedStyle(avatar).backgroundColor;
+  if ((bg === 'rgba(0, 0, 0, 0)') !== photo) throw Error('Unexpected avatar background: ' + bg);
+}
 const root = createRoot(document.body.appendChild(document.createElement('div')));
 const session = { id: 'a', turns: Array.from({length:500}, (_,i)=>({runId:String(i),prompt:'Test',answer:'',status:'done'})) };
 const photo = color => btoa(String.fromCharCode(...Array(128*128).fill(color).flat()));
@@ -32,15 +41,19 @@ async function verify(channel) {
   }
 }
 window.check = async()=>{
-  await verify(0); render(blue); await verify(2); render(undefined);
+  await verify(0); verifyBackground(true);
+  render(blue); await verify(2); verifyBackground(true);
+  render(undefined); verifyBackground(false);
   if(count() || document.querySelector('.account-avatar img') || document.querySelector('.account-avatar').textContent!=='T') throw Error('stale photo');
   root.unmount(); return {canvases, mountMs:ms};
 };`;
 try {
   const id = join(process.cwd(),'feed-bench.jsx');
   const result = await build({configFile:false,define:{'process.env.NODE_ENV':'"production"'},logLevel:'error',plugins:[{name:'bench',resolveId:s=>s===id?id:null,load:s=>s===id?entry:null}],build:{write:false,lib:{entry:id,formats:['iife'],name:'bench'}}});
-  writeFileSync(join(dir,'bench.js'),[result].flat()[0].output[0].code);
-  writeFileSync(join(dir,'index.html'),`<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:"><body><script src="bench.js"></script>`);
+  const { output } = [result].flat()[0];
+  writeFileSync(join(dir,'bench.js'),output.find(item=>item.type==='chunk').code);
+  writeFileSync(join(dir,'bench.css'),output.find(item=>item.fileName.endsWith('.css')).source);
+  writeFileSync(join(dir,'index.html'),`<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:"><link rel="stylesheet" href="bench.css"><body><script src="bench.js"></script>`);
   writeFileSync(join(dir,'main.cjs'),`const {app,BrowserWindow}=require('electron');
 app.setPath('userData',__dirname);
 app.whenReady().then(async()=>{

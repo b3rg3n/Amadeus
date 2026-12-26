@@ -627,7 +627,7 @@ code {
   white-space: nowrap;
 }
 
-.user-author .account-avatar {
+.user-author .account-avatar:not(:has(> img, > canvas)) {
   background: var(--accent);
   color: var(--accent-foreground);
 }
