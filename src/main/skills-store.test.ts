@@ -114,7 +114,7 @@ describe('SkillsStore', () => {
     mkdirSync(join(outside, 'escaped'), { recursive: true });
     writeFileSync(join(outside, 'escaped', 'SKILL.md'), '---\nname: escaped\ndescription: Bad\n---\nEscape.');
     mkdirSync(join(project, '.agents', 'skills'), { recursive: true });
-    symlinkSync(join(outside, 'escaped'), join(project, '.agents', 'skills', 'escaped'), 'dir');
+    symlinkSync(join(outside, 'escaped'), join(project, '.agents', 'skills', 'escaped'), 'junction');
 
     const snap = await store.list(project, true);
     expect(snap.projectRules.fileName).toBe('AGENTS.md');
@@ -212,5 +212,78 @@ describe('SkillsStore', () => {
       sourcePath: preview.sourcePath,
     });
     expect(installed.skills.find((s) => s.id === 'demo-skill')?.installed).toBe(true);
+  });
+
+  it('reads references from installed catalog skills and supports app.asar catalog paths while rejecting traversal', async () => {
+    const userData = makeTempDir('amadeus-skills-ref-user-');
+    const realStore = new SkillsStore(userData, REAL_CATALOG_DIR);
+
+    await realStore.installCatalog('playwright');
+    const cliRef = await realStore.readReference('playwright', 'references/cli.md');
+    expect(cliRef.path).toBe('references/cli.md');
+    expect(cliRef.text.length).toBeGreaterThan(20);
+
+    const asarBase = makeTempDir('amadeus-asar-');
+    const asarCatalog = join(asarBase, 'app.asar', 'skills-catalog');
+    const demoDir = join(asarCatalog, 'anthropic', 'demo');
+    mkdirSync(join(demoDir, 'references'), { recursive: true });
+    writeFileSync(join(demoDir, 'SKILL.md'), '---\nname: demo\ndescription: ASAR demo\nlicense: Apache-2.0\n---\nDemo body.');
+    writeFileSync(join(demoDir, 'references', 'notes.md'), 'ASAR reference notes.');
+    writeFileSync(join(asarCatalog, 'catalog.json'), JSON.stringify({
+      version: 1,
+      skills: [
+        {
+          id: 'demo',
+          name: 'demo',
+          title: 'Demo',
+          summaryRu: 'Демо скилл для теста app.asar.',
+          description: 'ASAR demo skill.',
+          vendor: 'anthropic',
+          category: 'development',
+          tags: ['test'],
+          license: 'Apache-2.0',
+          repoUrl: 'https://github.com/anthropics/skills',
+          commitSha: 'a'.repeat(40),
+          sourcePath: 'skills/demo/SKILL.md',
+          relativeDir: 'anthropic/demo',
+          references: ['references/notes.md'],
+        },
+      ],
+    }));
+
+    const asarUserData = makeTempDir('amadeus-skills-asar-user-');
+    const asarStore = new SkillsStore(asarUserData, asarCatalog);
+    const detail = await asarStore.read('demo');
+    expect(detail.body).toBe('Demo body.');
+    await asarStore.installCatalog('demo');
+    const ref = await asarStore.readReference('demo', 'references/notes.md');
+    expect(ref.text).toBe('ASAR reference notes.');
+
+    const badAsarCatalog = join(makeTempDir('amadeus-asar-bad-'), 'app.asar', 'skills-catalog');
+    mkdirSync(badAsarCatalog, { recursive: true });
+    writeFileSync(join(badAsarCatalog, 'catalog.json'), JSON.stringify({
+      version: 1,
+      skills: [
+        {
+          id: 'bad-escape',
+          name: 'bad-escape',
+          title: 'Bad Escape',
+          summaryRu: 'Попытка выхода за пределы каталога.',
+          description: 'Traversal attempt.',
+          vendor: 'anthropic',
+          category: 'development',
+          tags: ['test'],
+          license: 'Apache-2.0',
+          repoUrl: 'https://github.com/anthropics/skills',
+          commitSha: 'b'.repeat(40),
+          sourcePath: 'skills/bad-escape/SKILL.md',
+          relativeDir: '../outside',
+          references: [],
+        },
+      ],
+    }));
+    const badStore = new SkillsStore(makeTempDir('amadeus-skills-bad-user-'), badAsarCatalog);
+    await expect(badStore.read('bad-escape')).rejects.toThrow();
+    await expect(badStore.installCatalog('bad-escape')).rejects.toThrow();
   });
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, opendir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import {
   analyzeSkillSecurity,
@@ -70,6 +70,17 @@ interface ProjectSkillEntry {
 function isInsideRoot(rootReal: string, targetReal: string): boolean {
   const rel = relative(rootReal, targetReal);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('..'));
+}
+
+function isAsarPath(targetPath: string): boolean {
+  return targetPath.split(/[\\/]/).some((segment) => segment.toLowerCase().endsWith('.asar'));
+}
+
+async function resolveCatalogPath(targetPath: string): Promise<string> {
+  if (isAsarPath(targetPath)) {
+    return resolve(targetPath);
+  }
+  return realpath(targetPath);
 }
 
 async function readUtf8Bounded(filePath: string, maxBytes: number): Promise<string> {
@@ -518,8 +529,8 @@ export class SkillsStore {
 
       const catalogEntry = catalog.find((entry) => entry.id === id);
       if (catalogEntry) {
-        const catalogRootReal = await realpath(this.catalogDir);
-        const skillDirReal = await realpath(join(catalogRootReal, catalogEntry.relativeDir));
+        const catalogRootReal = await resolveCatalogPath(this.catalogDir);
+        const skillDirReal = await resolveCatalogPath(join(catalogRootReal, catalogEntry.relativeDir));
         if (!isInsideRoot(catalogRootReal, skillDirReal)) throw new Error('Недопустимый путь каталога.');
         const raw = await readUtf8Bounded(join(skillDirReal, 'SKILL.md'), MAX_SKILL_BYTES);
         const parsed = parseSkillMarkdown(raw);
@@ -595,8 +606,8 @@ export class SkillsStore {
       const entry = catalog.find((item) => item.id === id);
       if (!entry) throw new Error('Скилл не найден в каталоге.');
       const state = await this.readState();
-      const catalogRootReal = await realpath(this.catalogDir);
-      const srcDirReal = await realpath(join(catalogRootReal, entry.relativeDir));
+      const catalogRootReal = await resolveCatalogPath(this.catalogDir);
+      const srcDirReal = await resolveCatalogPath(join(catalogRootReal, entry.relativeDir));
       if (!isInsideRoot(catalogRootReal, srcDirReal)) throw new Error('Недопустимый путь каталога.');
 
       const raw = await readUtf8Bounded(join(srcDirReal, 'SKILL.md'), MAX_SKILL_BYTES);
@@ -608,7 +619,7 @@ export class SkillsStore {
       const copiedRefs: string[] = [];
       for (const ref of entry.references) {
         if (!REF_PATTERN.test(ref)) continue;
-        const srcRef = await realpath(join(srcDirReal, ref));
+        const srcRef = await resolveCatalogPath(join(srcDirReal, ref));
         if (!isInsideRoot(srcDirReal, srcRef)) continue;
         const refContent = await readUtf8Bounded(srcRef, MAX_SKILL_BYTES);
         await mkdir(join(targetDir, 'references'), { recursive: true });
