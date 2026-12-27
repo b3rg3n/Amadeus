@@ -7,6 +7,24 @@ export const draftKey = (id: string, owner?: string) => draftPrefix(id) + (owner
 export class TextDrafts {
   private memory = new Map<string, string>();
   private deleted = new Set<string>();
+  private transcripts = new Map<string, { token: symbol; text: string }>();
+
+  transcript(key: string) { return this.transcripts.get(key)?.text; }
+
+  appendSpeech(id: string, owner: string | undefined, token: symbol, chunk: string) {
+    const part = chunk.trim();
+    if (!part || this.deleted.has(id)) return;
+    const key = draftKey(id, owner);
+    const last = this.transcripts.get(key);
+    this.transcripts.set(key, { token, text: last?.token === token ? `${last.text} ${part}` : part });
+    this.edit(id, owner, current => current && !/\s$/.test(current) ? `${current} ${part}` : current + part);
+  }
+
+  sent(id: string, owner: string | undefined, submitted: string) {
+    if (this.read(draftKey(id, owner)) !== submitted) return;
+    this.transcripts.delete(draftKey(id, owner));
+    this.edit(id, owner, () => '');
+  }
   readonly failed = new Set<string>();
   constructor(private storage: () => Storage) {}
 
@@ -41,6 +59,7 @@ export class TextDrafts {
   forget(id: string) {
     this.deleted.add(id);
     const start = draftPrefix(id);
+    for (const key of this.transcripts.keys()) if (key.startsWith(start)) this.transcripts.delete(key);
     for (const key of this.memory.keys()) if (key.startsWith(start)) this.memory.delete(key);
     for (const key of this.failed) if (key.startsWith(start)) this.failed.delete(key);
     try {
@@ -58,6 +77,9 @@ export function useTextDrafts(owner?: string) {
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   return {
     read: (id: string) => store.read(draftKey(id, owner)),
+    transcript: (id: string) => store.transcript(draftKey(id, owner)),
+    appendSpeech(id: string, token: symbol, text: string) { store.appendSpeech(id, owner, token, text); refresh(); },
+    sent(id: string, submitted: string) { store.sent(id, owner, submitted); refresh(); },
     failed: (id: string) => store.failed.has(draftKey(id, owner)),
     edit(id: string, change: (text: string) => string) { store.edit(id, owner, change); refresh(); },
     forget(id: string) { store.forget(id); refresh(); },

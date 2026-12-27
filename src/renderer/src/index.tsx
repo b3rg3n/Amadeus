@@ -312,7 +312,7 @@ function App() {
       void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, supportsWebSearch(mode) ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
         searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine]).then((sent) => {
         if (!sent) return;
-        drafts.edit(session.id, current => current === draft ? '' : current);
+        drafts.sent(session.id, draft);
         attachments.remove(files);
       });
     }
@@ -701,6 +701,11 @@ function App() {
                 if (!event.repeat) sendMessage();
               }}
             />
+            {session && drafts.transcript(session.id) && <details key={draftKey(session.id, activeOwner)} className="attachment-status">
+              <summary>Последняя расшифровка</summary>
+              <textarea aria-label="Последняя расшифровка" readOnly rows={3} value={drafts.transcript(session.id)}
+                onFocus={event => event.currentTarget.select()} />
+            </details>}
             {!!attachments.files.length && <AttachmentList files={attachments.files} onRemove={(file) => attachments.remove([file])} />}
             {attachments.loading && <p role="status" className="attachment-status">Читаем вложения…</p>}
             {session && drafts.failed(session.id) && <p role="alert" className="attachment-status">Не удалось сохранить черновик на устройстве. Скопируй текст перед выходом.</p>}
@@ -770,11 +775,23 @@ function App() {
                 title={dictation.phase === 'recording' ? 'Остановить диктовку' : 'Диктовать сообщение'}
                 aria-pressed={dictation.phase === 'recording'}
                 disabled={dictation.phase === 'starting' || dictation.phase === 'transcribing' || (dictation.owner === 'test' && dictation.phase !== 'idle') || (!session && dictation.phase !== 'recording')}
-                onClick={() => void dictation.toggle('composer', ({ text }) => {
-                  if (!session || !text) return;
-                  drafts.edit(session.id, existing => existing && !/\s$/.test(existing) ? `${existing} ${text}` : existing + text);
-                  if (messageInput.current?.dataset.sessionId === session.id) messageInput.current.focus();
-                })}>
+                onClick={() => {
+                  const token = Symbol();
+                  void dictation.toggle('composer', ({ text }) => {
+                    if (!session || !text.trim()) return;
+                    const input = messageInput.current;
+                    const editing = input && input === document.activeElement && input.dataset.sessionId === session.id;
+                    const selection = editing ? [input.selectionStart, input.selectionEnd, input.selectionDirection] as const : null;
+                    // Commit before the next input event can submit a stale textarea value.
+                    flushSync(() => drafts.appendSpeech(session.id, token, text));
+                    if (input && input === messageInput.current && input.dataset.sessionId === session.id && selection) {
+                      input.setSelectionRange(...selection);
+                    } else if (input?.dataset.sessionId === session.id && document.activeElement?.matches('.dictation-button')) {
+                      input.focus();
+                      input.setSelectionRange(input.value.length, input.value.length);
+                    }
+                  });
+                }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
                   <rect x="9" y="3" width="6" height="12" rx="3" />
                   <path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6" />

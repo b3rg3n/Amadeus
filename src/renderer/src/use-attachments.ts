@@ -1,5 +1,6 @@
 /// <reference lib="esnext.typedarrays" />
-import { useRef, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
+import { forgetAttachments, readAttachments, saveAttachments } from './attachment-drafts';
 import { attachmentSize, ATTACHMENT_SIZE_ERROR, decodeAttachment, MAX_ATTACHMENT_BYTES, type Attachment, type AttachmentBatch } from '../../shared/attachment';
 
 const empty: Attachment[] = [];
@@ -30,14 +31,59 @@ async function readFiles(files: File[]): Promise<AttachmentBatch> {
 type DraftAttachments = { files: Attachment[]; error?: string; loading?: boolean };
 
 export function useAttachments(sessionId?: string) {
-  const [drafts, setDrafts] = useState<Record<string, DraftAttachments>>({});
-  const loading = useRef(new Set<string>());
-  const draft = sessionId ? drafts[sessionId] : undefined;
+  const [store] = useState(() => ({
+    drafts: {} as Record<string, DraftAttachments>,
+    pending: new Map<string, Promise<void>>(),
+    failed: new Set<string>(),
+    loading: new Set<string>(),
+    cleanupFailed: false,
+  }));
+  const [, refresh] = useReducer(n => n + 1, 0);
+  const { loading } = store;
+  const draft = sessionId ? store.drafts[sessionId] : undefined;
+
+  function restore(key: string) {
+    if (store.drafts[key]) return Promise.resolve();
+    const existing = store.pending.get(key);
+    if (existing) return existing;
+    const task = readAttachments(key).then(files => {
+      if (store.pending.get(key) === task) store.drafts[key] = { files };
+    }).catch(() => {
+      if (store.pending.get(key) !== task) return;
+      store.drafts[key] = { files: [], error: 'Не удалось восстановить вложения черновика.' };
+    }).finally(() => {
+      if (store.pending.get(key) === task) store.pending.delete(key);
+      refresh();
+    });
+    store.pending.set(key, task);
+    return task;
+  }
+  useEffect(() => { if (sessionId) void restore(sessionId); }, [sessionId]);
+
+  function setDrafts(change: (current: typeof store.drafts) => typeof store.drafts) {
+    const before = store.drafts;
+    const next = store.drafts = change(before);
+    if (sessionId) {
+      const files = next[sessionId]?.files;
+      if (files && files !== before[sessionId]?.files) {
+        const finish = (ok: boolean) => {
+          if (store.drafts[sessionId]?.files !== files) return;
+          if (ok) store.failed.delete(sessionId);
+          else store.failed.add(sessionId);
+          refresh();
+        };
+        void saveAttachments(sessionId, files).then(() => finish(true), () => finish(false));
+      }
+    }
+    refresh();
+  }
 
   async function add(files?: File[]) {
-    if (!sessionId || loading.current.has(sessionId)) return;
+    if (!sessionId || loading.has(sessionId)) return;
     const read = files ? () => readFiles(files) : window.amadeus.pasteAttachments;
-    loading.current.add(sessionId);
+    loading.add(sessionId);
+    await restore(sessionId);
+    if (!store.drafts[sessionId]) { loading.delete(sessionId); return; }
     setDrafts((current) => ({ ...current, [sessionId]: { files: current[sessionId]?.files ?? empty, loading: true } }));
     try {
       const batch = await read();
@@ -63,7 +109,7 @@ export function useAttachments(sessionId?: string) {
         ...current, [sessionId]: { files: current[sessionId].files, error: 'Не удалось прочитать вложения.' },
       } : current);
     } finally {
-      loading.current.delete(sessionId);
+      loading.delete(sessionId);
     }
   }
 
@@ -77,12 +123,16 @@ export function useAttachments(sessionId?: string) {
   }
 
   function clear(prefix: string) {
-    setDrafts((current) => {
-      const next = { ...current };
-      for (const key of Object.keys(next)) if (key.startsWith(prefix)) delete next[key];
-      return next;
-    });
+    for (const key of store.pending.keys()) if (key.startsWith(prefix)) store.pending.delete(key);
+    for (const key of Object.keys(store.drafts)) if (key.startsWith(prefix)) {
+      delete store.drafts[key];
+      store.failed.delete(key);
+    }
+    void forgetAttachments(prefix).catch(() => { store.cleanupFailed = true; refresh(); });
+    refresh();
   }
 
-  return { files: draft?.files ?? empty, error: draft?.error, loading: draft?.loading, add, remove, clear };
+  const error = [draft?.error, sessionId && store.failed.has(sessionId) && 'Не удалось сохранить изменения вложений. После перезапуска может открыться старая версия черновика.',
+    store.cleanupFailed && 'Не удалось очистить вложения удалённой сессии на устройстве.'].filter(Boolean).join(' ');
+  return { files: draft?.files ?? empty, error, loading: Boolean(sessionId && (!draft || draft.loading)), add, remove, clear };
 }

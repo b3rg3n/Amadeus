@@ -1,6 +1,34 @@
 import { expect, it } from 'vitest';
 import { TextDrafts, draftKey } from './text-drafts';
 
+it('appends delayed chunks after corrections and retains the unedited recording until send', () => {
+  const { open } = fixture();
+  const drafts = open(), token = Symbol(), key = draftKey('a', 'alice');
+  drafts.appendSpeech('a', 'alice', token, 'GTA 3');
+  drafts.edit('a', 'alice', () => 'GTA');
+  drafts.appendSpeech('a', 'alice', token, ' продолжение ');
+  expect(open().read(key)).toBe('GTA продолжение');
+  drafts.edit('a', 'alice', () => 'GTA!');
+  drafts.sent('a', 'alice', 'GTA');
+  expect(drafts.transcript(key)).toBe('GTA 3 продолжение');
+  expect(drafts.transcript(draftKey('a', 'bob'))).toBeUndefined();
+  expect(open().transcript(key)).toBeUndefined();
+  drafts.sent('a', 'alice', 'GTA!');
+  expect(drafts.transcript(key)).toBeUndefined();
+  expect(open().read(key)).toBe('');
+});
+
+it('keeps only the latest recording per session and ignores late results after deletion', () => {
+  const drafts = fixture().open();
+  drafts.appendSpeech('a', undefined, Symbol(), 'one');
+  drafts.appendSpeech('a', undefined, Symbol(), 'two');
+  expect(drafts.transcript(draftKey('a'))).toBe('two');
+  expect(drafts.transcript(draftKey('b'))).toBeUndefined();
+  drafts.forget('a');
+  drafts.appendSpeech('a', undefined, Symbol(), 'late');
+  expect(drafts.transcript(draftKey('a'))).toBeUndefined();
+});
+
 function fixture() {
   const data = new Map<string, string>();
   const storage = {
