@@ -7,7 +7,7 @@ import type { ChatCompletionContentPart, ChatCompletionMessageFunctionToolCall, 
 
 export class AgentLimitError extends Error {}
 
-export type ModelRequest = ChatRequest & { adapter?: GenerationAdapter; accountPrompt?: string; options?: import('../shared/settings').GenerationOptions };
+export type ModelRequest = ChatRequest & { computerUse?: boolean; adapter?: GenerationAdapter; accountPrompt?: string; options?: import('../shared/settings').GenerationOptions };
 
 interface ToolRound {
   messages: ChatCompletionMessageParam[];

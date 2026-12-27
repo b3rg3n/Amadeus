@@ -319,12 +319,16 @@ function App() {
     setSessionAction({ action, id, cloud: cloud.linked(projectSessions.find(s => s.id === id)) });
   }
 
+  const [computerUse, setComputerUse] = useState(false);
+  useEffect(() => setComputerUse(false), [session?.id, mode, providerId, modelId]);
+
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
       void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, supportsWebSearch(mode) ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
-        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine]).then((sent) => {
+        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine], computerUse && mode === 'agent').then((sent) => {
         if (!sent) return;
+        setComputerUse(false);
         drafts.sent(session.id, draft);
         attachments.remove(files);
       });
@@ -500,9 +504,13 @@ function App() {
     const header = headerRef.current;
     const dock = composerDockRef.current;
     if (!pane || !header || !dock) return;
+    if (appearance.interfaceStyle !== 'liquid-glass') return;
     const measure = () => {
-      pane.style.setProperty('--workspace-header-h', `${Math.ceil(header.offsetTop + header.offsetHeight)}px`);
-      pane.style.setProperty('--workspace-composer-h', `${Math.ceil(dock.offsetHeight)}px`);
+      // Read both dimensions before invalidating styles on the workspace subtree.
+      const top = `${Math.ceil(header.offsetTop + header.offsetHeight)}px`;
+      const bottom = `${Math.ceil(dock.offsetHeight)}px`;
+      if (pane.style.getPropertyValue('--workspace-header-h') !== top) pane.style.setProperty('--workspace-header-h', top);
+      if (pane.style.getPropertyValue('--workspace-composer-h') !== bottom) pane.style.setProperty('--workspace-composer-h', bottom);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -833,7 +841,7 @@ function App() {
               /> : <span className="composer-no-provider">{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
               {((mode === 'agent') || (settings && providerId && modelId.trim())) && (() => {
                 const activeGeneration = settings?.generation?.[optionsKey];
-                const hasCustomTune = Boolean((mode === 'agent' && autoApproval !== 'ask')
+                const hasCustomTune = Boolean(computerUse || (mode === 'agent' && autoApproval !== 'ask')
                   || activeGeneration?.temperature !== undefined
                   || activeGeneration?.reasoning_effort);
                 return <>
@@ -851,7 +859,13 @@ function App() {
                   </button>
                   <div id="composer-tune-popover" className="composer-tune-popover" popover="auto" aria-label="Параметры генерации">
                     <span className="tune-title">Параметры</span>
-                    {mode === 'agent' && (
+                    {mode === 'agent' && navigator.userAgent.includes('Windows') && (
+                      <label className="tune-row">
+                        <span><input type="checkbox" checked={computerUse} disabled={Boolean(history.runningId)} onChange={e => setComputerUse(e.currentTarget.checked)} /> Computer Use · одна задача</span>
+                        <small>Только основной экран и левый клик. Подтверждайте отправку каждого снимка модели и каждый клик. Нужна модель с поддержкой изображений и инструментов.</small>
+                      </label>
+                    )}
+                    {mode === 'agent' && !computerUse && (
                       <label className="tune-row">
                         <span>Автоапрув</span>
                         <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}

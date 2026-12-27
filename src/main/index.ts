@@ -188,15 +188,6 @@ app.whenReady().then(async () => {
       }
     }
   }
-  if (systemBackgroundAvailable) {
-    const reapplyMaterial = () => {
-      if (!window.isDestroyed() && activeMaterial !== 'none') {
-        window.setBackgroundMaterial(activeMaterial);
-      }
-    };
-    window.on('maximize', reapplyMaterial);
-    window.on('unmaximize', reapplyMaterial);
-  }
 
   const { webContents } = window;
   const whisperDirectory = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'whisper');
@@ -823,6 +814,7 @@ app.whenReady().then(async () => {
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, { ...searchEngines, amadeus: account.search() });
           const modelRequest = {
+            computerUse: request.data.computerUse,
             ...withFacts(storedRequest, account.memory(), mode, projectMemory, account.factFilter()),
             options: generationOptions?.[generationKey(providerId, modelId)],
             accountPrompt: account.prompt(mode),

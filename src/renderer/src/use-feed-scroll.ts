@@ -91,7 +91,17 @@ export function useFeedScroll() {
       move(next);
     }
 
-    const observer = new ResizeObserver(() => { if (following) move('end'); });
+    const observer = new ResizeObserver(entries => {
+      if (!following) return;
+      // Reflow can move the bottom by thousands of pixels. Pin before paint
+      // instead of animating through the history on maximize/restore.
+      if (entries.some(entry => entry.target === viewport)) {
+        cancelAnimation();
+        viewport.scrollTop = end();
+      } else {
+        move('end'); // Streaming content, unchanged viewport.
+      }
+    });
     observer.observe(content);
     observer.observe(viewport);
     viewport.addEventListener('scroll', onScroll, { passive: true });
