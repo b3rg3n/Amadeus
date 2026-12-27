@@ -46,3 +46,22 @@ it('formats read_skill logs without leaking full skill text', () => {
   expect(log.tool?.details).toContain('Получено символов: 23');
   expect(log.tool?.details).not.toContain('secret-instruction-body');
 });
+
+it('formats run_subagent logs and masks sensitive tokens in summary', () => {
+  const log = toolLog('run_subagent', '{"role":"reviewer","title":"Audit"}', {
+    ok: true,
+    role: 'reviewer',
+    title: 'Audit',
+    model: 'main-model',
+    rounds: 2,
+    toolCalls: 4,
+    usage: { inputTokens: 320, outputTokens: 110 },
+    summary: 'Found issue. Authorization: Bearer hidden-secret',
+  }, 'hidden-secret');
+  expect(log.text).toBe('run_subagent · Субагент завершил работу');
+  expect(log.tool?.failed).toBe(false);
+  expect(log.tool?.details).toContain('Роль: reviewer');
+  expect(log.tool?.details).toContain('Раундов: 2, инструментов: 4');
+  expect(log.tool?.details).toContain('Токены: вход 320, выход 110');
+  expect(log.tool?.details).not.toContain('hidden-secret');
+});

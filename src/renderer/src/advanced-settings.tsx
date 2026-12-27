@@ -33,9 +33,9 @@ function GenerationFields({ target }: { target: ModelTarget }) {
   </>;
 }
 
-export function AdvancedSettings({ aiTitles, full, shared, value, busy, save, target }: {
+export function AdvancedSettings({ aiTitles, subagentsEnabled, full, shared, value, busy, save, target }: {
   target?: ModelTarget;
-  aiTitles: boolean; full?: boolean; shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean, fullHistory: boolean, aiTitles: boolean, options?: GenerationOptions) => Promise<void>;
+  aiTitles: boolean; subagentsEnabled: boolean; full?: boolean; shared: boolean; value: RunLimits; busy: boolean; save: (limits: RunLimits, sharedHistory: boolean, fullHistory: boolean, aiTitles: boolean, subagentsEnabled: boolean, options?: GenerationOptions) => Promise<void>;
 }) {
   const [complete, setComplete] = useState(!!full);
   const [sharing, setSharing] = useState(shared);
@@ -60,7 +60,7 @@ export function AdvancedSettings({ aiTitles, full, shared, value, busy, save, ta
     });
     if (!options.success) return setError('Проверь температуру и уровень рассуждения.');
     setError('');
-    try { await save(parsed.data, sharing, complete, form.has('aiTitles'), target ? options.data : undefined); } catch { setError('Не удалось сохранить настройки.'); }
+    try { await save(parsed.data, sharing, complete, form.has('aiTitles'), form.has('subagentsEnabled'), target ? options.data : undefined); } catch { setError('Не удалось сохранить настройки.'); }
   }}>
     <section className="pref-group">
       <h3>Генерация ответа</h3>
@@ -69,6 +69,8 @@ export function AdvancedSettings({ aiTitles, full, shared, value, busy, save, ta
       </fieldset> : <small>Выбери модель в чате, чтобы настроить генерацию.</small>}
       <label><input type="checkbox" name="aiTitles" defaultChecked={aiTitles} disabled={busy} /> Создавать названия чатов с помощью ИИ</label>
       <small>После первого ответа отправляется отдельный запрос, который может стоить денег. Если отключить, останется начало сообщения. Умная память настраивается отдельно.</small>
+      <label><input type="checkbox" name="subagentsEnabled" defaultChecked={subagentsEnabled} disabled={busy} /> Разрешить субагентов (параллельное исследование и ревью)</label>
+      <small>Модель сможет запускать до 4 изолированных read-only субагентов одновременно (explorer, research, reviewer, general) без правок файлов и команд терминала. Их токены учитываются в общих лимитах задачи.</small>
     </section>
     <section className="pref-group">
       <h3>Тайм-ауты запросов</h3>

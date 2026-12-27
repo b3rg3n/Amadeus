@@ -15,10 +15,11 @@ export function toolLog(name: string, raw: string, result: Record<string, unknow
   const lines: string[] = [];
   const terminal = name === 'run_terminal' || name === 'run_command';
   const skill = name === 'read_skill';
+  const subagent = name === 'run_subagent';
   const exit = terminal && typeof result.exitCode === 'number' ? result.exitCode : undefined;
   const failed = Boolean(result.error) || result.status === 'failed' || (exit !== undefined && exit !== 0);
   const status = result.status === 'rejected' ? 'Отклонено' : result.status === 'conflict' ? 'Конфликт версий'
-    : failed ? 'Ошибка' : skill ? 'Скилл загружен' : result.alreadyExists ? 'Уже существует' : result.created ? 'Создано'
+    : failed ? 'Ошибка' : subagent ? 'Субагент завершил работу' : skill ? 'Скилл загружен' : result.alreadyExists ? 'Уже существует' : result.created ? 'Создано'
     : result.deleted ? 'В корзине' : result.moved ? 'Перемещено' : result.applied ? 'Применено' : exit !== undefined ? 'Команда завершена' : 'Результат получен';
   if (terminal) {
     let command: unknown;
@@ -28,6 +29,20 @@ export function toolLog(name: string, raw: string, result: Record<string, unknow
     for (const field of ['stdout', 'stderr']) {
       const value = result[field];
       if (typeof value === 'string' && value.trim()) lines.push(`${field}:\n${preview(value, key, 1500)}`);
+    }
+  } else if (subagent) {
+    if (typeof result.role === 'string') lines.push(`Роль: ${preview(result.role, key, 64)}`);
+    if (typeof result.title === 'string') lines.push(`Задача: ${preview(result.title, key, 160)}`);
+    if (typeof result.model === 'string') lines.push(`Модель: ${preview(result.model, key, 160)}`);
+    if (typeof result.rounds === 'number' || typeof result.toolCalls === 'number') {
+      lines.push(`Раундов: ${result.rounds ?? 0}, инструментов: ${result.toolCalls ?? 0}`);
+    }
+    const usage = result.usage as { inputTokens?: unknown; outputTokens?: unknown } | undefined;
+    if (usage && typeof usage.inputTokens === 'number' && typeof usage.outputTokens === 'number') {
+      lines.push(`Токены: вход ${usage.inputTokens}, выход ${usage.outputTokens}`);
+    }
+    if (typeof result.summary === 'string' && result.summary.trim()) {
+      lines.push(`Итог:\n${preview(result.summary, key, 1200)}`);
     }
   } else if (skill) {
     if (typeof result.skill_id === 'string') lines.push(`Скилл: ${preview(result.skill_id, key, 120)}`);

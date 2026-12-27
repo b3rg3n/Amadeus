@@ -1,0 +1,267 @@
+import { randomUUID } from 'node:crypto';
+import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
+import { z } from 'zod';
+import type { ChatActivity, RunIdentity } from '../../shared/chat';
+import type { RunLimits } from '../../shared/run-limits';
+import { DEFAULT_LIMITS } from '../../shared/run-limits';
+import type { SearchLimits } from '../../shared/search-settings';
+import { skillIdSchema } from '../../shared/skills';
+import type { ModelRequest, streamOpenAIChat } from '../openai-chat';
+import { projectToolDefinitions, type ProjectTools } from '../project-tools';
+import type { SearchStrategy } from '../providers/search';
+import type { SkillsReader } from '../skills-store';
+import { readSkillTool } from '../skills-tool';
+import { webFetch, webFetchTool } from '../web-fetch';
+import { searchTool } from '../web-search';
+import { complete } from './completion-loop';
+import type { EditReview } from './edit-review';
+import type { ActiveRun, AgentContext } from './types';
+
+export const MAX_SUBAGENT_ROUNDS = 12;
+export const MAX_SUBAGENT_TOOL_CALLS = 24;
+export const MAX_SUBAGENT_SUMMARY_CHARS = 16_000;
+export const MAX_PARALLEL_SUBAGENTS = 4;
+
+export const subagentRoleSchema = z.enum(['research', 'explorer', 'reviewer', 'general']);
+export type SubagentRole = z.infer<typeof subagentRoleSchema>;
+
+export const runSubagentSchema = z.strictObject({
+  role: subagentRoleSchema.default('research'),
+  title: z.string().trim().min(1).max(80),
+  prompt: z.string().trim().min(1).max(8000),
+  context: z.string().trim().max(8000).optional(),
+  skill_id: skillIdSchema.optional(),
+  model: z.enum(['default', 'fast']).default('default'),
+});
+export type RunSubagentInput = z.infer<typeof runSubagentSchema>;
+
+export const runSubagentTool: ChatCompletionFunctionTool = {
+  type: 'function',
+  function: {
+    name: 'run_subagent',
+    description: 'Delegate an isolated read-only subtask to a specialist subagent with a fresh context window. You can invoke multiple run_subagent calls in parallel in the same round. Subagents cannot edit files, run shell commands, or spawn nested subagents.',
+    parameters: z.toJSONSchema(runSubagentSchema),
+  },
+};
+
+export const SUBAGENT_SYSTEM_HINT = `<subagents>
+Доступен инструмент run_subagent для делегирования изолированных read-only подзадач субагентам с чистым контекстом:
+- explorer: разведка кодовой базы (файлы, поиск, чтение).
+- research: исследование темы по вебу, документации и (при наличии) файлам проекта.
+- reviewer: критическое ревью кода, поиск багов, рисков и краевых случаев.
+- general: универсальный read-only анализ.
+Можно вызывать несколько run_subagent параллельно в одном раунде для независимых подзадач.
+Субагенты не могут изменять файлы, запускать команды терминала или вызывать других субагентов. Передавай весь нужный контекст в prompt/context; при необходимости укажи skill_id или model: "fast" для лёгких задач.
+</subagents>`;
+
+const ROLE_PROMPTS: Record<SubagentRole, string> = {
+  explorer: 'Ты субагент-разведчик кодовой базы (read-only). Быстро находи нужные файлы, символы, связи и точные номера строк. Отвечай компактно, структурированно и только по проверенным фактам из файлов.',
+  research: 'Ты субагент-исследователь (read-only). Проверяй утверждения по первоисточникам, сравнивай факты и возвращай сжатую выжимку со ссылками или путями к файлам и явным списком пробелов.',
+  reviewer: 'Ты субагент-ревьюер (read-only). Ищи реальные баги, регрессии, проблемы безопасности и краевые случаи. Ссылайся на точные пути и строки; отделяй критичное от мелочей.',
+  general: 'Ты вспомогательный субагент-аналитик (read-only). Выполни поставленную подзадачу с помощью доступных read-only инструментов и верни чёткий, проверяемый результат.',
+};
+
+export interface SubagentDependencies {
+  parentIds: RunIdentity;
+  modelId: string;
+  fastModel?: string;
+  key: string | null;
+  baseURL: string;
+  limits?: RunLimits;
+  searchLimits: SearchLimits;
+  search: SearchStrategy;
+  projectTools?: ProjectTools;
+  skillsReader?: SkillsReader;
+  edits: EditReview;
+  fetchPage?: typeof webFetch;
+  stream: typeof streamOpenAIChat;
+  activity: (ids: RunIdentity, text: string, tool?: ChatActivity['tool']) => void;
+}
+
+function truncateSummary(text: string): { summary: string; truncated: boolean } {
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_SUBAGENT_SUMMARY_CHARS) {
+    return { summary: trimmed, truncated: false };
+  }
+  const head = trimmed.slice(0, MAX_SUBAGENT_SUMMARY_CHARS - 120).replace(/[\uD800-\uDBFF]$/, '');
+  return {
+    summary: `${head}\n\n[… сокращено: исходный ответ ${trimmed.length} символов …]`,
+    truncated: true,
+  };
+}
+
+export async function executeSubagent(
+  deps: SubagentDependencies,
+  rawInput: unknown,
+  parentSignal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const parsed = runSubagentSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return { error: 'Некорректные аргументы run_subagent.' };
+  }
+  const input = parsed.data;
+  if ((input.role === 'explorer' || input.role === 'reviewer') && !deps.projectTools) {
+    return { error: 'Откройте папку проекта для субагента этой роли.' };
+  }
+
+  parentSignal.throwIfAborted();
+
+  const childTools: ChatCompletionFunctionTool[] = [];
+  if (deps.projectTools) {
+    childTools.push(...projectToolDefinitions('plan'));
+  }
+  const externalSearch = (input.role === 'research' || input.role === 'general') && deps.search && deps.search.kind === 'external'
+    ? deps.search
+    : false;
+  if (input.role === 'research' || input.role === 'general') {
+    childTools.push(webFetchTool);
+    if (externalSearch) childTools.push(searchTool(externalSearch.maxQueryLength));
+  }
+  if (deps.skillsReader) {
+    childTools.push(readSkillTool);
+  }
+  const allowedNames = new Set(childTools.map((tool) => tool.function.name));
+
+  let skillBlock = '';
+  if (input.skill_id && deps.skillsReader) {
+    const loaded: Record<string, unknown> = await deps.skillsReader(input.skill_id).catch(() => ({ error: 'failed' }));
+    if (typeof loaded.text === 'string' && loaded.text.trim()) {
+      skillBlock = `\n\n<active_skill id="${input.skill_id}">\n${loaded.text}\n</active_skill>`;
+    }
+  }
+
+  const chosenModel = input.model === 'fast' && deps.fastModel ? deps.fastModel : deps.modelId;
+  const childController = new AbortController();
+  const onParentAbort = () => childController.abort(parentSignal.reason);
+  if (parentSignal.aborted) {
+    childController.abort(parentSignal.reason);
+  } else {
+    parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  }
+
+  const childIds: RunIdentity = { sessionId: deps.parentIds.sessionId, runId: randomUUID() };
+  const childRun: ActiveRun = {
+    logOffset: 0,
+    ids: childIds,
+    controller: childController,
+    mode: deps.projectTools ? 'plan' : 'chat',
+    plainChat: false,
+    projectTools: deps.projectTools,
+    skillsReader: deps.skillsReader,
+    search: externalSearch,
+    searchLimits: deps.searchLimits,
+    searchesUsed: 0,
+    searchFailed: false,
+    autoApproval: 'ask',
+    isSubagent: true,
+    toolsOverride: childTools,
+  };
+
+  let answer = '';
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let rounds = 0;
+  let toolCalls = 0;
+
+  const childCtx: AgentContext = {
+    run: childRun,
+    edits: deps.edits,
+    fetchPage: deps.fetchPage ?? webFetch,
+    confirmCommand: async () => false,
+    executeCommand: async () => { throw new Error('Команды запрещены для субагента'); },
+    executeProjectCommand: async () => { throw new Error('Терминал запрещён для субагента'); },
+    emit: (event) => {
+      if (event.type === 'text') answer += event.text;
+      if (event.type === 'usage') {
+        inputTokens += event.inputTokens;
+        outputTokens += event.outputTokens;
+      }
+    },
+    activity: (_ids, text, tool) => {
+      if (text === 'Запрос отправляется модели' || text === 'Модель продолжает ответ') {
+        rounds++;
+        return;
+      }
+      if (tool) {
+        toolCalls++;
+        deps.activity(deps.parentIds, `Субагент «${input.title}» · ${text}`, tool);
+      }
+    },
+    invokeTool: (_ids, name, invoke) => {
+      if (childController.signal.aborted) throw new Error('Субагент остановлен');
+      if (typeof name !== 'string' || !allowedNames.has(name)) {
+        throw new Error('Инструмент недоступен субагенту');
+      }
+      return invoke(childController.signal);
+    },
+  };
+
+  const parentLimits = deps.limits ?? DEFAULT_LIMITS;
+  const childLimits: RunLimits = {
+    responseSeconds: parentLimits.responseSeconds,
+    backgroundSeconds: parentLimits.backgroundSeconds,
+    modelRequests: Math.min(parentLimits.modelRequests, MAX_SUBAGENT_ROUNDS),
+    toolCalls: Math.min(parentLimits.toolCalls, MAX_SUBAGENT_TOOL_CALLS),
+  };
+
+  const userContent = input.context?.trim()
+    ? `Контекст:\n${input.context.trim()}\n\nЗадача:\n${input.prompt}`
+    : input.prompt;
+  const childRequest: ModelRequest = {
+    sessionId: childIds.sessionId,
+    runId: childIds.runId,
+    modelId: chosenModel,
+    accountPrompt: `${ROLE_PROMPTS[input.role]}${skillBlock}`,
+    messages: [{ role: 'user', content: userContent }],
+  };
+
+  deps.activity(deps.parentIds, `Субагент [${input.role}] «${input.title}» · запуск (${chosenModel})`);
+
+  try {
+    await complete(childCtx, deps.stream, deps.key, childRequest, deps.baseURL, childLimits);
+    parentSignal.throwIfAborted();
+    const { summary, truncated } = truncateSummary(answer || '[Субагент завершил работу без текстового ответа]');
+    return {
+      ok: true,
+      role: input.role,
+      title: input.title,
+      model: chosenModel,
+      rounds,
+      toolCalls,
+      usage: { inputTokens, outputTokens },
+      summary,
+      ...(truncated ? { truncated: true } : {}),
+    };
+  } catch (error) {
+    if (parentSignal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw error;
+    }
+    return {
+      error: error instanceof Error ? error.message : 'Ошибка выполнения субагента.',
+      role: input.role,
+      title: input.title,
+      model: chosenModel,
+      rounds,
+      toolCalls,
+      usage: { inputTokens, outputTokens },
+    };
+  } finally {
+    parentSignal.removeEventListener('abort', onParentAbort);
+  }
+}
+
+export async function handleRunSubagent(ctx: AgentContext, input: unknown): Promise<string> {
+  const runner = ctx.run.runSubagent;
+  if (!runner || ctx.run.isSubagent) {
+    return JSON.stringify({ error: 'Субагенты недоступны в этом запуске.' });
+  }
+  try {
+    const result = await ctx.invokeTool(ctx.run.ids, 'run_subagent', (signal) => runner(input, signal));
+    return JSON.stringify(result);
+  } catch (error) {
+    if (ctx.run.controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw error;
+    }
+    return JSON.stringify({ error: error instanceof Error ? error.message : 'Не удалось запустить субагента.' });
+  }
+}

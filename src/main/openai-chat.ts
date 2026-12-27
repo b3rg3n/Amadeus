@@ -7,7 +7,7 @@ import type { ChatCompletionContentPart, ChatCompletionMessageFunctionToolCall, 
 
 export class AgentLimitError extends Error {}
 
-export type ModelRequest = ChatRequest & { computerUse?: boolean; adapter?: GenerationAdapter; accountPrompt?: string; skillsPrompt?: string; options?: import('../shared/settings').GenerationOptions };
+export type ModelRequest = ChatRequest & { computerUse?: boolean; adapter?: GenerationAdapter; accountPrompt?: string; skillsPrompt?: string; subagentPrompt?: string; options?: import('../shared/settings').GenerationOptions };
 
 interface ToolRound {
   messages: ChatCompletionMessageParam[];
@@ -53,7 +53,7 @@ export async function* streamOpenAIChat(
   timeoutSeconds = DEFAULT_LIMITS.responseSeconds,
 ): AsyncGenerator<StreamEvent> {
   const { modelId, messages, sessionId, runId } = request;
-  const systemPrompt = [request.accountPrompt, request.skillsPrompt].filter((part) => Boolean(part?.trim())).join('\n\n');
+  const systemPrompt = [request.accountPrompt, request.skillsPrompt, request.subagentPrompt].filter((part) => Boolean(part?.trim())).join('\n\n');
   const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest);
   const { data: stream, response } = await client.chat.completions.create({
     ...request.options,

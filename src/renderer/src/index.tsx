@@ -1191,10 +1191,10 @@ function App() {
                 <UpdateButton label={versionLabel} settings />
                 <Diagnostics />
                 <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
-                {settings ? <AdvancedSettings aiTitles={settings.aiTitles} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
+                {settings ? <AdvancedSettings aiTitles={settings.aiTitles} subagentsEnabled={settings.subagentsEnabled} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
                   target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
                     options: settings.generation?.[optionsKey], reasoning: catalog.find(m => m.id === modelId)?.capabilities.reasoning } : undefined}
-                  save={(limits, sharedHistory, fullHistory, aiTitles, options) => saveSettings({ ...settings, aiTitles, limits, sharedHistory, fullHistory,
+                  save={(limits, sharedHistory, fullHistory, aiTitles, subagentsEnabled, options) => saveSettings({ ...settings, aiTitles, subagentsEnabled, limits, sharedHistory, fullHistory,
                     generation: options ? updateGeneration(settings.generation, optionsKey, options) : settings.generation })} /> : 'Настройки недоступны'}
               </section>
               <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>

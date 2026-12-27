@@ -13,8 +13,11 @@ export type ActiveRun = {
   controller: AbortController;
   mode: ChatMode;
   plainChat: boolean;
+  isSubagent?: boolean;
+  toolsOverride?: import('openai/resources/chat/completions').ChatCompletionFunctionTool[];
   projectTools?: ProjectTools;
   skillsReader?: import('../skills-store').SkillsReader;
+  runSubagent?: (input: unknown, signal: AbortSignal) => Promise<Record<string, unknown>>;
   search: SearchStrategy;
   searchLimits: import('../../shared/search-settings').SearchLimits;
   searchesUsed: number;

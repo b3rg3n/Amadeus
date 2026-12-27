@@ -11,9 +11,18 @@ import { webFetch } from './web-fetch';
 import { runProjectCommand, runSystemCommand } from './system-command';
 import { complete } from './agent/completion-loop';
 import { EditReview } from './agent/edit-review';
+import { executeSubagent, SUBAGENT_SYSTEM_HINT } from './agent/subagent';
 import type { ActiveRun } from './agent/types';
 
-type ChatConnection = { desktopHandle?:number; searchLimits?: SearchLimits; limits?: import('../shared/run-limits').RunLimits; generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
+type ChatConnection = {
+  desktopHandle?: number;
+  searchLimits?: SearchLimits;
+  limits?: import('../shared/run-limits').RunLimits;
+  generation?: GenerationAdapter;
+  subagents?: { enabled: boolean; fastModel?: string };
+  baseURL: string;
+  key: string | null | undefined;
+};
 
 export class ChatRunner {
   private active?: ActiveRun;
@@ -90,12 +99,35 @@ export class ChatRunner {
           monitor = await openMonitor(run.controller.signal,()=>this.stop(run.ids));
           run.desktop = new Desktop({capture:monitor.capture,click:(frame,point,signal)=>click(frame,point,signal,connection.desktopHandle)});
         }
+        const canUseSubagents = Boolean(connection.subagents?.enabled) && !run.plainChat && !request.computerUse
+          && (run.mode === 'agent' || run.mode === 'plan' || run.mode === 'chat');
+        const subagentPrompt = canUseSubagents ? SUBAGENT_SYSTEM_HINT : undefined;
+        if (canUseSubagents) {
+          const activeKey = key;
+          const boundActivity = this.activity.bind(this);
+          run.runSubagent = (input, signal) => executeSubagent({
+            parentIds: run.ids,
+            modelId: request.modelId,
+            fastModel: connection.subagents?.fastModel,
+            key: activeKey,
+            baseURL: connection.baseURL,
+            limits: connection.limits,
+            searchLimits: run.searchLimits,
+            search: run.search,
+            projectTools: run.projectTools,
+            skillsReader: run.skillsReader,
+            edits: this.edits,
+            fetchPage: this.fetchPage,
+            stream: this.stream,
+            activity: boundActivity,
+          }, input, signal);
+        }
         await complete({
           run, edits: this.edits, emit: this.emit, activity: this.activity.bind(this),
           invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage,
           confirmCommand: this.confirmCommand, executeCommand: this.executeCommand,
           executeProjectCommand: this.executeProjectCommand,
-        }, this.stream, key, { ...request, adapter: connection.generation }, connection.baseURL, connection.limits).finally(() => monitor?.close());
+        }, this.stream, key, { ...request, subagentPrompt, adapter: connection.generation }, connection.baseURL, connection.limits).finally(() => monitor?.close());
         terminal = { ...run.ids, type: 'done' };
       } else {
         terminal = { ...run.ids, type: 'error', reason: 'no-key' };

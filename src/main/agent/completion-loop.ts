@@ -7,6 +7,7 @@ import { webFetchTool } from '../web-fetch';
 import { searchTool } from '../web-search';
 import { projectShell, projectCommandTool, systemCommandTool } from '../system-command';
 import { readSkillTool } from '../skills-tool';
+import { MAX_PARALLEL_SUBAGENTS, runSubagentTool } from './subagent';
 import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
@@ -16,16 +17,23 @@ import { desktopTools } from './desktop';
 
 export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ModelRequest, baseURL: string, limits: import('../../shared/run-limits').RunLimits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
-  const tools: ChatCompletionFunctionTool[] | undefined = run.plainChat ? undefined
+  const tools: ChatCompletionFunctionTool[] | undefined = run.toolsOverride ? [...run.toolsOverride]
+    : run.plainChat ? undefined
     : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
-  if (tools && run.mode === 'agent') tools.push(webFetchTool);
-  const webSearchTool = run.search && run.search.kind === 'external' ? searchTool(run.search.maxQueryLength) : undefined;
-  if (tools && webSearchTool) tools.push(webSearchTool);
-  if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
-  if (tools && run.mode === 'agent' && projectShell) tools.push(projectCommandTool);
-  if (tools && run.skillsReader && run.mode !== 'commands') tools.push(readSkillTool);
+  if (!run.toolsOverride) {
+    if (tools && run.mode === 'agent') tools.push(webFetchTool);
+    const webSearchTool = run.search && run.search.kind === 'external' ? searchTool(run.search.maxQueryLength) : undefined;
+    if (tools && webSearchTool) tools.push(webSearchTool);
+    if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
+    if (tools && run.mode === 'agent' && projectShell) tools.push(projectCommandTool);
+    if (tools && run.skillsReader && run.mode !== 'commands') tools.push(readSkillTool);
+    if (tools && !run.isSubagent && run.runSubagent && !request.computerUse && run.mode !== 'commands' && run.mode !== 'web') {
+      tools.push(runSubagentTool);
+    }
+  }
+  const webSearchTool = tools?.find((tool) => run.search && run.search.kind === 'external' && tool.function.name === 'search_public_web');
   const desktop = run.desktop;
   if (request.computerUse) {
     if (!tools || !desktop || run.mode !== 'agent') throw Error('Computer Use недоступен');
@@ -98,8 +106,43 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
       run.logOffset += event.content.length;
 
       messages.push({ role: 'assistant', content: event.content || null, tool_calls: event.calls });
-      for (const call of event.calls) {
+      for (let i = 0; i < event.calls.length; ) {
         signal.throwIfAborted();
+        const isSubagentBatch = !desktop && event.calls[i].function.name === 'run_subagent';
+        if (isSubagentBatch) {
+          let end = i;
+          while (end < event.calls.length && event.calls[end].function.name === 'run_subagent') end++;
+          const batch = event.calls.slice(i, end);
+          const results: { call: typeof batch[number]; content: string; durationMs: number }[] = new Array(batch.length);
+          let cursor = 0;
+          const worker = async () => {
+            while (cursor < batch.length) {
+              signal.throwIfAborted();
+              const idx = cursor++;
+              const call = batch[idx];
+              const started = performance.now();
+              const content = await executeTool(ctx, call);
+              results[idx] = { call, content, durationMs: Math.round(performance.now() - started) };
+            }
+          };
+          await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL_SUBAGENTS, batch.length) }, worker));
+          signal.throwIfAborted();
+          for (const item of results) {
+            const result = JSON.parse(item.content);
+            if (run.mode === 'agent' && result.usage && typeof result.usage.inputTokens === 'number' && typeof result.usage.outputTokens === 'number') {
+              total += result.usage.inputTokens + result.usage.outputTokens;
+            }
+            const log = toolLog(item.call.function.name, item.call.function.arguments, result, key);
+            if (log.tool) log.tool.durationMs = item.durationMs;
+            activity(run.ids, log.text, log.tool);
+            const message = { role: 'tool' as const, tool_call_id: item.call.id, content: item.content };
+            context?.add(item.call.function.name, message, round);
+            messages.push(message);
+          }
+          i = end;
+          continue;
+        }
+        const call = event.calls[i++];
         const started = performance.now();
         let content: string;
         if (desktop) {

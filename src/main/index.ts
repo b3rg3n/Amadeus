@@ -146,6 +146,7 @@ app.whenReady().then(async () => {
   let fullHistory = 'fullHistory' in initialSettings ? initialSettings.fullHistory : undefined;
   let aiTitles: boolean = initialSettings.aiTitles;
   let projectRulesEnabled: boolean = initialSettings.projectRulesEnabled;
+  let subagentsEnabled: boolean = initialSettings.subagentsEnabled;
   let sharedHistory = initialSettings.sharedHistory;
   let savedLimits = initialSettings.limits;
   let generationOptions = 'generation' in initialSettings ? initialSettings.generation : undefined;
@@ -362,6 +363,7 @@ app.whenReady().then(async () => {
     fullHistory = saved.fullHistory;
     aiTitles = saved.aiTitles;
     projectRulesEnabled = saved.projectRulesEnabled;
+    subagentsEnabled = saved.subagentsEnabled;
     sharedHistory = saved.sharedHistory;
     savedLimits = saved.limits;
     generationOptions = saved.generation;
@@ -883,6 +885,9 @@ app.whenReady().then(async () => {
             pinnedSkillIds: request.data.pinnedSkills,
             plainChat,
           });
+          const canSubagents = subagentsEnabled && !plainChat && !request.data.computerUse
+            && (mode === 'agent' || mode === 'plan' || mode === 'chat');
+          const fastModel = canSubagents ? await backgroundModel(selectedBackground).catch(() => undefined) : undefined;
           const modelRequest = {
             computerUse: request.data.computerUse,
             ...withFacts(storedRequest, account.memory(), mode, projectMemory, account.factFilter()),
@@ -890,7 +895,7 @@ app.whenReady().then(async () => {
             accountPrompt: account.prompt(mode),
             skillsPrompt: skillsContext.systemBlock || undefined,
           };
-          chat.start(modelRequest, { ...connection, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start(modelRequest, { ...connection, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});
