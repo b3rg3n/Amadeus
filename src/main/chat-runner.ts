@@ -86,7 +86,7 @@ export class ChatRunner {
           const {openMonitor} = await import('./agent/monitor');
           const {Desktop} = await import('./agent/desktop');
           const {click} = await import('./agent/desktop-win');
-          monitor = await openMonitor(`${new URL(connection.baseURL).origin} · ${request.modelId}`,run.controller.signal,()=>this.stop(run.ids));
+          monitor = await openMonitor(run.controller.signal,()=>this.stop(run.ids));
           run.desktop = new Desktop({capture:monitor.capture,click:(frame,point,signal)=>click(frame,point,signal,connection.desktopHandle)});
         }
         await complete({

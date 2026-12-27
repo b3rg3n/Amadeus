@@ -23,7 +23,6 @@ import { AdvancedSettings } from './advanced-settings';
 import { useWallpaper } from './wallpaper';
 import { AppearanceSettings } from './appearance-settings';
 import { GitPanel } from './git-panel';
-import { CommitButton } from './commit-button';
 import { Billing } from './billing';
 import { ConnectionList, ConnectionSettings } from './connection-settings';
 import { restoreConnection, type ConnectionProfile } from '../../shared/connections';
@@ -327,7 +326,7 @@ function App() {
   function chooseComputerUse(value:string) {
     if (value === 'off') return setComputerUse('off');
     if (value !== 'once' && value !== 'session') return;
-    if (window.confirm(`Включить Computer Use ${value === 'once' ? 'на следующий запрос' : 'на все запросы до выхода из этого чата'}?\n\n${activeProfile?.name} · ${modelId}\n${activeProfile?.baseURL || ''}\nВо время задачи модель получает кадры всего основного экрана, включая личные данные, и может нажимать кнопки без подтверждения. Ошибочные клики могут изменить или удалить данные. Закройте конфиденциальные окна.\n\nСтоп в плавающей панели остановит задачу и отключит доступ.`)) setComputerUse(value);
+    if (window.confirm(`Включить Computer Use ${value === 'once' ? 'на следующий запрос' : 'на все запросы до выхода из этого чата'}?\n\n${activeProfile?.name} · ${modelId}\n${activeProfile?.baseURL || ''}\nВо время задачи модель получает кадры всего основного экрана, включая личные данные, и может нажимать кнопки без подтверждения. Ошибочные клики могут изменить или удалить данные. Закройте конфиденциальные окна.\n\nЖёлтая рамка означает трансляцию. Ctrl+Alt+Shift+F12 остановит задачу и отключит доступ.`)) setComputerUse(value);
   }
 
   function sendMessage() {
@@ -771,8 +770,7 @@ function App() {
             {project?.path && !visibleSidebar && <span className="header-project" title={project.path}>{project.name}</span>}
           </div>
           <div className="header-actions">
-            {project?.path && <GitPanel key={project.id} id={project.id} locked={history.busy || !!history.runningId} />}
-            {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
+            {project?.path && <GitPanel key={project.id} id={project.id} commit={mode === 'agent'} locked={history.busy || !!history.runningId} />}
             {activeProfile?.billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
           </div>
         </header>

@@ -1,14 +1,15 @@
 /// <reference types="electron-vite/node" />
 import monitorPage from './monitor.html?asset';
 import type { Frame } from './desktop';
-import { BrowserWindow, desktopCapturer, screen, nativeImage } from 'electron';
+import { BrowserWindow, globalShortcut, desktopCapturer, screen, nativeImage } from 'electron';
 
 // Isolated, local-only stream. Only sample when the model is ready for its next turn.
-export async function openMonitor(destination:string, signal:AbortSignal, stop:()=>void) {
+export async function openMonitor(signal:AbortSignal, stop:()=>void) {
   signal.throwIfAborted();
   const primary = screen.getPrimaryDisplay();
-  const area = primary.workArea;
-  const win = new BrowserWindow({width:288,height:224,x:area.x+area.width-304,y:area.y+16,
+  const hotkey = 'Control+Alt+Shift+F12';
+  let registered = false;
+  const win = new BrowserWindow({...primary.bounds, transparent:true, focusable:false, hasShadow:false, enableLargerThanScreen:true,
     show:false,frame:false,resizable:false,minimizable:false,alwaysOnTop:true,skipTaskbar:true,
     webPreferences:{partition:'amadeus-monitor',sandbox:true,nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});
   const wc = win.webContents;
@@ -17,6 +18,7 @@ export async function openMonitor(destination:string, signal:AbortSignal, stop:(
   const close = () => {
     if (disposed) return;
     disposed = true;
+    if (registered) globalShortcut.unregister(hotkey);
     signal.removeEventListener('abort',close);
     session.setDisplayMediaRequestHandler(null);
     if (!win.isDestroyed()) win.destroy();
@@ -29,6 +31,9 @@ export async function openMonitor(destination:string, signal:AbortSignal, stop:(
   wc.setWindowOpenHandler(() => ({action:'deny'}));
   const timeout = setTimeout(cancel,15000);
   try {
+    registered = globalShortcut.register(hotkey, cancel);
+    if (!registered) throw Error('Горячая клавиша остановки Ctrl+Alt+Shift+F12 занята');
+    win.setIgnoreMouseEvents(true);
     win.setContentProtection(true);
     win.setAlwaysOnTop(true,'screen-saver');
     await win.loadFile(monitorPage);
@@ -44,9 +49,7 @@ export async function openMonitor(destination:string, signal:AbortSignal, stop:(
     });
     // Keep stop independent of generation, including while a network request is pending.
     void wc.executeJavaScript(`new Promise(resolve=>{
-      document.querySelector('button').onclick=resolve.bind(null,true);
       window.endShare=()=>resolve(true);
-      document.querySelector('footer').textContent=${JSON.stringify(destination)};
     })`).then(cancel,cancel);
     await wc.executeJavaScript(`(async()=>{
       const video=document.querySelector('video');
@@ -55,7 +58,6 @@ export async function openMonitor(destination:string, signal:AbortSignal, stop:(
       track.onended=window.endShare;
       video.srcObject=stream;
       await video.play();
-      document.querySelector('strong').textContent='Экран виден агенту';
       const canvas=document.createElement('canvas');
       window.sample=()=>{
         if(track.readyState!=='live'||track.muted||video.readyState<2) throw Error('Stream paused');

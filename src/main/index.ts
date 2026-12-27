@@ -73,6 +73,7 @@ import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { commitProject, pushCommit } from './commit';
+import { repositories, repositoryPath } from './repositories';
 import { gitInfo, getRuns, switchBranch } from './git-ci';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
@@ -439,29 +440,34 @@ app.whenReady().then(async () => {
     if (!project?.path || project.id !== id) throw new Error('Выбран другой проект.');
     return project.path;
   }
-  ipcMain.handle('git:info', (event, id) => {
+  ipcMain.handle('git:repositories', (event, id) => {
     assertTrustedSender(event);
-    return gitInfo(gitPath(id));
+    return repositories(gitPath(id));
   });
-  ipcMain.handle('git:runs', (event, id, branch) => {
+  const repoPath = (id: unknown, repo: unknown) => repositoryPath(gitPath(id), repo);
+  ipcMain.handle('git:info', (event, id, repo) => {
     assertTrustedSender(event);
-    return getRuns(gitPath(id), branch);
+    return gitInfo(repoPath(id, repo));
   });
-  ipcMain.handle('git:switch', async (event, id, branch) => {
+  ipcMain.handle('git:runs', (event, id, repo, branch) => {
+    assertTrustedSender(event);
+    return getRuns(repoPath(id, repo), branch);
+  });
+  ipcMain.handle('git:switch', async (event, id, repo, branch) => {
     assertTrustedSender(event);
     if (committing) throw new Error('Git уже занят.');
-    const cwd = gitPath(id);
+    const cwd = repoPath(id, repo);
     committing = true;
     try {
-      return await enqueueWrite(() => switchBranch(cwd, branch, () => gitPath(id) === cwd));
+      return await enqueueWrite(() => switchBranch(cwd, branch, () => repoPath(id, repo) === cwd));
     } finally { committing = false; }
   });
-  ipcMain.handle('git:commit', async (event, id, title, push) => {
+  ipcMain.handle('git:commit', async (event, id, repo, title, push) => {
     assertTrustedSender(event);
     if (committing) throw new Error('Git is already busy');
     committing = true;
     try {
-      const active = () => workspace.selectedProject;
+      const active = () => ({ path: repoPath(id, repo), id: workspace.selectedProject!.id });
       const cwd = await enqueueWrite(() => commitProject(active, id, title));
       if (push === true) await pushCommit(active, id, cwd);
     } finally { committing = false; }

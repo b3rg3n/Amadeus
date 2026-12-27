@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from './dialog';
 
-export function CommitButton({ projectId }: { projectId: string }) {
+export function CommitButton({ projectId, repo, picker }: { projectId: string; repo: string; picker: (busy:boolean)=>React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -19,7 +19,7 @@ export function CommitButton({ projectId }: { projectId: string }) {
     setPush(withPush);
     setError('');
     try {
-      await window.amadeus.commitProject(projectId, title, withPush);
+      await window.amadeus.commitProject(projectId, repo, title, withPush);
       setOpen(false);
       setDone(true);
     } catch (e) {
@@ -41,13 +41,14 @@ export function CommitButton({ projectId }: { projectId: string }) {
         void submit(String(new FormData(event.currentTarget).get('title') ?? ''), button?.getAttribute('value') === 'push');
       }}>
         <h2 id="commit-title">Создать коммит</h2>
+        {picker(busy)}
         <label>Название<input name="title" required autoFocus maxLength={256} disabled={busy} /></label>
         <small>Все изменения на диске (git add .) и уже добавленные в индекс. Несохранённые правки не войдут. Enter — коммит без отправки.</small>
         {error && <p role="alert">{error}</p>}
         <div className="appearance-actions" style={{ flexWrap: 'wrap' }}>
           <button type="button" disabled={busy} onClick={() => setOpen(false)}>Отмена</button>
           <button type="submit" className="accent-button" disabled={busy}>{busy && !push ? 'Создание…' : 'Коммит'}</button>
-          <button type="submit" value="push" disabled={busy}>{busy && push ? 'Выполнение…' : 'Коммит и Push'}</button>
+          <button type="submit" value="push" disabled={!repo || busy}>{busy && push ? 'Выполнение…' : 'Коммит и Push'}</button>
         </div>
       </form>}
     </Dialog>
