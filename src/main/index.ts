@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { projectShell } from './system-command';
+import { devEnvironment } from './dev-environment';
 import { ProjectProgress } from './project-progress';
 import { summaryRequest, summaryPreview } from '../shared/project-summary';
 import { summarizeProject } from './smart-memory';
@@ -123,6 +124,7 @@ app.whenReady().then(async () => {
   const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
   // Keep the old profile and its encrypted key in place, preserving its UUID.
   const root = app.getPath('userData');
+  const environment = devEnvironment(root);
   const legacy = new CompatibleProfileStore(root, encryption);
   const existing = await legacy.load().catch(() => undefined);
   const customFirst = existsSync(join(root, 'lm-studio', 'compatible-provider.json')) || existing && existing.apiType !== 'lm-studio';
@@ -892,7 +894,10 @@ app.whenReady().then(async () => {
             computerUse: request.data.computerUse,
             ...withFacts(storedRequest, account.memory(), mode, projectMemory, account.factFilter()),
             options: generationOptions?.[generationKey(providerId, modelId)],
-            accountPrompt: account.prompt(mode),
+            accountPrompt: [account.prompt(mode),
+              mode === 'agent' && projectTools && projectShell && !plainChat && !request.data.computerUse
+                ? await environment(projectShell) : undefined,
+            ].filter(Boolean).join('\n\n') || undefined,
             skillsPrompt: skillsContext.systemBlock || undefined,
           };
           chat.start(modelRequest, { ...connection, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
