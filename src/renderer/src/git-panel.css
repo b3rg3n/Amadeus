@@ -1,0 +1,14 @@
+.git-trigger span { max-width: min(14vw, 150px); overflow: hidden; text-overflow: ellipsis; }
+#git-panel { width: min(600px, calc(100% - 32px)); }
+#git-panel .session-dialog-form { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#git-panel h2 { margin: 0 auto 0 0; }
+#git-panel small { color: var(--muted); display: block; }
+.git-line, .git-runs button { display: flex; gap: 10px; align-items: center; }
+.git-line select { flex: 1; min-width: 0; color-scheme: dark; background: var(--hover-fill); color: var(--text); border: 1px solid var(--border-strong); padding: 8px; border-radius: 8px; }
+.git-runs { display: grid; gap: 6px; max-height: 43vh; overflow-y: auto; }
+#git-panel .git-runs button { width: 100%; justify-content: space-between; text-align: left; height: auto; padding: 10px; white-space: normal; }
+.git-runs strong { text-align: right; font-size: var(--text-sm); color: var(--muted); }
+.git-runs [data-state='Успешно'] { color: #73dba2; }
+.git-runs [data-state='Идёт'] { color: #72baff; }
+.git-runs [data-state='Ошибка'], #git-panel [role=alert] { color: #ff818e; }
+.git-runs [data-state='Возможно, зависло'], .git-runs [data-state='В очереди'] { color: #efbd70; }

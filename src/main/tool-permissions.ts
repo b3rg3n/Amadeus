@@ -6,7 +6,7 @@ const allowedTools: Record<ChatMode, readonly string[]> = {
   chat: ['web_fetch', webSearchTool.function.name, 'run_command', 'read_skill'],
   web: ['web_fetch', webSearchTool.function.name, 'read_skill'],
   plan: [...readTools, 'read_skill'],
-  agent: [...readTools, 'web_fetch', webSearchTool.function.name, 'read_skill', 'propose_edit', 'create_file', 'create_directory', 'move_file', 'delete_file', 'run_terminal'],
+  agent: [...readTools, 'screen_view', 'screen_click', 'web_fetch', webSearchTool.function.name, 'read_skill', 'propose_edit', 'create_file', 'create_directory', 'move_file', 'delete_file', 'run_terminal'],
   commands: ['run_command'],
 };
 

@@ -21,8 +21,13 @@
   --hover-fill: rgb(255 255 255 / 6%);
   --active-fill: rgb(255 255 255 / 9.5%);
   --focus: color-mix(in srgb, var(--accent, #e4002b) 75%, #ffffff);
+  --dialog-fill: #1c1c1c;
+  --dialog-nav: #212121;
+  --menu-fill: #232323;
+  --control-fill: #272727;
+  --overlay-radius: 12px;
   --sidebar-width: 244px;
-  --content-width: min(760px, 100%);
+  --content-width: min(100%, clamp(760px, 74cqi, 1360px));
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --control-motion: 150ms;
   --panel-motion: 210ms;
@@ -85,7 +90,7 @@ button, select {
   padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: rgb(255 255 255 / 4%);
+  background: var(--button-fill, rgb(255 255 255 / 4%));
 }
 
 button, select, summary, .session-active, .session-other {
@@ -1731,8 +1736,8 @@ code, pre {
 }
 
 .app-shell[data-interface-style='liquid-glass'] .skill-slash-menu {
-  background: color-mix(in srgb, #10141e 88%, transparent);
-  backdrop-filter: blur(22px) saturate(160%);
+  background: color-mix(in srgb, var(--menu-fill) 86%, transparent);
+  backdrop-filter: blur(28px) saturate(175%);
 }
 
 .skill-slash-option {
@@ -2210,7 +2215,7 @@ select, .model-trigger {
 
 select option {
   color: var(--text);
-  background: var(--surface-1);
+  background: var(--menu-fill);
 }
 
 select option:disabled {
@@ -2224,7 +2229,7 @@ select option:disabled {
 
   select::picker(select) {
     color: var(--text);
-    background: var(--surface-1);
+    background: var(--menu-fill);
     border: 1px solid var(--border-strong);
     border-radius: 12px;
     padding: 5px;
@@ -2294,7 +2299,46 @@ select option:disabled {
    Dialogs
    ============================================================ */
 
+/* Scope the neutral palette to overlays, not the chat or sidebar. */
+.modal-dialog, #project-list, .session-actions, .model-options, .composer-tune-popover, .skill-slash-menu, .composer-banner {
+  --text: #ececec;
+  --muted: #aaa;
+  --border: rgb(255 255 255 / 8%);
+  --border-strong: rgb(255 255 255 / 12%);
+  --hover-fill: #303030;
+  --active-fill: #363636;
+  --surface-1: var(--menu-fill);
+  --surface-2: var(--control-fill);
+  --button-fill: var(--control-fill);
+}
+
+#project-list, .session-actions, .model-options, .composer-tune-popover, .skill-slash-menu {
+  border-radius: var(--overlay-radius);
+}
+
+.modal-dialog input[type='file'] {
+  max-width: 100%;
+  color: var(--muted);
+}
+
+.modal-dialog input::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 12px;
+  min-height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--control-fill);
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.modal-dialog input:enabled::file-selector-button:hover {
+  background: var(--hover-fill);
+}
+
 .modal-dialog {
+  --surface-1: var(--dialog-fill);
   width: min(480px, calc(100% - 32px));
   max-width: calc(100% - 32px);
   max-height: calc(100% - 32px);
@@ -2802,7 +2846,7 @@ select option:disabled {
 .app-shell[data-interface-style='liquid-glass'] .modal-dialog {
   border-radius: 20px;
   border: 1px solid var(--border-strong);
-  background-color: color-mix(in srgb, #11141d 84%, transparent);
+  background-color: color-mix(in srgb, var(--dialog-fill) 84%, transparent);
   background-image: var(--glass-highlight);
   backdrop-filter: blur(34px) saturate(180%);
   box-shadow: var(--glass-shadow);
@@ -2811,7 +2855,7 @@ select option:disabled {
 .app-shell[data-interface-style='liquid-glass'] :is(#project-list, .session-actions, .model-options, .composer-tune-popover, .composer-skills-popover) {
   border-radius: 14px;
   border-color: var(--border-strong);
-  background-color: color-mix(in srgb, #131722 82%, transparent);
+  background-color: color-mix(in srgb, var(--menu-fill) 82%, transparent);
   background-image: var(--glass-highlight);
   backdrop-filter: blur(28px) saturate(175%);
   box-shadow: var(--glass-shadow);
@@ -2821,7 +2865,7 @@ select option:disabled {
   .app-shell[data-interface-style='liquid-glass'] select::picker(select) {
     border-radius: 14px;
     border-color: var(--border-strong);
-    background-color: color-mix(in srgb, #131722 82%, transparent);
+    background-color: color-mix(in srgb, var(--menu-fill) 82%, transparent);
     background-image: var(--glass-highlight);
     backdrop-filter: blur(28px) saturate(175%);
     box-shadow: var(--glass-shadow);

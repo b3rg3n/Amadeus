@@ -13,7 +13,7 @@ import { complete } from './agent/completion-loop';
 import { EditReview } from './agent/edit-review';
 import type { ActiveRun } from './agent/types';
 
-type ChatConnection = { searchLimits?: SearchLimits; limits?: import('../shared/run-limits').RunLimits; generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
+type ChatConnection = { desktopHandle?:number; searchLimits?: SearchLimits; limits?: import('../shared/run-limits').RunLimits; generation?: GenerationAdapter; baseURL: string; key: string | null | undefined };
 
 export class ChatRunner {
   private active?: ActiveRun;
@@ -81,12 +81,21 @@ export class ChatRunner {
       key = connection.key;
       if (this.active !== run) return;
       if (key !== undefined) {
+        let monitor: {close():void;capture(signal:AbortSignal):Promise<import('./agent/desktop').Frame>} | undefined;
+        if (request.computerUse) {
+          if (run.mode !== 'agent' || run.plainChat || process.platform !== 'win32') throw Error('Computer Use requires Windows agent');
+          const {openMonitor} = await import('./agent/monitor');
+          const {Desktop} = await import('./agent/desktop');
+          const {click} = await import('./agent/desktop-win');
+          monitor = await openMonitor(run.controller.signal,()=>this.stop(run.ids));
+          run.desktop = new Desktop({capture:monitor.capture,click:(frame,point,signal)=>click(frame,point,signal,connection.desktopHandle)});
+        }
         await complete({
           run, edits: this.edits, emit: this.emit, activity: this.activity.bind(this),
           invokeTool: this.invokeTool.bind(this), fetchPage: this.fetchPage,
           confirmCommand: this.confirmCommand, executeCommand: this.executeCommand,
           executeProjectCommand: this.executeProjectCommand,
-        }, this.stream, key, { ...request, adapter: connection.generation }, connection.baseURL, connection.limits);
+        }, this.stream, key, { ...request, adapter: connection.generation }, connection.baseURL, connection.limits).finally(() => monitor?.close());
         terminal = { ...run.ids, type: 'done' };
       } else {
         terminal = { ...run.ids, type: 'error', reason: 'no-key' };

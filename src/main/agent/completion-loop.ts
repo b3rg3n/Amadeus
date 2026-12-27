@@ -11,6 +11,8 @@ import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'ope
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
 import { ToolContext } from './tool-context';
+import { setTimeout as delay } from 'node:timers/promises';
+import { desktopTools } from './desktop';
 
 export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ModelRequest, baseURL: string, limits: import('../../shared/run-limits').RunLimits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
@@ -24,6 +26,12 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   if (tools && run.mode === 'chat' && process.platform === 'win32') tools.push(systemCommandTool);
   if (tools && run.mode === 'agent' && projectShell) tools.push(projectCommandTool);
   if (tools && run.skillsReader && run.mode !== 'commands') tools.push(readSkillTool);
+  const desktop = run.desktop;
+  if (request.computerUse) {
+    if (!tools || !desktop || run.mode !== 'agent') throw Error('Computer Use недоступен');
+    tools.splice(0, tools.length, ...desktopTools);
+    activity(run.ids, 'Computer Use · трансляция экрана и автоматические клики');
+  }
   const messages: ChatCompletionMessageParam[] = tools ? request.messages.map(toCompletionMessage) : [];
   const { signal } = run.controller;
   let used = 0, total = 0, estimated = false;
@@ -35,7 +43,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     const saved = context?.compact(round);
     if (saved) activity(run.ids, `Контекст агента: сокращены результаты инструментов на ${(saved / 1024).toFixed(1)} КиБ`);
     const budget = run.mode === 'agent' && (limits.contextTokens || limits.taskTokens || limits.rateRub);
-    const estimate = budget ? Math.ceil(Buffer.byteLength(JSON.stringify({ ...request, messages: tools ? messages : request.messages, tools })) / 3) : 0;
+    const estimate = budget ? Math.ceil(Buffer.byteLength(JSON.stringify({ ...request, messages: tools ? messages : request.messages, tools })) / 3) + (desktop ? 3000 : 0) : 0;
     if (budget && ((limits.contextTokens && estimate > limits.contextTokens) || (limits.taskTokens && total + estimate > limits.taskTokens))) {
       activity(run.ids, `Запрос №${round} остановлен до отправки. Оценка входа: ${estimate}, ранее потрачено ≈${total} токенов.`);
       throw new AgentLimitError();
@@ -48,10 +56,12 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     activity(run.ids, round === 1 ? 'Запрос отправляется модели' : 'Модель продолжает ответ');
     let continuation = false;
     let receiving = false;
+    if (desktop) await delay(round === 1 ? 1200 : 450,undefined,{signal});
+    const observation = await desktop?.observe(signal);
     const options = tools && {
-      messages, searchLimits: run.searchLimits,
+      messages: observation ? [...messages, observation] : messages, searchLimits: run.searchLimits,
       tools: run.searchFailed || run.searchesUsed >= run.searchLimits.queries ? tools.filter(tool => tool !== webSearchTool) : tools,
-      serverSearch: run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
+      serverSearch: !desktop && run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
     };
     for await (const event of stream(key, request, signal, undefined, baseURL, options, limits.responseSeconds)) {
       signal.throwIfAborted();
@@ -91,7 +101,18 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
       for (const call of event.calls) {
         signal.throwIfAborted();
         const started = performance.now();
-        const content = await executeTool(ctx, call);
+        let content: string;
+        if (desktop) {
+          const { name, arguments: raw } = call.function;
+          if (event.calls.length !== 1 || !desktopTools.some(tool => tool.function.name === name)) {
+            content = JSON.stringify({error:'Computer Use: один вызов screen_view или screen_click за раунд.'});
+          } else {
+            activity(run.ids, name === 'screen_view' ? 'Обновление кадра' : 'Проверка точки клика');
+            const session = desktop;
+            const response = await ctx.invokeTool(run.ids, name, s => session.execute(name, raw, s));
+            content = JSON.stringify(response);
+          }
+        } else content = await executeTool(ctx, call);
         signal.throwIfAborted();
         const result = JSON.parse(content);
         const log = toolLog(call.function.name, call.function.arguments, result, key);

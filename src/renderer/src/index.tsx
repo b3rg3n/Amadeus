@@ -22,7 +22,7 @@ import { ChatBackup } from './chat-backup';
 import { AdvancedSettings } from './advanced-settings';
 import { useWallpaper } from './wallpaper';
 import { AppearanceSettings } from './appearance-settings';
-import { CommitButton } from './commit-button';
+import { GitPanel } from './git-panel';
 import { Billing } from './billing';
 import { ConnectionList, ConnectionSettings } from './connection-settings';
 import { restoreConnection, type ConnectionProfile } from '../../shared/connections';
@@ -399,12 +399,24 @@ function App() {
     void refreshSkills();
   }
 
+  const [computerUse, setComputerUse] = useState<'off'|'once'|'session'>('off');
+  useEffect(() => setComputerUse('off'), [session?.id, mode, providerId, modelId, activeProfile?.baseURL, activeOwner]);
+  useEffect(() => window.amadeus.onChatEvent(event => {
+    if (event.type === 'cancelled' || event.type === 'error') setComputerUse('off');
+  }), []);
+  function chooseComputerUse(value:string) {
+    if (value === 'off') return setComputerUse('off');
+    if (value !== 'once' && value !== 'session') return;
+    if (window.confirm(`Включить Computer Use ${value === 'once' ? 'на следующий запрос' : 'на все запросы до выхода из этого чата'}?\n\n${activeProfile?.name} · ${modelId}\n${activeProfile?.baseURL || ''}\nВо время задачи модель получает кадры всего основного экрана, включая личные данные, и может нажимать кнопки без подтверждения. Ошибочные клики могут изменить или удалить данные. Закройте конфиденциальные окна.\n\nЖёлтая рамка означает трансляцию. Ctrl+Alt+Shift+F12 остановит задачу и отключит доступ.`)) setComputerUse(value);
+  }
+
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
       void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, supportsWebSearch(mode) ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
-        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine], effectivePinnedSkills).then((sent) => {
+        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine], computerUse !== 'off' && mode === 'agent', effectivePinnedSkills).then((sent) => {
         if (!sent) return;
+        if (computerUse === 'once') setComputerUse('off');
         drafts.sent(session.id, draft);
         attachments.remove(files);
       });
@@ -580,9 +592,13 @@ function App() {
     const header = headerRef.current;
     const dock = composerDockRef.current;
     if (!pane || !header || !dock) return;
+    if (appearance.interfaceStyle !== 'liquid-glass') return;
     const measure = () => {
-      pane.style.setProperty('--workspace-header-h', `${Math.ceil(header.offsetTop + header.offsetHeight)}px`);
-      pane.style.setProperty('--workspace-composer-h', `${Math.ceil(dock.offsetHeight)}px`);
+      // Read both dimensions before invalidating styles on the workspace subtree.
+      const top = `${Math.ceil(header.offsetTop + header.offsetHeight)}px`;
+      const bottom = `${Math.ceil(dock.offsetHeight)}px`;
+      if (pane.style.getPropertyValue('--workspace-header-h') !== top) pane.style.setProperty('--workspace-header-h', top);
+      if (pane.style.getPropertyValue('--workspace-composer-h') !== bottom) pane.style.setProperty('--workspace-composer-h', bottom);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -835,7 +851,7 @@ function App() {
             {project?.path && !visibleSidebar && <span className="header-project" title={project.path}>{project.name}</span>}
           </div>
           <div className="header-actions">
-            {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
+            {project?.path && <GitPanel key={project.id} id={project.id} commit={mode === 'agent'} locked={history.busy || !!history.runningId} />}
             {activeProfile?.billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
           </div>
         </header>
@@ -844,6 +860,10 @@ function App() {
           onDownloadAttachment={downloadForOwner} />
 
         <footer ref={composerDockRef} className="composer-dock">
+          {computerUse !== 'off' && !history.runningId && <div className="composer-banner">
+            Computer Use · {computerUse === 'once' ? 'следующий запрос' : 'весь сеанс'} · автоклики
+            <button type="button" onClick={()=>setComputerUse('off')}>Отключить</button>
+          </div>}
           {project?.path && project.memory?.enabled && !history.runningId && !history.busy && lastAgent?.mode === 'agent' && lastAgent.status === 'done' && dismissed !== lastAgent.runId && !localStorage.getItem(`summary-skip:${project.id}:${lastAgent.runId}`) && <div className="composer-banner">
             <span className="composer-banner-text">Обновить память проекта?</span>
             <div className="composer-banner-actions">
@@ -969,7 +989,7 @@ function App() {
               />
               {((mode === 'agent') || (settings && providerId && modelId.trim())) && (() => {
                 const activeGeneration = settings?.generation?.[optionsKey];
-                const hasCustomTune = Boolean((mode === 'agent' && autoApproval !== 'ask')
+                const hasCustomTune = Boolean(computerUse !== 'off' || (mode === 'agent' && autoApproval !== 'ask')
                   || activeGeneration?.temperature !== undefined
                   || activeGeneration?.reasoning_effort);
                 return <>
@@ -987,7 +1007,18 @@ function App() {
                   </button>
                   <div id="composer-tune-popover" className="composer-tune-popover" popover="auto" aria-label="Параметры генерации">
                     <span className="tune-title">Параметры</span>
-                    {mode === 'agent' && (
+                    {mode === 'agent' && navigator.userAgent.includes('Windows') && (
+                      <label className="tune-row">
+                        <span>Computer Use</span>
+                        <select value={computerUse} disabled={Boolean(history.runningId)} onChange={e=>chooseComputerUse(e.currentTarget.value)}>
+                          <option value="off">Выключено</option>
+                          <option value="once">Один запрос</option>
+                          <option value="session">Весь сеанс чата</option>
+                        </select>
+                        <small>Трансляция основного экрана и левый клик. Автоапрув всех экранных действий. Нужны зрение и инструменты.</small>
+                      </label>
+                    )}
+                    {mode === 'agent' && computerUse === 'off' && (
                       <label className="tune-row">
                         <span>Автоапрув</span>
                         <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}

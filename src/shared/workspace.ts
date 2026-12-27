@@ -35,6 +35,7 @@ export const updatePreferencesSchema = z.strictObject({
 });
 export type UpdatePreferences = z.infer<typeof updatePreferencesSchema>;
 export const startSessionChatSchema = z.object({
+  computerUse: z.boolean().optional(),
   sharedHistory: z.boolean().optional(),
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
   mode: chatModeSchema.optional(), webSearch: searchEngineSchema.optional(), searchLimits: searchLimitsSchema.optional(), autoApproval: autoApprovalSchema.optional(),

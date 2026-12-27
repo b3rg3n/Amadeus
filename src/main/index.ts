@@ -82,6 +82,8 @@ import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { commitProject, pushCommit } from './commit';
+import { repositories, repositoryPath } from './repositories';
+import { gitInfo, getRuns, switchBranch } from './git-ci';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
@@ -198,15 +200,6 @@ app.whenReady().then(async () => {
         activeMacVibrancy = macVibrancy;
       }
     }
-  }
-  if (systemBackgroundAvailable) {
-    const reapplyMaterial = () => {
-      if (!window.isDestroyed() && activeMaterial !== 'none') {
-        window.setBackgroundMaterial(activeMaterial);
-      }
-    };
-    window.on('maximize', reapplyMaterial);
-    window.on('unmaximize', reapplyMaterial);
   }
 
   const { webContents } = window;
@@ -456,12 +449,39 @@ app.whenReady().then(async () => {
     return result;
   }
   let committing = false;
-  ipcMain.handle('git:commit', async (event, id, title, push) => {
+  function gitPath(id: unknown) {
+    const project = workspace.selectedProject;
+    if (!project?.path || project.id !== id) throw new Error('Выбран другой проект.');
+    return project.path;
+  }
+  ipcMain.handle('git:repositories', (event, id) => {
+    assertTrustedSender(event);
+    return repositories(gitPath(id));
+  });
+  const repoPath = (id: unknown, repo: unknown) => repositoryPath(gitPath(id), repo);
+  ipcMain.handle('git:info', (event, id, repo) => {
+    assertTrustedSender(event);
+    return gitInfo(repoPath(id, repo));
+  });
+  ipcMain.handle('git:runs', (event, id, repo, branch) => {
+    assertTrustedSender(event);
+    return getRuns(repoPath(id, repo), branch);
+  });
+  ipcMain.handle('git:switch', async (event, id, repo, branch) => {
+    assertTrustedSender(event);
+    if (committing) throw new Error('Git уже занят.');
+    const cwd = repoPath(id, repo);
+    committing = true;
+    try {
+      return await enqueueWrite(() => switchBranch(cwd, branch, () => repoPath(id, repo) === cwd));
+    } finally { committing = false; }
+  });
+  ipcMain.handle('git:commit', async (event, id, repo, title, push) => {
     assertTrustedSender(event);
     if (committing) throw new Error('Git is already busy');
     committing = true;
     try {
-      const active = () => workspace.selectedProject;
+      const active = () => ({ path: repoPath(id, repo), id: workspace.selectedProject!.id });
       const cwd = await enqueueWrite(() => commitProject(active, id, title));
       if (push === true) await pushCommit(active, id, cwd);
     } finally { committing = false; }
@@ -864,12 +884,13 @@ app.whenReady().then(async () => {
             plainChat,
           });
           const modelRequest = {
+            computerUse: request.data.computerUse,
             ...withFacts(storedRequest, account.memory(), mode, projectMemory, account.factFilter()),
             options: generationOptions?.[generationKey(providerId, modelId)],
             accountPrompt: account.prompt(mode),
             skillsPrompt: skillsContext.systemBlock || undefined,
           };
-          chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start(modelRequest, { ...connection, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});
