@@ -16,6 +16,8 @@ export const DISCORD_STATUS_CHANNEL = 'amadeus:discordStatus';
 export const LOAD_SETTINGS_CHANNEL = 'amadeus:loadSettings';
 export const SAVE_SETTINGS_CHANNEL = 'amadeus:saveSettings';
 export const SUPPORTS_SYSTEM_BACKGROUND_CHANNEL = 'amadeus:supportsSystemBackground';
+export const SUPPORTS_MAC_VIBRANCY_CHANNEL = 'amadeus:supportsMacVibrancy';
+export const PREVIEW_WINDOW_BACKGROUND_CHANNEL = 'amadeus:previewWindowBackground';
 export const CONNECTIONS_CHANNEL = 'amadeus:connections';
 export const SAVE_CONNECTION_CHANNEL = 'amadeus:saveConnection';
 export const PROVIDER_MODELS_CHANNEL = 'amadeus:providerModels';
@@ -65,6 +67,8 @@ export interface AmadeusApi {
   loadSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<Settings>;
   supportsSystemBackground(): Promise<boolean>;
+  supportsMacVibrancy(): Promise<boolean>;
+  previewWindowBackground(input: Pick<Settings, 'interfaceStyle' | 'windowBackground'>): Promise<void>;
   connections(): Promise<ConnectionProfile[]>;
   saveConnection(change: ConnectionChange): Promise<ConnectionProfile>;
   providerModels(id: string): Promise<ModelCatalogResult>;

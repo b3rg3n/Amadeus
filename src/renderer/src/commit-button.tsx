@@ -27,8 +27,12 @@ export function CommitButton({ projectId }: { projectId: string }) {
     } finally { setBusy(false); }
   }
   return <>
-    <button title="Создать Git-коммит с отправкой или без неё" onClick={() => { setOpen(true); setDone(false); setError(''); }}>
-      {done ? (push ? '✓ Отправлено' : '✓ Коммит') : 'Коммит'}
+    <button type="button" className="header-ghost-button" title="Создать Git-коммит с отправкой или без неё" onClick={() => { setOpen(true); setDone(false); setError(''); }}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M3 12h6m6 0h6" />
+      </svg>
+      <span>{done ? (push ? 'Отправлено' : 'Готово') : 'Коммит'}</span>
     </button>
     <Dialog id="commit-dialog" labelledBy="commit-title" open={open} onCancel={() => { if (!busy) setOpen(false); }}>
       {open && <form className="session-dialog-form" onSubmit={event => {

@@ -16,7 +16,7 @@ import { allowedSearch, readSearchPreferences } from '../../shared/search-settin
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { cloudAppearance, DEFAULT_SETTINGS, generationKey, getWindowMaterial, updateGeneration, type Settings } from '../../shared/settings';
+import { cloudAppearance, DEFAULT_SETTINGS, generationKey, getWindowMaterial, HEX_ACCENT_PATTERN, updateGeneration, type Settings } from '../../shared/settings';
 import { getAccentForeground } from './appearance';
 import { ChatBackup } from './chat-backup';
 import { AdvancedSettings } from './advanced-settings';
@@ -55,6 +55,15 @@ const settingsTabs = [
   { id: 'advanced', label: 'Дополнительно' },
 ] as const;
 
+function settingsTabIcon(id: (typeof settingsTabs)[number]['id']) {
+  const props = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
+  if (id === 'appearance') return <svg {...props}><circle cx="12" cy="12" r="9" /><path d="M12 3v18M12 7a5 5 0 0 1 0 10" /></svg>;
+  if (id === 'api') return <svg {...props}><path d="M15 7a4 4 0 0 1 4 4c0 2.5-2 4-4 4H9l-4 4v-4a4 4 0 0 1 4-4" /><circle cx="11" cy="7" r="2" /><path d="m13 5 2-2m0 4 2-2" /></svg>;
+  if (id === 'dictation') return <svg {...props}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6" /></svg>;
+  if (id === 'search') return <svg {...props}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
+  return <svg {...props}><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4" /></svg>;
+}
+
 function App() {
   const [dialogLayer, setDialogLayer] = useState<HTMLDivElement | null>(null);
   const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
@@ -72,6 +81,8 @@ function App() {
   const [compactLayout, setCompactLayout] = useState(() => window.matchMedia('(max-width: 759px)').matches);
   const visibleSidebar = compactLayout ? compactSidebar : sidebarOpen;
   const workspaceRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const composerDockRef = useRef<HTMLElement>(null);
   const slide = useRef<Animation | null>(null);
   function toggleSidebar() {
     if (compactLayout) return setCompactSidebar(!compactSidebar);
@@ -122,6 +133,7 @@ function App() {
   const [settingsTab, setSettingsTab] = useState<(typeof settingsTabs)[number]['id']>('appearance');
   const [loadFailed, setLoadFailed] = useState(false);
   const [systemBackgroundAvailable, setSystemBackgroundAvailable] = useState(false);
+  const [macVibrancyAvailable, setMacVibrancyAvailable] = useState(false);
   const [generationError, setGenerationError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
@@ -341,6 +353,7 @@ function App() {
         setProviderSwitching(false);
       });
     void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
+    void window.amadeus.supportsMacVibrancy?.().then(setMacVibrancyAvailable, () => {});
     return () => { cancelled = true; };
   }, []);
 
@@ -353,9 +366,30 @@ function App() {
     setSettingsOpen(true);
   }
 
+  function hasAppearanceChanges(saved: Settings, draft: Settings): boolean {
+    return saved.accent !== draft.accent
+      || saved.interfaceStyle !== draft.interfaceStyle
+      || saved.windowBackground !== draft.windowBackground
+      || saved.surfaceOpacity !== draft.surfaceOpacity
+      || saved.wallpaperDim !== draft.wallpaperDim
+      || saved.wallpaperBlur !== draft.wallpaperBlur
+      || saved.discordRpcEnabled !== draft.discordRpcEnabled
+      || JSON.stringify(saved.messageOpacity) !== JSON.stringify(draft.messageOpacity);
+  }
+
   function cancelSettings() {
     if (settingsBusy) return;
     if (dictation.owner === 'test' && dictation.phase !== 'idle') void dictation.cancel();
+    setSettingsOpen(false);
+  }
+
+  function closeSettings() {
+    if (settingsBusy) return;
+    if (dictation.owner === 'test' && dictation.phase !== 'idle') void dictation.cancel();
+    if (settings && hasAppearanceChanges(settings, preview) && HEX_ACCENT_PATTERN.test(preview.accent)) {
+      void saveAppearance(preview);
+      return;
+    }
     setSettingsOpen(false);
   }
 
@@ -402,7 +436,18 @@ function App() {
     loadedOwner.current = owner;
     setSaving(true);
     try {
-      const saved = await persistSettings({ ...next, dictation: settings?.dictation ?? DEFAULT_SETTINGS.dictation });
+      const base = settings ?? DEFAULT_SETTINGS;
+      const saved = await persistSettings({
+        ...base,
+        accent: next.accent,
+        interfaceStyle: next.interfaceStyle,
+        windowBackground: next.windowBackground,
+        surfaceOpacity: next.surfaceOpacity,
+        wallpaperDim: next.wallpaperDim,
+        wallpaperBlur: next.wallpaperBlur,
+        messageOpacity: next.messageOpacity,
+        discordRpcEnabled: next.discordRpcEnabled,
+      });
       setSettings(saved);
       if (owner && token === appearanceRequest.current) {
         const value = cloudAppearance.parse(saved);
@@ -439,7 +484,31 @@ function App() {
   }
 
   const appearance = settingsOpen ? preview : settings ?? DEFAULT_SETTINGS;
-  const windowMaterial = getWindowMaterial(settings ?? DEFAULT_SETTINGS, systemBackgroundAvailable);
+  const windowMaterial = getWindowMaterial(appearance, systemBackgroundAvailable);
+  const macGlassActive = macVibrancyAvailable && appearance.interfaceStyle === 'liquid-glass';
+  const effectiveMaterial = macGlassActive ? 'vibrancy' : windowMaterial;
+  useEffect(() => {
+    if (!settings) return;
+    void window.amadeus.previewWindowBackground?.({
+      interfaceStyle: appearance.interfaceStyle,
+      windowBackground: appearance.windowBackground,
+    }).catch(() => {});
+  }, [settings, appearance.interfaceStyle, appearance.windowBackground, systemBackgroundAvailable, macVibrancyAvailable]);
+  useEffect(() => {
+    const pane = workspaceRef.current;
+    const header = headerRef.current;
+    const dock = composerDockRef.current;
+    if (!pane || !header || !dock) return;
+    const measure = () => {
+      pane.style.setProperty('--workspace-header-h', `${Math.ceil(header.offsetTop + header.offsetHeight)}px`);
+      pane.style.setProperty('--workspace-composer-h', `${Math.ceil(dock.offsetHeight)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [appearance.interfaceStyle]);
   const appearanceStyle = {
     '--accent': appearance.accent,
     '--accent-foreground': getAccentForeground(appearance.accent),
@@ -472,29 +541,35 @@ function App() {
   return (
     <div
       className="app-shell"
-      data-window-background={windowMaterial === 'none' ? 'solid' : 'system'}
-      data-window-material={windowMaterial}
+      data-window-background={effectiveMaterial === 'none' ? 'solid' : 'system'}
+      data-window-material={effectiveMaterial}
+      data-platform={macVibrancyAvailable ? 'mac' : systemBackgroundAvailable ? 'win' : 'other'}
       data-interface-style={appearance.interfaceStyle}
       data-native-dialog-open={nativeDialogOpen || undefined}
       style={appearanceStyle}
     >
       <DialogLayer.Provider value={dialogLayer}>
-      <div className={systemBackgroundAvailable ? 'app-content app-content-with-titlebar' : 'app-content'}>
-      {systemBackgroundAvailable && <div className="window-titlebar" aria-hidden="true">Amadeus</div>}
+      <div className="app-content">
       <aside className="sidebar" id="session-sidebar" aria-label="Проекты и сессии" inert={!visibleSidebar}>
-        <div className="brand">
-          <div>
-            <strong>Рабочая область</strong>
-            <small title={project?.path ?? undefined}>{project?.name ?? 'Локальный чат'}</small>
-          </div>
-          {compactLayout && <button type="button" className="sidebar-close" aria-label="Свернуть боковую панель" onClick={() => setCompactSidebar(false)}>×</button>}
-        </div>
-        <div className="sidebar-actions">
-          <h2 className="project-heading">Проекты</h2>
+        <div className="sidebar-header">
           <button type="button" className="project-trigger" popoverTarget="project-list" disabled={!data || history.busy}
             aria-label={`Проект: ${project?.name ?? 'Проекты'}`} title={project?.path ?? undefined}>
-            <span>{project?.name ?? 'Проекты'}</span> ▾
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            </svg>
+            <span>{project?.name ?? 'Локальный чат'}</span>
+            <svg className="project-chevron" width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 8 4 4 4-4" />
+            </svg>
           </button>
+          <button type="button" className="new-session-button" title="Новый чат" aria-label="Новая сессия" disabled={!data || history.busy}
+            onClick={() => void history.createSession()}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
+          {compactLayout && <button type="button" className="sidebar-close" aria-label="Свернуть боковую панель" onClick={() => setCompactSidebar(false)}>×</button>}
           <div id="project-list" popover="auto" aria-label="Проекты" role="group">
             {data?.projects.map(item => {
               const active = item.id === project?.id;
@@ -536,15 +611,13 @@ function App() {
           </div>
         </div>
         <div className="session-heading">
-          <h2>Сессии</h2>
+          <h2>Чаты</h2>
           {cloudOwner && <button type="button" disabled={cloud.checking} aria-label="Проверить изменения чатов"
             title={['Проверить изменения чатов', cloud.checked && `Последняя проверка: ${new Date(cloud.checked).toLocaleTimeString()}`,
               `В очереди: ${cloud.pending ?? '—'}`, cloud.error].filter(Boolean).join('\n')}
             onClick={() => { attempted.current = ''; cloud.reload(); }}>
             {cloud.checking ? '↻' : cloud.failed || cloud.error ? '⚠' : cloud.pending ? '↑' : '☁'}
           </button>}
-          <button type="button" title="Новая сессия" aria-label="Новая сессия" disabled={!data || history.busy}
-            onClick={() => void history.createSession()}>+</button>
         </div>
         <div className="session-list">
           {!!cloud.pending && <small>В очереди отправки: {cloud.pending}</small>}
@@ -604,23 +677,33 @@ function App() {
           {history.historyError && <p role="alert">Не удалось записать историю на диск.</p>}
         </div>
         <footer className="sidebar-footer">
-          <button type="button" className="profile-button" aria-haspopup="dialog" aria-controls="account-dialog"
-            title="Открыть профиль" onClick={() => setAccountView('profile')}>
-            <Avatar user={accountUser} /><span>{accountUser?.name || 'Аккаунт'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={!settings && !loadFailed}
-            aria-haspopup="dialog"
-            aria-controls="settings-dialog"
-            onClick={openSettings}
-          >Настройки</button>
+          <div className="sidebar-footer-row">
+            <button type="button" className="profile-button" aria-haspopup="dialog" aria-controls="account-dialog"
+              title="Открыть профиль" onClick={() => setAccountView('profile')}>
+              <Avatar user={accountUser} /><span>{accountUser?.name || 'Аккаунт'}</span>
+            </button>
+            <button
+              type="button"
+              className="settings-icon-button"
+              aria-label="Настройки"
+              title="Настройки"
+              disabled={!settings && !loadFailed}
+              aria-haspopup="dialog"
+              aria-controls="settings-dialog"
+              onClick={openSettings}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+            </button>
+          </div>
           {loadFailed && <small role="alert">Не удалось загрузить настройки.</small>}
           <UpdateButton label={versionLabel} />
         </footer>
       </aside>
 
-      <main ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-file-drag={draggingFiles || undefined}
+      <main ref={workspaceRef} className="workspace" aria-labelledby="session-title" data-empty={!session?.turns.length || undefined} data-file-drag={draggingFiles || undefined}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files') || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
           event.preventDefault();
@@ -652,7 +735,7 @@ function App() {
         }}
       >
         {wallpaper.layer}
-        <header className="workspace-header">
+        <header ref={headerRef} className="workspace-header">
           <button
             className="sidebar-toggle"
             type="button"
@@ -667,20 +750,25 @@ function App() {
             </svg>
           </button>
           <div className="workspace-heading">
-            <h1 id="session-title" title={session?.title}>{session?.title ?? 'Нет открытой сессии'}</h1>
-            <span title={project?.path ?? undefined}>{project?.path ? `Проект / ${project.name}` : 'Локальный чат'}</span>
+            <h1 id="session-title" title={session?.title}>{session?.title ?? 'Новый чат'}</h1>
+            {project?.path && !visibleSidebar && <span className="header-project" title={project.path}>{project.name}</span>}
           </div>
-          {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
-          {activeProfile?.billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
+          <div className="header-actions">
+            {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
+            {activeProfile?.billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
+          </div>
         </header>
 
         <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream} ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome} onEditDecision={history.decideEdit}
           onDownloadAttachment={downloadForOwner} />
 
-        <footer className="composer-dock">
-          {project?.path && project.memory?.enabled && !history.runningId && !history.busy && lastAgent?.mode === 'agent' && lastAgent.status === 'done' && dismissed !== lastAgent.runId && !localStorage.getItem(`summary-skip:${project.id}:${lastAgent.runId}`) && <div>
-            <button type="button" onClick={() => setProjectAction({id: project.id, action:'memory'})}>Обновить память проекта…</button>
-            <button type="button" aria-label="Скрыть предложение" onClick={() => { dismiss(lastAgent.runId); localStorage.setItem(`summary-skip:${project.id}:${lastAgent.runId}`, '1'); }}>×</button>
+        <footer ref={composerDockRef} className="composer-dock">
+          {project?.path && project.memory?.enabled && !history.runningId && !history.busy && lastAgent?.mode === 'agent' && lastAgent.status === 'done' && dismissed !== lastAgent.runId && !localStorage.getItem(`summary-skip:${project.id}:${lastAgent.runId}`) && <div className="composer-banner">
+            <span className="composer-banner-text">Обновить память проекта?</span>
+            <div className="composer-banner-actions">
+              <button type="button" onClick={() => setProjectAction({id: project.id, action:'memory'})}>Обновить</button>
+              <button type="button" aria-label="Скрыть предложение" onClick={() => { dismiss(lastAgent.runId); localStorage.setItem(`summary-skip:${project.id}:${lastAgent.runId}`, '1'); }}>×</button>
+            </div>
           </div>}
           {smartOwner && <MemoryCards key={smartOwner} owner={smartOwner} sessionId={mode === 'chat' ? session?.id : undefined} />}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
@@ -690,7 +778,7 @@ function App() {
               ref={messageInput}
               id="message"
               data-session-id={session?.id}
-              rows={3}
+              rows={1}
               placeholder="Напишите сообщение…"
               value={draft}
               disabled={!session}
@@ -721,33 +809,14 @@ function App() {
                 if (files.length) void attachments.add(files);
                 messageInput.current?.focus();
               }} />
-              <select className="composer-mode" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}
-                value={mode} disabled={modeDisabled} onChange={event => {
-                  const next = event.currentTarget.value;
-                  if (next === 'chat' || next === 'plan' || next === 'agent') switchMode(next);
-                }}>
-                <option value="chat">Чат</option>
-                <option value="plan" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>План</option>
-                {project?.path && <option value="agent" disabled={Boolean(projectModeUnavailable)} title={projectModeUnavailable || undefined}>Агент</option>}
-              </select>
-              {mode === 'agent' && <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
-                onChange={(event) => {
-                  const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
-                  if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
-                }}>
-                <option value="ask">Всегда спрашивать</option>
-                <option value="edits">Только правки</option>
-                <option value="commands">Только команды</option>
-                <option value="deletions">Только удаление</option>
-                <option value="all">Апрув всего</option>
-              </select>}
-              {settings && providerId && modelId.trim() && <ComposerGeneration
-                options={settings.generation?.[optionsKey]} reasoning={selectedModel?.capabilities.reasoning}
-                disabled={apiDisabled || !session} save={options => {
-                  setGenerationError(false);
-                  void saveSettings({ ...settings, generation: updateGeneration(settings.generation, optionsKey, options) })
-                    .catch(() => setGenerationError(true));
-                }} />}
+              <div className="mode-segmented" role="group" aria-label="Режим чата" aria-describedby={modeNotice ? 'chat-mode-description' : undefined}>
+                <button type="button" aria-pressed={mode === 'chat'} disabled={modeDisabled} onClick={() => switchMode('chat')}>Чат</button>
+                <button type="button" aria-pressed={mode === 'plan'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
+                  title={projectModeUnavailable || undefined} onClick={() => switchMode('plan')}>План</button>
+                {project?.path && <button type="button" aria-pressed={mode === 'agent'} disabled={modeDisabled || Boolean(projectModeUnavailable)}
+                  title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>}
+              </div>
+              <div className="composer-controls">
               {activeProfile ? <ModelPicker
                 key={`${providerId}:${modelRefresh}`}
                 profile={activeProfile}
@@ -759,7 +828,54 @@ function App() {
                 }}
                 onCatalogChange={setCatalog}
                 disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
-              /> : <span>{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
+              /> : <span className="composer-no-provider">{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
+              {((mode === 'agent') || (settings && providerId && modelId.trim())) && (() => {
+                const activeGeneration = settings?.generation?.[optionsKey];
+                const hasCustomTune = Boolean((mode === 'agent' && autoApproval !== 'ask')
+                  || activeGeneration?.temperature !== undefined
+                  || activeGeneration?.reasoning_effort);
+                return <>
+                  <button
+                    type="button"
+                    className="composer-tune-trigger"
+                    popoverTarget="composer-tune-popover"
+                    aria-label="Параметры генерации"
+                    title="Параметры генерации и автоапрув"
+                    data-active={hasCustomTune || undefined}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4" />
+                    </svg>
+                  </button>
+                  <div id="composer-tune-popover" className="composer-tune-popover" popover="auto" aria-label="Параметры генерации">
+                    <span className="tune-title">Параметры</span>
+                    {mode === 'agent' && (
+                      <label className="tune-row">
+                        <span>Автоапрув</span>
+                        <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
+                          onChange={(event) => {
+                            const choice = autoApprovalSchema.safeParse(event.currentTarget.value);
+                            if (session && choice.success) history.updatePreferences(session.id, providerId, { autoApproval: choice.data });
+                          }}>
+                          <option value="ask">Всегда спрашивать</option>
+                          <option value="edits">Только правки</option>
+                          <option value="commands">Только команды</option>
+                          <option value="deletions">Только удаление</option>
+                          <option value="all">Апрув всего</option>
+                        </select>
+                      </label>
+                    )}
+                    {settings && providerId && modelId.trim() && <ComposerGeneration
+                      options={activeGeneration} reasoning={selectedModel?.capabilities.reasoning}
+                      disabled={apiDisabled || !session} save={options => {
+                        setGenerationError(false);
+                        void saveSettings({ ...settings, generation: updateGeneration(settings.generation, optionsKey, options) })
+                          .catch(() => setGenerationError(true));
+                      }} />}
+                  </div>
+                </>;
+              })()}
+              </div>
               <div className="composer-input-tools">
               {session && <ContextMeter fullHistory={settings?.fullHistory} sharedHistory={settings?.sharedHistory} turns={session.turns} modelId={modelId} providerId={providerId}
                 limit={selectedModel?.contextWindow}
@@ -798,10 +914,13 @@ function App() {
                 </svg>
               </button>}
               {history.runningId ? (
-                <button type="button" className="accent-button" disabled={history.stopping} onClick={history.stop}>Стоп</button>
+                <button type="button" className="accent-button stop-button" disabled={history.stopping} onClick={history.stop}>Стоп</button>
               ) : (
                 <button type="submit" className="accent-button send-button" disabled={!canSend} aria-label="Отправить сообщение">
-                  <span aria-hidden="true">↑</span>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 19V5" />
+                    <path d="m6 11 6-6 6 6" />
+                  </svg>
                 </button>
               )}
               </div>
@@ -864,111 +983,120 @@ function App() {
         </>}
       </Dialog>
 
-      <Dialog id="settings-dialog" className="settings-dialog" labelledBy="settings-title" open={settingsOpen} onCancel={cancelSettings}>
-        {settingsOpen && <>
-          <header className="settings-header">
+      <Dialog id="settings-dialog" className="settings-dialog" labelledBy="settings-title" open={settingsOpen} onCancel={closeSettings}>
+        {settingsOpen && <div className="settings-shell">
+          <aside className="settings-nav">
             <h2 id="settings-title">Настройки</h2>
-            <button type="button" aria-label="Закрыть настройки" disabled={settingsBusy} onClick={cancelSettings}>×</button>
-          </header>
-          <div className="settings-tabs" role="tablist" aria-label="Разделы настроек" onKeyDown={(event) => {
-            const index = settingsTabs.findIndex(({ id }) => id === settingsTab);
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
-              : event.key === 'ArrowLeft' ? (index + settingsTabs.length - 1) % settingsTabs.length
-              : event.key === 'ArrowRight' ? (index + 1) % settingsTabs.length : -1;
-            if (next < 0 || settingsBusy) return;
-            event.preventDefault();
-            const id = settingsTabs[next].id;
-            changeSettingsTab(id);
-            event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${id}`)?.focus();
-          }}>
-            {settingsTabs.map(({ id, label }) => <button type="button" key={id} role="tab" id={`settings-tab-${id}`}
-              aria-controls={`settings-panel-${id}`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1}
-              disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>{label}</button>)}
-          </div>
-          <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
-            {wallpaper.controls}
-            {appearanceNotice && <p role="alert">{appearanceNotice}</p>}
-            {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
-              onPreview={setPreview} onSave={saveAppearance} onClose={cancelSettings} />
-              : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
-          </section>
-          <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
-            <UpdateButton label={versionLabel} settings />
-            <Diagnostics />
-            <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
-            {settings ? <AdvancedSettings aiTitles={settings.aiTitles} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
-              target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
-                options: settings.generation?.[optionsKey], reasoning: catalog.find(m => m.id === modelId)?.capabilities.reasoning } : undefined}
-              save={(limits, sharedHistory, fullHistory, aiTitles, options) => saveSettings({ ...settings, aiTitles, limits, sharedHistory, fullHistory,
-                generation: options ? updateGeneration(settings.generation, optionsKey, options) : settings.generation })} /> : 'Настройки недоступны'}
-          </section>
-          <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>
-            <SearchSettings rows={connections} value={searchSettings} change={setSearchSettings} disabled={apiDisabled} />
-          </section>
-          <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
-            <div className="settings-api-card">
-              <h3>Активное подключение</h3>
-              <div className="settings-provider-controls">
-                <select aria-label="Провайдер API" value={providerId} disabled={apiDisabled} onChange={(event) => {
-                  const id = event.currentTarget.value;
-                  const row = connections.find(item => item.id === id);
-                  if (row) void selectProvider(row);
-                }}>
-                  {!activeProfile && <option value="" disabled>Выберите подключение</option>}
-                  {connections.map(row => row.id && <option key={row.slot} value={row.id} disabled={row.unavailable}>{row.name}</option>)}
-                </select>
-                <button type="button" disabled={!modelCatalog || apiDisabled} onClick={() => {
-                  setCatalog(undefined);
-                  setModelRefresh((revision) => revision + 1);
-                }}>Обновить модели</button>
-              </div>
-              <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
-                : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.models.length}`
-                : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
-              {settingsTab === 'api' && activeProfile && settings && <>
-                <label className="pref-field">Модель для названий чатов
-                  <select value={backgroundId} disabled={apiDisabled || (!catalog.length && !backgroundId)}
-                    onChange={event => void selectBackgroundModel(event.currentTarget.value)}>
-                    <option value="">Использовать текущую модель</option>
-                    {backgroundId && !catalog.some(item => item.id === backgroundId) &&
-                      <option disabled value={backgroundId}>{backgroundId} — нет в списке</option>}
-                    {catalog.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
-                  </select>
-                </label>
-                <p>Названия новых сессий создаются отдельным запросом в этом подключении. Если модель недоступна, останется название из первого сообщения.</p>
-              </>}
-              {providerError && <p role="alert">{providerError}</p>}
+            <div className="settings-tabs" role="tablist" aria-label="Разделы настроек" aria-orientation="vertical" onKeyDown={(event) => {
+              const index = settingsTabs.findIndex(({ id }) => id === settingsTab);
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
+                : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + settingsTabs.length - 1) % settingsTabs.length
+                : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % settingsTabs.length : -1;
+              if (next < 0 || settingsBusy) return;
+              event.preventDefault();
+              const id = settingsTabs[next].id;
+              changeSettingsTab(id);
+              event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${id}`)?.focus();
+            }}>
+              {settingsTabs.map(({ id, label }) => <button type="button" key={id} role="tab" id={`settings-tab-${id}`}
+                aria-controls={`settings-panel-${id}`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1}
+                disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>
+                {settingsTabIcon(id)}<span>{label}</span>
+              </button>)}
             </div>
-            {settingsTab === 'api' && <div className="settings-api-connections">
-              {account?.sync ? <CloudProviders renderLocal={renderLocal} key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled || !settings}
-                backgrounds={settings?.backgroundModels ?? {}}
-                onApply={async (id, stars, background) => {
-                  if (!settings || apiDisabled) throw new Error();
-                  const backgroundModels = { ...settings.backgroundModels };
-                  if (background) backgroundModels[id] = background;
-                  else delete backgroundModels[id];
-                  setSaving(true);
-                  try {
-                    await applyModelPreferences(id, stars, async () => {
-                      const saved = await persistSettings({ ...settings, backgroundModels });
-                      setSettings(saved);
-                      setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
-                    });
-                  } finally { refreshDefault(n => n + 1); setSaving(false); }
-                }}
-                onRestored={async slot => {
-                  setConnections(await window.amadeus.connections());
-                  if (provider === slot) { setCatalog(undefined); setModelRefresh(value => value + 1); }
-                }} /> : <ConnectionList rows={connections} renderLocal={renderLocal} />}
-            </div>}
-          </section>
-        </>}
-          {settings ? <DictationPanel visible={settingsOpen && settingsTab === 'dictation'} value={preview.dictation} saved={settings.dictation}
-            saving={saving} onChange={(dictation) => setPreview((current) => ({ ...current, dictation }))}
-            onSave={saveDictationSettings} dictation={dictation} />
-            : <section id="settings-panel-dictation" role="tabpanel" aria-labelledby="settings-tab-dictation" hidden={settingsTab !== 'dictation'}>
-              <p role="alert">Не удалось загрузить настройки диктовки.</p>
-            </section>}
+          </aside>
+          <div className="settings-main">
+            <header className="settings-header">
+              <h3>{settingsTabs.find(t => t.id === settingsTab)?.label}</h3>
+              <button type="button" aria-label="Закрыть настройки" disabled={settingsBusy} onClick={closeSettings}>×</button>
+            </header>
+            <div className="settings-content">
+              <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
+                {wallpaper.controls}
+                {appearanceNotice && <p role="alert">{appearanceNotice}</p>}
+                {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
+                  macVibrancyAvailable={macVibrancyAvailable} onPreview={setPreview} onSave={saveAppearance} onClose={cancelSettings} />
+                  : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
+              </section>
+              <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
+                <UpdateButton label={versionLabel} settings />
+                <Diagnostics />
+                <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
+                {settings ? <AdvancedSettings aiTitles={settings.aiTitles} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
+                  target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
+                    options: settings.generation?.[optionsKey], reasoning: catalog.find(m => m.id === modelId)?.capabilities.reasoning } : undefined}
+                  save={(limits, sharedHistory, fullHistory, aiTitles, options) => saveSettings({ ...settings, aiTitles, limits, sharedHistory, fullHistory,
+                    generation: options ? updateGeneration(settings.generation, optionsKey, options) : settings.generation })} /> : 'Настройки недоступны'}
+              </section>
+              <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>
+                <SearchSettings rows={connections} value={searchSettings} change={setSearchSettings} disabled={apiDisabled} />
+              </section>
+              <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
+                <div className="settings-api-card">
+                  <h3>Активное подключение</h3>
+                  <div className="settings-provider-controls">
+                    <select aria-label="Провайдер API" value={providerId} disabled={apiDisabled} onChange={(event) => {
+                      const id = event.currentTarget.value;
+                      const row = connections.find(item => item.id === id);
+                      if (row) void selectProvider(row);
+                    }}>
+                      {!activeProfile && <option value="" disabled>Выберите подключение</option>}
+                      {connections.map(row => row.id && <option key={row.slot} value={row.id} disabled={row.unavailable}>{row.name}</option>)}
+                    </select>
+                    <button type="button" disabled={!modelCatalog || apiDisabled} onClick={() => {
+                      setCatalog(undefined);
+                      setModelRefresh((revision) => revision + 1);
+                    }}>Обновить модели</button>
+                  </div>
+                  <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
+                    : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.models.length}`
+                    : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
+                  {settingsTab === 'api' && activeProfile && settings && <>
+                    <label className="pref-field">Модель для названий чатов
+                      <select value={backgroundId} disabled={apiDisabled || (!catalog.length && !backgroundId)}
+                        onChange={event => void selectBackgroundModel(event.currentTarget.value)}>
+                        <option value="">Использовать текущую модель</option>
+                        {backgroundId && !catalog.some(item => item.id === backgroundId) &&
+                          <option disabled value={backgroundId}>{backgroundId} — нет в списке</option>}
+                        {catalog.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
+                      </select>
+                    </label>
+                    <p>Названия новых сессий создаются отдельным запросом в этом подключении. Если модель недоступна, останется название из первого сообщения.</p>
+                  </>}
+                  {providerError && <p role="alert">{providerError}</p>}
+                </div>
+                {settingsTab === 'api' && <div className="settings-api-connections">
+                  {account?.sync ? <CloudProviders renderLocal={renderLocal} key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled || !settings}
+                    backgrounds={settings?.backgroundModels ?? {}}
+                    onApply={async (id, stars, background) => {
+                      if (!settings || apiDisabled) throw new Error();
+                      const backgroundModels = { ...settings.backgroundModels };
+                      if (background) backgroundModels[id] = background;
+                      else delete backgroundModels[id];
+                      setSaving(true);
+                      try {
+                        await applyModelPreferences(id, stars, async () => {
+                          const saved = await persistSettings({ ...settings, backgroundModels });
+                          setSettings(saved);
+                          setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
+                        });
+                      } finally { refreshDefault(n => n + 1); setSaving(false); }
+                    }}
+                    onRestored={async slot => {
+                      setConnections(await window.amadeus.connections());
+                      if (provider === slot) { setCatalog(undefined); setModelRefresh(value => value + 1); }
+                    }} /> : <ConnectionList rows={connections} renderLocal={renderLocal} />}
+                </div>}
+              </section>
+              {settings ? <DictationPanel visible={settingsOpen && settingsTab === 'dictation'} value={preview.dictation} saved={settings.dictation}
+                saving={saving} onChange={(dictation) => setPreview((current) => ({ ...current, dictation }))}
+                onSave={saveDictationSettings} dictation={dictation} />
+                : <section id="settings-panel-dictation" role="tabpanel" aria-labelledby="settings-tab-dictation" hidden={settingsTab !== 'dictation'}>
+                  <p role="alert">Не удалось загрузить настройки диктовки.</p>
+                </section>}
+            </div>
+          </div>
+        </div>}
       </Dialog>
       </DialogLayer.Provider>
     </div>

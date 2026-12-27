@@ -55,16 +55,18 @@ export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCat
   else if (!result.ok) status = providerMessages[result.reason] + (manual && result.reason === 'unavailable' ? ' Введите ID модели вручную.' : '');
   else if (!models.length) status = local ? 'Нет загруженных чат-моделей. Загрузите модель в LM Studio и обновите список.' : manual ? 'Список пуст. Введите ID модели вручную.' : 'Нет доступных чат-моделей.';
 
+  const triggerLabel = selectedId || (!result ? 'Загрузка…' : !result.ok ? 'Нет подключения' : !models.length ? 'Нет моделей' : 'Выберите модель');
+
   return (
     <div className="model-picker">
       <div className="model-picker-controls">
         {manual ? (
           <input aria-label="ID модели" placeholder="Введите ID модели" maxLength={1024} value={selectedId}
-            disabled={disabled} onChange={(event) => onSelect(event.currentTarget.value)} />
+            title={status || undefined} disabled={disabled} onChange={(event) => onSelect(event.currentTarget.value)} />
         ) : (
           <button type="button" className="model-trigger" popoverTarget={menuId} aria-label={`Модель: ${selectedId || 'не выбрана'}`}
-            title={selectedId || 'Выберите модель'} disabled={disabled || !models.length}>
-            <span>{selectedId || 'Выберите модель'}</span>
+            title={selectedId || status || 'Выберите модель'} disabled={disabled || !models.length}>
+            <span>{triggerLabel}</span>
           </button>
         )}
         {manual && !local && star(selectedId.trim())}
@@ -107,7 +109,7 @@ export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCat
           </>}
         </div>}
       </div>
-      <p role="status">{saveError ? 'Не удалось сохранить избранное.' : status}</p>
+      <p role="status" className={saveError ? 'model-picker-error' : 'visually-hidden'}>{saveError ? 'Не удалось сохранить избранное.' : status}</p>
     </div>
   );
 }

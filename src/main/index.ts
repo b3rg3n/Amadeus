@@ -58,12 +58,14 @@ import {
   NATIVE_DIALOG_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
+  SUPPORTS_MAC_VIBRANCY_CHANNEL,
+  PREVIEW_WINDOW_BACKGROUND_CHANNEL,
 } from '../shared/amadeus';
 import { runIdentitySchema } from '../shared/chat';
 import { usesProjectTools } from '../shared/chat-mode';
 import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
-import { DEFAULT_SETTINGS, generationKey, getWindowMaterial } from '../shared/settings';
+import { DEFAULT_SETTINGS, generationKey, getWindowMaterial, settingsSchema, type Settings } from '../shared/settings';
 import { changeProjectSchema, updatePreferencesSchema, renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { readClipboardAttachments } from './clipboard-attachments';
@@ -76,7 +78,7 @@ import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore, type KeyEncryption } from './provider-key-store';
 import { createProviders } from './providers';
-import { supportsSystemBackground } from './window-background';
+import { getMacVibrancy, supportsMacVibrancy, supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { generateTitle } from './session-title';
 import { generationsQuerySchema } from '../shared/generations';
@@ -89,7 +91,7 @@ import { connectionSettings, endpointService } from './providers/connections';
 import { OpenAIProfiles } from './openai-profiles';
 import { CompatibleProfileStore } from './compatible-profile-store';
 
-const SOLID_BACKGROUND = '#101114';
+const SOLID_BACKGROUND = '#0a0b0d';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
@@ -119,6 +121,7 @@ app.whenReady().then(async () => {
   const extras = extraConnections(app.getPath('userData'), encryption);
   const providers = createProviders(plusVibe, polza, compatible, extras.map(extra => extra.provider), openai);
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
+  const macVibrancyAvailable = supportsMacVibrancy(process.platform);
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
     return DEFAULT_SETTINGS;
@@ -126,6 +129,7 @@ app.whenReady().then(async () => {
   const discord = new DiscordRpc();
   discord.setEnabled(initialSettings.discordRpcEnabled);
   let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
+  let activeMacVibrancy = getMacVibrancy(initialSettings.interfaceStyle, macVibrancyAvailable);
   let fullHistory = 'fullHistory' in initialSettings ? initialSettings.fullHistory : undefined;
   let aiTitles: boolean = initialSettings.aiTitles;
   let sharedHistory = initialSettings.sharedHistory;
@@ -141,12 +145,19 @@ app.whenReady().then(async () => {
     title: 'Amadeus',
     width: Math.min(1024, screenWidth),
     height: Math.min(700, screenHeight),
-    backgroundColor: activeMaterial === 'none' ? SOLID_BACKGROUND : '#00000000',
+    backgroundColor: macVibrancyAvailable || activeMaterial !== 'none' ? '#00000000' : SOLID_BACKGROUND,
     // Electron extends the system material into the client area of a window without a standard title bar.
     ...(systemBackgroundAvailable && {
       titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#00000000', symbolColor: '#F3F4F6', height: 36 },
+      titleBarOverlay: { color: '#00000000', symbolColor: '#F2F3F5', height: 48 },
       backgroundMaterial: activeMaterial,
+    }),
+    ...(macVibrancyAvailable && {
+      transparent: true,
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 16, y: 17 },
+      vibrancy: activeMacVibrancy ?? 'popover',
+      visualEffectState: 'active',
     }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -155,6 +166,36 @@ app.whenReady().then(async () => {
       nodeIntegration: false,
     },
   });
+  if (macVibrancyAvailable && !activeMacVibrancy) {
+    window.setVibrancy(null);
+  }
+  function applyWindowSurface(next: Pick<Settings, 'interfaceStyle' | 'windowBackground'>) {
+    if (window.isDestroyed()) return;
+    if (systemBackgroundAvailable) {
+      const material = getWindowMaterial(next as Settings, true);
+      if (material !== activeMaterial) {
+        window.setBackgroundColor(material === 'none' ? SOLID_BACKGROUND : '#00000000');
+        window.setBackgroundMaterial(material);
+        activeMaterial = material;
+      }
+    }
+    if (macVibrancyAvailable) {
+      const macVibrancy = getMacVibrancy(next.interfaceStyle, true);
+      if (macVibrancy !== activeMacVibrancy) {
+        window.setVibrancy(macVibrancy);
+        activeMacVibrancy = macVibrancy;
+      }
+    }
+  }
+  if (systemBackgroundAvailable) {
+    const reapplyMaterial = () => {
+      if (!window.isDestroyed() && activeMaterial !== 'none') {
+        window.setBackgroundMaterial(activeMaterial);
+      }
+    };
+    window.on('maximize', reapplyMaterial);
+    window.on('unmaximize', reapplyMaterial);
+  }
 
   const { webContents } = window;
   const whisperDirectory = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'whisper');
@@ -298,6 +339,15 @@ app.whenReady().then(async () => {
     assertTrustedSender(event);
     return systemBackgroundAvailable;
   });
+  ipcMain.handle(SUPPORTS_MAC_VIBRANCY_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return macVibrancyAvailable;
+  });
+  const windowBackgroundPreviewSchema = settingsSchema.pick({ interfaceStyle: true, windowBackground: true });
+  ipcMain.handle(PREVIEW_WINDOW_BACKGROUND_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    applyWindowSurface(windowBackgroundPreviewSchema.parse(input));
+  });
   ipcMain.handle(SAVE_SETTINGS_CHANNEL, async (event, input: unknown) => {
     assertTrustedSender(event);
     const saved = await settings.save(input);
@@ -311,12 +361,7 @@ app.whenReady().then(async () => {
     backgroundModels = saved.backgroundModels;
     savedDictation = saved.dictation;
     await dictation.configure(previousDictation, savedDictation);
-    const material = getWindowMaterial(saved, systemBackgroundAvailable);
-    if (material !== activeMaterial && !window.isDestroyed()) {
-      window.setBackgroundColor(material === 'none' ? SOLID_BACKGROUND : '#00000000');
-      window.setBackgroundMaterial(material);
-      activeMaterial = material;
-    }
+    applyWindowSurface(saved);
     return saved;
   });
   const connections = connectionSettings(plusVibe, polza, compatible, id => {

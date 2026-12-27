@@ -36,13 +36,14 @@ interface AppearanceSettingsProps {
   preview: Settings;
   saving: boolean;
   systemBackgroundAvailable: boolean;
+  macVibrancyAvailable?: boolean;
   onPreview: (settings: Settings) => void;
   onSave: (settings: Settings) => Promise<void>;
   onClose: () => void;
 }
 
 export function AppearanceSettings({
-  preview, saving, systemBackgroundAvailable, onPreview, onSave, onClose,
+  preview, saving, systemBackgroundAvailable, macVibrancyAvailable = false, onPreview, onSave, onClose,
 }: AppearanceSettingsProps) {
   const [hex, setHex] = useState(preview.accent);
   const [saveError, setSaveError] = useState(false);
@@ -169,8 +170,10 @@ export function AppearanceSettings({
 
             {preview.interfaceStyle === 'liquid-glass' ? <p>
               {systemBackgroundAvailable
-                ? 'После сохранения включится системный Acrylic: фон за окном будет виден с размытием, если в Windows включены эффекты прозрачности.'
-                : 'Системная прозрачность Acrylic доступна с Windows 11 22H2. На этой системе эффект работает внутри окна.'}
+                ? 'Системный Acrylic размывает фон за окном, если в Windows включены эффекты прозрачности. Ползунок непрозрачности ниже регулирует плотность стекла.'
+                : macVibrancyAvailable
+                ? 'Системный фон macOS мягко просвечивает сквозь окно. Ползунок непрозрачности ниже регулирует плотность стекла.'
+                : 'Системная прозрачность доступна в Windows 11 22H2+ (Acrylic) и macOS. На этой системе эффект стекла работает внутри окна.'}
             </p> : <>
               <label htmlFor="appearance-window-background">Фон окна</label>
               <select
@@ -188,7 +191,7 @@ export function AppearanceSettings({
               </select>
               <p id="window-background-hint">
                 {systemBackgroundAvailable
-                  ? 'Режим фона меняется после сохранения. В Mica боковая панель открыта системному фону, а ползунок меняет непрозрачность рабочей области и элементов. Эффект Mica зависит от настроек Windows.'
+                  ? 'В Mica боковая панель открыта системному фону, а ползунок меняет непрозрачность рабочей области и элементов. Эффект Mica зависит от настроек Windows.'
                   : 'Фон Mica доступен начиная с Windows 11 22H2. Сейчас используется обычный фон.'}
               </p>
             </>}

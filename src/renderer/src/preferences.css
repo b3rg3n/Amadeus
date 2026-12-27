@@ -1,4 +1,4 @@
-/* Only the active panel scrolls. Keep native dialog and tab focus handling. */
+/* Two-column native preferences shell for #settings-dialog; clean single-column fallback for #account-dialog. */
 .settings-dialog[open] {
   display: flex;
   flex-direction: column;
@@ -7,69 +7,205 @@
   overflow: hidden;
   border-radius: 18px;
 }
-.settings-dialog > .settings-header {
-  flex: none;
-  padding: 16px 20px;
+
+.settings-dialog:has(> .settings-shell)[open] {
+  display: block;
+  width: min(860px, calc(100% - 32px));
+  height: min(680px, calc(100% - 48px));
 }
-.settings-dialog > .settings-tabs {
-  flex: none;
-  margin: 0 20px 16px;
+
+.settings-shell {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
 }
-.settings-dialog > :is([role='tabpanel'], .account-scroll) {
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 10px;
+  border-right: 1px solid var(--border);
+  background: rgb(255 255 255 / 2%);
+}
+
+.settings-nav h2 {
+  margin: 0;
+  padding-inline: 10px;
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.settings-tabs button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-body);
+  font-weight: 500;
+  text-align: left;
+}
+
+.settings-tabs button svg {
+  flex: none;
+  opacity: 0.78;
+}
+
+.settings-tabs button:enabled:hover {
+  color: var(--text);
+  background: var(--hover-fill);
+}
+
+.settings-tabs button[aria-selected='true'] {
+  color: var(--text);
+  background: var(--active-fill);
+}
+
+.settings-tabs button[aria-selected='true'] svg {
+  opacity: 1;
+}
+
+.settings-tabs button[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 16px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-dialog .settings-header {
+  flex: none;
+  height: 52px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-dialog .settings-header > button {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.settings-dialog .settings-header > button:enabled:hover {
+  color: var(--text);
+  background: var(--hover-fill);
+}
+
+.settings-content,
+.settings-dialog > .account-scroll {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 20px 20px;
+  padding: 20px 24px 24px;
   scroll-padding: 14px;
   container-type: inline-size;
 }
-.settings-dialog button:not(.interface-style-options button, .accent-palette button) {
+
+.settings-dialog button:not(.interface-style-options button, .accent-palette button, .settings-header > button, .settings-tabs button) {
   border-radius: 9px;
 }
+
+/* Flat hairline-separated sections instead of heavy box-in-box card cages */
 .settings-dialog :is(.pref-group, .settings-api-card, .settings-api-connections) {
   min-width: 0;
   margin: 0;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--background-fill);
+  padding: 0 0 20px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
+
+.settings-content > [role='tabpanel'] > :last-child,
+.settings-dialog .appearance-settings fieldset > section:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
 .settings-dialog :is(section.pref-group, .search-options, .settings-api-card:not(fieldset), .appearance-settings fieldset) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0;
 }
+
 .settings-dialog :is(.account-card, .settings-api-connections fieldset.server-data) {
   padding: 0;
   margin: 0;
-  border: none;
+  border: 0;
   background: transparent;
 }
-/* Card spacing belongs to the stack, independent of each card's margin reset. */
-.settings-dialog { --card-gap: 12px; }
-.settings-dialog > [role='tabpanel']:not([hidden]),
+
+.settings-dialog { --section-gap: 20px; }
+.settings-content > [role='tabpanel']:not([hidden]),
 .settings-dialog .appearance-settings fieldset,
 .settings-dialog .limit-settings {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
-  row-gap: var(--card-gap);
+  row-gap: var(--section-gap);
 }
-.settings-dialog .account-card > * + * { margin-top: var(--card-gap); }
-.settings-dialog .account-card > .pref-group { margin-block: var(--card-gap); }
+
+.settings-dialog .account-card > * + * { margin-top: 14px; }
+.settings-dialog .account-card > .pref-group { margin-block: var(--section-gap); }
+
 .settings-dialog :is(h3, legend:not(.visually-hidden), .whisper-library > summary) {
-  font-weight: 650;
-  font-size: 16px;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: -0.015em;
   margin: 0;
+  color: var(--text);
 }
+
 .settings-dialog :is(.pref-group, .settings-api-card, .settings-api-connections) p,
 .settings-dialog .limit-settings small {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   opacity: 1;
 }
+
 .settings-dialog p[role='alert'] { color: var(--text); font-weight: 600; }
 .settings-dialog .pref-group > button { justify-self: start; }
 .settings-dialog summary { cursor: pointer; padding-block: 4px; font-weight: 550; }
@@ -79,19 +215,21 @@
 .settings-dialog .backup-group p { margin-bottom: 8px; }
 .settings-dialog .whisper-library .dictation-model { margin-top: 12px; }
 
-/* Shared field layout: label above the control, paired fields when space permits. */
+/* Shared field layout */
 .settings-dialog :is(.pref-fields, .dictation-fields) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin: 0;
 }
+
 .settings-dialog :is(.pref-field, .pref-fields label, .search-options > label,
   .connection-editor label, .pref-group > label:not(.limit-field)) {
   display: grid;
   min-width: 0;
   gap: 6px;
 }
+
 .settings-dialog[open] label:has(> input[type='checkbox']) {
   display: flex;
   align-items: flex-start;
@@ -100,6 +238,7 @@
   line-height: 21px;
   cursor: pointer;
 }
+
 .settings-dialog label > input[type='checkbox'] {
   flex: none;
   width: 17px;
@@ -108,37 +247,67 @@
   margin: 2px 0;
   accent-color: var(--accent);
 }
+
 .settings-dialog input:is([type='number'], [type='text'], [type='email'], [type='password'], :not([type])) {
   min-width: 0;
   max-width: 100%;
   min-height: 36px;
   padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
   color: var(--text);
-  background: var(--panel-fill);
+  background: rgb(255 255 255 / 4%);
 }
+
 .number-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .number-control { position: relative; width: 150px; max-width: 100%; }
 .number-control input::-webkit-inner-spin-button,
 .number-control input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .number-field .number-control input[type='number'] {
-  box-sizing: border-box; width: 100%; height: 38px; padding: 4px 40px 4px 10px;
-  font-variant-numeric: tabular-nums; text-align: right;
-  color: var(--text); background: var(--panel-fill); border: 1px solid var(--border); border-radius: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 4px 40px 4px 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text);
+  background: rgb(255 255 255 / 4%);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
 }
+
 .number-actions {
-  position: absolute; inset: 1px 1px 1px auto; width: 30px; display: grid; grid-template-rows: 1fr 1fr;
-  border-left: 1px solid var(--border); border-radius: 0 9px 9px 0; overflow: hidden;
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 30px;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  border-left: 1px solid var(--border);
+  border-radius: 0 8px 8px 0;
+  overflow: hidden;
 }
+
 .number-control .number-actions button {
   box-shadow: none;
-  display: grid; place-items: center; min-height: 0; min-width: 0; height: auto; width: 100%;
-  padding: 0; border: 0; border-radius: 0; color: var(--muted); background: transparent; outline-offset: -2px;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  min-width: 0;
+  height: auto;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+  background: transparent;
+  outline-offset: -2px;
 }
+
 .number-actions button:enabled:hover { background: var(--hover-fill); color: var(--text); }
-.number-actions button:enabled:active { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.number-actions button:enabled:active { background: var(--active-fill); }
+
 @container (max-width: 520px) { .number-control { width: 100%; } }
+
 .settings-dialog .limit-field select { max-width: 55%; }
 .settings-dialog .appearance-settings select { justify-self: stretch; }
 .settings-dialog :is(.limit-actions, .appearance-actions) {
@@ -147,8 +316,24 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  padding-top: 8px;
 }
+
 .settings-dialog :is(.limit-actions, .appearance-actions) button:first-child { margin-right: auto; }
+.settings-dialog .appearance-settings .appearance-actions {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  margin: 12px -24px -24px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  backdrop-filter: blur(18px);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .settings-dialog .appearance-settings .appearance-actions {
+  background: color-mix(in srgb, #11141d 88%, transparent);
+}
 .settings-dialog .search-options h3:not(:first-child) {
   margin-top: 6px;
   border-top: 1px solid var(--border);
@@ -163,10 +348,10 @@
 }
 .settings-api-connections .integration-toolbar input.connection-search { flex: 1 1 210px; min-width: 0; margin: 0; }
 .settings-api-connections .integration-toolbar select { width: auto; max-width: 100%; margin: 0; }
-.settings-api-connections .integration-filters button { margin: 0; font-size: 12px; border-radius: 18px; padding: 6px 12px; }
+.settings-api-connections .integration-filters button { margin: 0; font-size: var(--text-sm); border-radius: 999px; padding: 5px 12px; }
 .settings-api-connections .integration-filters button[aria-pressed=true] {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 18%, var(--background-fill));
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-1));
 }
 .settings-api-connections details.integration-add { border-style: dashed; }
 .settings-api-connections details.integration-card[hidden] { display: none; }
@@ -180,27 +365,27 @@
 .integration-card > summary::after { content: '›'; color: var(--muted); font-size: 20px; }
 .integration-card[open] > summary::after { transform: rotate(90deg); }
 .settings-api-connections .integration-card .connection-status { margin-left: 0; }
-.integration-badge { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: white; font: bold 13px system-ui; }
+.integration-badge { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: white; font: bold 13px var(--font-sans); }
 .settings-api-connections .connection-search {
   box-sizing: border-box;
   width: 100%;
   margin: 10px 0 0;
   padding: 9px 12px;
   color: inherit;
-  background: var(--background-fill);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: rgb(255 255 255 / 4%);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
 }
 .settings-api-connections .connection-editor,
 .settings-api-connections .connection-editor article {
-  margin-top: var(--card-gap);
+  margin-top: var(--card-gap, 10px);
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--text) 4%, var(--background-fill));
+  background: rgb(255 255 255 / 3%);
   overflow-wrap: anywhere;
 }
-.settings-api-connections .connection-editor:not([open]):hover { border-color: var(--muted); }
+.settings-api-connections .connection-editor:not([open]):hover { border-color: var(--border-strong); }
 .settings-api-connections .connection-editor article { background: var(--hover-fill); }
 .settings-api-connections summary { cursor: pointer; }
 .settings-api-connections .connection-editor > summary { padding: 12px 14px; margin: -12px -14px; }
@@ -208,7 +393,7 @@
 .settings-api-connections .connection-status {
   display: block;
   margin: 4px 0 0 16px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--muted);
 }
@@ -217,12 +402,62 @@
 .settings-api-connections :is(.cloud-tools, .connection-backups) { margin-top: 10px; }
 .settings-api-connections :is(.cloud-tools, .connection-backups)[open] > summary { margin-bottom: 8px; }
 .settings-dialog .connection-editor .compatible-fields { margin-block: 8px; }
+
+.app-shell[data-interface-style='liquid-glass'] .settings-nav {
+  background: rgb(255 255 255 / 2.5%);
+}
+
 @container (max-width: 520px) {
   .settings-dialog :is(.pref-fields, .dictation-fields) { grid-template-columns: minmax(0, 1fr); }
   .settings-dialog .limit-field { flex-direction: column; align-items: stretch; gap: 4px; }
   .settings-dialog .limit-field :is(select, input) { width: 100%; max-width: 100%; text-align: left; }
 }
+
+@media (max-width: 640px) {
+  .settings-dialog:has(> .settings-shell)[open] {
+    height: min(90dvh, 720px);
+  }
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px 8px;
+    gap: 8px;
+  }
+  .settings-nav h2 {
+    padding-inline: 2px;
+  }
+  .settings-tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .settings-tabs button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .settings-tabs button[aria-selected='true']::before {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    height: 2px;
+    transform: none;
+  }
+}
+
 @media (max-height: 480px) {
-  .settings-dialog[open] { display: block; overflow: auto; }
-  .settings-dialog > :is([role='tabpanel'], .account-scroll) { overflow: visible; }
+  .settings-dialog[open],
+  .settings-dialog:has(> .settings-shell)[open] {
+    height: auto;
+    display: block;
+    overflow: auto;
+  }
+  .settings-shell { height: auto; }
+  .settings-content,
+  .settings-dialog > .account-scroll { overflow: visible; }
 }

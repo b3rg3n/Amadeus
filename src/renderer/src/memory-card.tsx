@@ -23,11 +23,15 @@ function Card({ item, close }: { item: Suggestion; close: () => void }) {
     } catch { setError('Ошибка связи с приложением.'); }
     finally { setBusy(false); }
   }
-  return <section aria-live="polite" style={{ overflow: 'auto', overflowWrap: 'anywhere', maxHeight: '20vh', paddingBottom: 8 }}>
-    <b>{item.previous === undefined ? 'Запомнить?' : 'Обновить память?'}</b> {item.key}: {' '}
-    {item.previous !== undefined && <><s>{item.previous}</s> → </>}{item.value}{' '}
-    <button type="button" disabled={busy} onClick={() => void remember()}>Запомнить</button>{' '}
-    <button type="button" disabled={busy} onClick={close}>Игнорировать</button>
-    {error && <p role="alert">{error}</p>}
+  return <section className="composer-banner memory-card" aria-live="polite">
+    <div className="composer-banner-text">
+      <b>{item.previous === undefined ? 'Запомнить?' : 'Обновить память?'}</b> {item.key}:{' '}
+      {item.previous !== undefined && <><s>{item.previous}</s> → </>}{item.value}
+      {error && <p role="alert">{error}</p>}
+    </div>
+    <div className="composer-banner-actions">
+      <button type="button" disabled={busy} onClick={() => void remember()}>Запомнить</button>
+      <button type="button" disabled={busy} onClick={close}>Игнорировать</button>
+    </div>
   </section>;
 }

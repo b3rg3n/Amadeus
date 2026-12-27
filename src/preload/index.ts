@@ -41,6 +41,8 @@ import {
   NATIVE_DIALOG_CHANNEL,
   SAVE_SETTINGS_CHANNEL,
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
+  SUPPORTS_MAC_VIBRANCY_CHANNEL,
+  PREVIEW_WINDOW_BACKGROUND_CHANNEL,
   type AmadeusApi,
 } from '../shared/amadeus';
 import type { ChatEvent } from '../shared/chat';
@@ -61,6 +63,8 @@ const amadeus: AmadeusApi = {
   loadSettings: () => ipcRenderer.invoke(LOAD_SETTINGS_CHANNEL),
   saveSettings: (settings) => ipcRenderer.invoke(SAVE_SETTINGS_CHANNEL, settings),
   supportsSystemBackground: () => ipcRenderer.invoke(SUPPORTS_SYSTEM_BACKGROUND_CHANNEL),
+  supportsMacVibrancy: () => ipcRenderer.invoke(SUPPORTS_MAC_VIBRANCY_CHANNEL),
+  previewWindowBackground: (input) => ipcRenderer.invoke(PREVIEW_WINDOW_BACKGROUND_CHANNEL, input),
   connections: () => ipcRenderer.invoke(CONNECTIONS_CHANNEL),
   saveConnection: change => ipcRenderer.invoke(SAVE_CONNECTION_CHANNEL, change),
   providerModels: id => ipcRenderer.invoke(PROVIDER_MODELS_CHANNEL, id),

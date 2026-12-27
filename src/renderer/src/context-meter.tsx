@@ -53,7 +53,7 @@ export function ContextMeter({ fullHistory, sharedHistory, turns, modelId, provi
     </svg>;
   }
   return <>
-    <button className="attach-button context-meter" type="button" title={title} aria-label={title} aria-haspopup="dialog" onClick={() => setOpen(true)}>{ring(36)}</button>
+    <button className="attach-button context-meter" type="button" title={title} aria-label={title} aria-haspopup="dialog" onClick={() => setOpen(true)}>{ring(28)}</button>
     <Dialog id="context-dialog" className="context-dialog" labelledBy="context-title" open={open} onCancel={() => setOpen(false)}>
       <header><h2 id="context-title">Окно контекста</h2><button type="button" aria-label="Закрыть" onClick={() => setOpen(false)}>×</button></header>
       <div className="context-summary">{ring(86)}<div><strong>{modelId || 'Модель не выбрана'}</strong><br />{estimate}{format(used)} {limit ? `из ${format(limit)} токенов` : 'токенов · лимит неизвестен'}</div></div>

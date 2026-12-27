@@ -131,41 +131,53 @@ export const SessionFeed = memo(function SessionFeed({ user, systemName, session
     <div className="feed-region">
       <section ref={feedRef} className="message-feed" aria-label="Лента сообщений" tabIndex={0}>
         <div ref={contentRef} className="feed-content">
-          {!session?.turns.length && <p className="empty-feed">
-            {!ready ? 'Загрузка истории…' : session ? 'Выберите модель и напишите сообщение.' : 'Создайте сессию в этом проекте.'}
-          </p>}
+          {!session?.turns.length && (
+            <div className="empty-stage">
+              <img className="empty-stage-mark" src={kurisu} alt="" />
+              <h2>{!ready ? 'Загрузка…' : 'Amadeus'}</h2>
+              {(!ready || !session) && (
+                <p>{!ready ? 'Подготавливаем историю чатов.' : 'Создайте новый чат на боковой панели.'}</p>
+              )}
+            </div>
+          )}
           {session?.turns.map((turn) => (
             <div className="chat-turn" key={turn.runId}>
-              <article className="message">
-                <h2 className="message-author user-author">
-                  <bdi>{author.name}</bdi>{photo
+              <article className="message turn-row message-user-turn" aria-label={author.name}>
+                <div className="turn-avatar" title={author.name}>
+                  {photo
                     ? <span className="account-avatar" aria-hidden="true"><img src={photo} alt="" draggable={false} /></span>
                     : <Avatar user={author} />}
-                </h2>
-                <div className="message-user">
-                  {!turn.prompt.trim() && !turn.attachments?.length && <small>Вложение недоступно</small>}
-                  {turn.prompt.trim() && <p className="chat-text">{turn.prompt}</p>}
-                  {!!turn.attachments?.length && <AttachmentList files={turn.attachments}
-                    onDownload={onDownloadAttachment && session ? (mediaId) => onDownloadAttachment(session.id, turn.runId, mediaId) : undefined} />}
+                </div>
+                <div className="turn-body">
+                  <div className="message-user">
+                    {!turn.prompt.trim() && !turn.attachments?.length && <small>Вложение недоступно</small>}
+                    {turn.prompt.trim() && <p className="chat-text">{turn.prompt}</p>}
+                    {!!turn.attachments?.length && <AttachmentList files={turn.attachments}
+                      onDownload={onDownloadAttachment && session ? (mediaId) => onDownloadAttachment(session.id, turn.runId, mediaId) : undefined} />}
+                  </div>
                 </div>
               </article>
-              <article className="message message-assistant">
-                <h2 className="message-author"><img className="message-mark" src={kurisu} alt="" /> Amadeus</h2>
-                <div className="assistant-bubble">
-                {turn.cloudJournal && !turn.activity?.length && <CloudLog turn={turn} />}
-                <TurnTimeline turn={turn} stream={stream?.runId === turn.runId ? stream : undefined} reviewing={pendingEdit?.runId === turn.runId} />
-                {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
-                {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
-                  ? <EditPreviewCard key={pendingEdit.preview.proposalId} preview={pendingEdit.preview} onDecision={(decision) => onEditDecision(pendingEdit, decision)} />
-                  : null}
-                {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
-                {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
-                {turn.status === 'interrupted' && <p role="status">Ответ прерван.</p>}
-                {turn.status === 'error' && !turn.error && <p role="alert">Ошибка генерации.</p>}
-                {turn.error === 'timeout' ? <p role="alert">
-                  Провайдер не ответил вовремя. {turn.answer ? 'Часть ответа осталась в чате. Можно попросить продолжить.' : 'Ответ не получен.'}
-                  {turn.mode === 'agent' && ' Перед повтором проверь журнал: часть действий могла выполниться.'}
-                </p> : turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
+              <article className="message turn-row message-assistant" aria-label="Amadeus">
+                <div className="turn-avatar">
+                  <img className="message-mark" src={kurisu} alt="" />
+                </div>
+                <div className="turn-body">
+                  <div className="assistant-bubble">
+                  {turn.cloudJournal && !turn.activity?.length && <CloudLog turn={turn} />}
+                  <TurnTimeline turn={turn} stream={stream?.runId === turn.runId ? stream : undefined} reviewing={pendingEdit?.runId === turn.runId} />
+                  {editOutcome?.runId === turn.runId && <p role="status">{editMessages[editOutcome.outcome]}: <code>{editOutcome.path}</code>.</p>}
+                  {pendingEdit?.sessionId === session.id && pendingEdit.runId === turn.runId
+                    ? <EditPreviewCard key={pendingEdit.preview.proposalId} preview={pendingEdit.preview} onDecision={(decision) => onEditDecision(pendingEdit, decision)} />
+                    : null}
+                  {turn.status === 'done' && !turn.answer && <p role="status">Модель не вернула текст.</p>}
+                  {turn.status === 'cancelled' && <p role="status">Ответ остановлен.</p>}
+                  {turn.status === 'interrupted' && <p role="status">Ответ прерван.</p>}
+                  {turn.status === 'error' && !turn.error && <p role="alert">Ошибка генерации.</p>}
+                  {turn.error === 'timeout' ? <p role="alert">
+                    Провайдер не ответил вовремя. {turn.answer ? 'Часть ответа осталась в чате. Можно попросить продолжить.' : 'Ответ не получен.'}
+                    {turn.mode === 'agent' && ' Перед повтором проверь журнал: часть действий могла выполниться.'}
+                  </p> : turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
+                  </div>
                 </div>
               </article>
             </div>
