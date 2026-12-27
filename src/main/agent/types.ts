@@ -7,6 +7,7 @@ import type { runProjectCommand, runSystemCommand } from '../system-command';
 import type { EditReview } from './edit-review';
 
 export type ActiveRun = {
+  desktop?: import('./desktop').Desktop;
   logOffset: number;
   ids: RunIdentity;
   controller: AbortController;

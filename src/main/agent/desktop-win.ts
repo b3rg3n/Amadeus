@@ -14,6 +14,7 @@ public static class Pointer {
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+ [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint flags);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
 }
@@ -36,23 +37,9 @@ function run(script: string, signal: AbortSignal, input = ''): Promise<string> {
   });
 }
 
-export async function capture(signal: AbortSignal): Promise<Frame> {
-  const { nativeImage } = await import('electron');
-  const png = await run(`
-$m=[IO.MemoryStream]::new()
-$bmp.Save($m,[Drawing.Imaging.ImageFormat]::Png)
-[Console]::Write([Convert]::ToBase64String($m.ToArray()))`, signal);
-  const full = nativeImage.createFromBuffer(Buffer.from(png,'base64'));
-  if (full.isEmpty()) throw new Error('Capture failed');
-  const size = full.getSize();
-  const scale = Math.min(1,1600/size.width,1200/size.height);
-  const image = full.resize({width:Math.round(size.width*scale),height:Math.round(size.height*scale)});
-  return { ...image.getSize(), original:size, png, url:'data:image/jpeg;base64,' + image.toJPEG(85).toString('base64') };
-}
-
-export async function click(frame: Frame, point: Point, signal: AbortSignal) {
+export async function click(frame: Frame, point: Point, signal: AbortSignal, mainHandle=0) {
   const {x,y} = point;
-  if (![x,y].every(Number.isSafeInteger)) throw new Error('Invalid coordinates');
+  if (![x,y,mainHandle].every(Number.isSafeInteger)) throw new Error('Invalid coordinates');
   const result = await run(`
 $x=${x}; $y=${y}
 $m=[IO.MemoryStream]::new([Convert]::FromBase64String([Console]::In.ReadToEnd()))
@@ -67,7 +54,7 @@ $p=[Drawing.Point]::new($x,$y)
 $h=[Pointer]::WindowFromPoint($p)
 [uint32]$owner=0
 [void][Pointer]::GetWindowThreadProcessId($h,[ref]$owner)
-if (!$owner -or $owner -eq ${process.pid} -or [Windows.Forms.Control]::ModifierKeys -ne 0 -or [Windows.Forms.Control]::MouseButtons -ne 0) {exit 0}
+if (!$owner -or ($owner -eq ${process.pid} -and [Pointer]::GetAncestor($h,2).ToInt64() -ne ${mainHandle}) -or [Windows.Forms.Control]::ModifierKeys -ne 0 -or [Windows.Forms.Control]::MouseButtons -ne 0) {exit 0}
 if (![Pointer]::SetCursorPos($x,$y) -or [Pointer]::WindowFromPoint($p) -ne $h -or [Windows.Forms.Cursor]::Position -ne $p) {exit 0}
 [Pointer]::mouse_event(6,0,0,0,[UIntPtr]::Zero)
 [Console]::Write('ok')`, signal, frame.png);

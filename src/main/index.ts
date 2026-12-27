@@ -819,7 +819,7 @@ app.whenReady().then(async () => {
             options: generationOptions?.[generationKey(providerId, modelId)],
             accountPrompt: account.prompt(mode),
           };
-          chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start(modelRequest, { ...connection, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});

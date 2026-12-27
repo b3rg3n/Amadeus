@@ -319,16 +319,24 @@ function App() {
     setSessionAction({ action, id, cloud: cloud.linked(projectSessions.find(s => s.id === id)) });
   }
 
-  const [computerUse, setComputerUse] = useState(false);
-  useEffect(() => setComputerUse(false), [session?.id, mode, providerId, modelId]);
+  const [computerUse, setComputerUse] = useState<'off'|'once'|'session'>('off');
+  useEffect(() => setComputerUse('off'), [session?.id, mode, providerId, modelId, activeProfile?.baseURL, activeOwner]);
+  useEffect(() => window.amadeus.onChatEvent(event => {
+    if (event.type === 'cancelled' || event.type === 'error') setComputerUse('off');
+  }), []);
+  function chooseComputerUse(value:string) {
+    if (value === 'off') return setComputerUse('off');
+    if (value !== 'once' && value !== 'session') return;
+    if (window.confirm(`Включить Computer Use ${value === 'once' ? 'на следующий запрос' : 'на все запросы до выхода из этого чата'}?\n\n${activeProfile?.name} · ${modelId}\n${activeProfile?.baseURL || ''}\nВо время задачи модель получает кадры всего основного экрана, включая личные данные, и может нажимать кнопки без подтверждения. Ошибочные клики могут изменить или удалить данные. Закройте конфиденциальные окна.\n\nСтоп в плавающей панели остановит задачу и отключит доступ.`)) setComputerUse(value);
+  }
 
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
       void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, supportsWebSearch(mode) ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
-        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine], computerUse && mode === 'agent').then((sent) => {
+        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine], computerUse !== 'off' && mode === 'agent').then((sent) => {
         if (!sent) return;
-        setComputerUse(false);
+        if (computerUse === 'once') setComputerUse('off');
         drafts.sent(session.id, draft);
         attachments.remove(files);
       });
@@ -773,6 +781,10 @@ function App() {
           onDownloadAttachment={downloadForOwner} />
 
         <footer ref={composerDockRef} className="composer-dock">
+          {computerUse !== 'off' && !history.runningId && <div className="composer-banner">
+            Computer Use · {computerUse === 'once' ? 'следующий запрос' : 'весь сеанс'} · автоклики
+            <button type="button" onClick={()=>setComputerUse('off')}>Отключить</button>
+          </div>}
           {project?.path && project.memory?.enabled && !history.runningId && !history.busy && lastAgent?.mode === 'agent' && lastAgent.status === 'done' && dismissed !== lastAgent.runId && !localStorage.getItem(`summary-skip:${project.id}:${lastAgent.runId}`) && <div className="composer-banner">
             <span className="composer-banner-text">Обновить память проекта?</span>
             <div className="composer-banner-actions">
@@ -841,7 +853,7 @@ function App() {
               /> : <span className="composer-no-provider">{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
               {((mode === 'agent') || (settings && providerId && modelId.trim())) && (() => {
                 const activeGeneration = settings?.generation?.[optionsKey];
-                const hasCustomTune = Boolean(computerUse || (mode === 'agent' && autoApproval !== 'ask')
+                const hasCustomTune = Boolean(computerUse !== 'off' || (mode === 'agent' && autoApproval !== 'ask')
                   || activeGeneration?.temperature !== undefined
                   || activeGeneration?.reasoning_effort);
                 return <>
@@ -861,11 +873,16 @@ function App() {
                     <span className="tune-title">Параметры</span>
                     {mode === 'agent' && navigator.userAgent.includes('Windows') && (
                       <label className="tune-row">
-                        <span><input type="checkbox" checked={computerUse} disabled={Boolean(history.runningId)} onChange={e => setComputerUse(e.currentTarget.checked)} /> Computer Use · одна задача</span>
-                        <small>Только основной экран и левый клик. Подтверждайте отправку каждого снимка модели и каждый клик. Нужна модель с поддержкой изображений и инструментов.</small>
+                        <span>Computer Use</span>
+                        <select value={computerUse} disabled={Boolean(history.runningId)} onChange={e=>chooseComputerUse(e.currentTarget.value)}>
+                          <option value="off">Выключено</option>
+                          <option value="once">Один запрос</option>
+                          <option value="session">Весь сеанс чата</option>
+                        </select>
+                        <small>Трансляция основного экрана и левый клик. Автоапрув всех экранных действий. Нужны зрение и инструменты.</small>
                       </label>
                     )}
-                    {mode === 'agent' && !computerUse && (
+                    {mode === 'agent' && computerUse === 'off' && (
                       <label className="tune-row">
                         <span>Автоапрув</span>
                         <select aria-label="Автоапрув" title="Автоапрув" value={autoApproval} disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
