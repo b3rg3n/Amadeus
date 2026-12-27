@@ -19,7 +19,7 @@ export class ToolContext {
 
   add(name: string, message: ChatCompletionToolMessageParam, round: number) {
     if (typeof message.content !== 'string' || message.content.length < 512) return;
-    if (!['run_terminal', 'read_file', 'list_files', 'search_text', 'web_fetch'].includes(name)) return;
+    if (!['run_terminal', 'read_file', 'read_skill', 'list_files', 'search_text', 'web_fetch'].includes(name)) return;
     const result = JSON.parse(message.content);
     if (!result || result.error || result.status === 'rejected') return;
     if (name === 'run_terminal') {
@@ -44,11 +44,13 @@ export class ToolContext {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const entry = this.entries[i];
       const { message, name } = entry;
-      if (name === 'read_file' && typeof message.content === 'string') {
+      if ((name === 'read_file' || name === 'read_skill') && typeof message.content === 'string') {
         const later = seen.get(message.content);
         if (later) {
-          const { path, startLine, endLine } = JSON.parse(message.content);
-          const ref = JSON.stringify({ path, startLine, endLine, identicalToLaterRead: later });
+          const { path, startLine, endLine, skill_id } = JSON.parse(message.content);
+          const ref = name === 'read_skill'
+            ? JSON.stringify({ skill_id, path, identicalToLaterRead: later })
+            : JSON.stringify({ path, startLine, endLine, identicalToLaterRead: later });
           if (Buffer.byteLength(ref) < entry.bytes) {
             message.content = ref;
             this.saved += entry.bytes - Buffer.byteLength(ref);

@@ -13,6 +13,7 @@ export type ActiveRun = {
   mode: ChatMode;
   plainChat: boolean;
   projectTools?: ProjectTools;
+  skillsReader?: import('../skills-store').SkillsReader;
   search: SearchStrategy;
   searchLimits: import('../../shared/search-settings').SearchLimits;
   searchesUsed: number;

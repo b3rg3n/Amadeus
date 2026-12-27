@@ -707,3 +707,33 @@ it.each([['length', 'output-limit'], ['content_filter', 'content-filter']] as co
     expect(execute).not.toHaveBeenCalled();
     expect(fetchRequest).toHaveBeenCalledOnce();
   });
+
+it('передаёт accountPrompt + skillsPrompt, выполняет read_skill и дедуплицирует повторное чтение', async () => {
+  const longText = 'S'.repeat(800);
+  const callSkill = (id: string) => stream({ finish_reason: 'tool_calls', delta: { tool_calls: [
+    { index: 0, id, type: 'function', function: { name: 'read_skill', arguments: '{"skill_id":"deep-research"}' } },
+  ] } });
+  const http = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(callSkill('s1'))
+    .mockResolvedValueOnce(callSkill('s2'))
+    .mockResolvedValueOnce(stream({ delta: { content: 'Готово' }, finish_reason: 'stop' }));
+  const reader = vi.fn(async (skillId: string) => ({ skill_id: skillId, name: 'Deep Research', text: longText }));
+  const { input, events, runner } = fixture(http);
+  runner.start(
+    { ...input, accountPrompt: 'Account brief', skillsPrompt: '<available_skills>- deep-research</available_skills>' },
+    fixtureConnection, 'agent', new ProjectTools('fixture'), false, 'ask', undefined, false, reader,
+  );
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(reader).toHaveBeenCalledTimes(2);
+  const firstBody = JSON.parse(String(http.mock.calls[0][1]?.body));
+  expect(firstBody.messages[0]).toEqual({
+    role: 'system',
+    content: 'Account brief\n\n<available_skills>- deep-research</available_skills>',
+  });
+  expect(firstBody.tools.some((t: { function: { name: string } }) => t.function.name === 'read_skill')).toBe(true);
+  const thirdBody = String(http.mock.calls[2][1]?.body);
+  expect(thirdBody.split(longText)).toHaveLength(2);
+  const toolMessages = JSON.parse(thirdBody).messages.filter((m: { role: string }) => m.role === 'tool');
+  expect(JSON.parse(toolMessages[0].content)).toMatchObject({ skill_id: 'deep-research', identicalToLaterRead: 's2' });
+  expect(events.some((e) => e.type === 'activity' && e.activity.text.includes('read_skill · Скилл загружен'))).toBe(true);
+});

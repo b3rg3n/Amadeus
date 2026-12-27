@@ -44,12 +44,16 @@ import { useAttachments } from './use-attachments';
 import { AttachmentList } from './attachment-list';
 import { useDictation } from './use-dictation';
 import { DictationPanel, DictationStatistics } from './dictation-settings';
+import { SkillsMarketplace } from './skills-marketplace';
+import { ComposerSkillsPopover, PinnedSkillChips, SkillSlashMenu, matchingSlashSkills } from './composer-skills';
+import type { SkillsSnapshot } from '../../shared/skills';
 import './styles.css';
 import './preferences.css';
 
 const settingsTabs = [
   { id: 'appearance', label: 'Внешний вид' },
   { id: 'api', label: 'API и модели' },
+  { id: 'skills', label: 'Скиллы' },
   { id: 'dictation', label: 'Диктовка' },
   { id: 'search', label: 'Веб-поиск' },
   { id: 'advanced', label: 'Дополнительно' },
@@ -59,6 +63,7 @@ function settingsTabIcon(id: (typeof settingsTabs)[number]['id']) {
   const props = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
   if (id === 'appearance') return <svg {...props}><circle cx="12" cy="12" r="9" /><path d="M12 3v18M12 7a5 5 0 0 1 0 10" /></svg>;
   if (id === 'api') return <svg {...props}><path d="M15 7a4 4 0 0 1 4 4c0 2.5-2 4-4 4H9l-4 4v-4a4 4 0 0 1 4-4" /><circle cx="11" cy="7" r="2" /><path d="m13 5 2-2m0 4 2-2" /></svg>;
+  if (id === 'skills') return <svg {...props}><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z" /><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></svg>;
   if (id === 'dictation') return <svg {...props}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6" /></svg>;
   if (id === 'search') return <svg {...props}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
   return <svg {...props}><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4" /></svg>;
@@ -143,6 +148,12 @@ function App() {
   const [providerError, setProviderError] = useState('');
   const [modelCatalog, setCatalog] = useState<ModelCatalogResult>();
   const [modelRefresh, setModelRefresh] = useState(0);
+  const [skillsSnapshot, setSkillsSnapshot] = useState<SkillsSnapshot | null>(null);
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [skillsError, setSkillsError] = useState('');
+  const [pinnedBySession, setPinnedBySession] = useState<Record<string, string[]>>({});
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
   const [projectAction, setProjectAction] = useState<{ id: string; action: 'memory' | 'hide' }>();
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string; cloud?: import('./session-dialog').CloudTitle }>();
   const history = useWorkspace();
@@ -318,11 +329,81 @@ function App() {
     setSessionAction({ action, id, cloud: cloud.linked(projectSessions.find(s => s.id === id)) });
   }
 
+  async function refreshSkills() {
+    setSkillsLoading(true);
+    setSkillsError('');
+    try {
+      setSkillsSnapshot(await window.amadeus.skillsList());
+    } catch {
+      setSkillsError('Не удалось загрузить список скиллов.');
+    } finally {
+      setSkillsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshSkills();
+  }, [project?.id, settings?.projectRulesEnabled]);
+
+  const effectivePinnedSkills = useMemo(() => {
+    if (!session) return [];
+    const ids = pinnedBySession[session.id] ?? [];
+    if (!skillsSnapshot) return [];
+    return ids.filter((id) => skillsSnapshot.skills.some((skill) => skill.id === id && skill.installed && skill.enabled));
+  }, [session, pinnedBySession, skillsSnapshot]);
+
+  const slashMatches = useMemo(() => (
+    slashDismissed || !skillsSnapshot ? [] : matchingSlashSkills(draft, skillsSnapshot.skills)
+  ), [draft, slashDismissed, skillsSnapshot]);
+
+  useEffect(() => {
+    setSlashIndex(0);
+    if (!draft.startsWith('/')) setSlashDismissed(false);
+  }, [draft]);
+
+  function selectSlashSkill(id: string) {
+    setDraft(`/${id} `);
+    setSlashDismissed(true);
+    messageInput.current?.focus();
+  }
+
+  function togglePinSkill(id: string) {
+    if (!session) return;
+    setPinnedBySession((current) => {
+      const list = current[session.id] ?? [];
+      if (list.includes(id)) return { ...current, [session.id]: list.filter((item) => item !== id) };
+      if (list.length >= 5) return current;
+      return { ...current, [session.id]: [...list, id] };
+    });
+  }
+
+  async function toggleProjectRules(enabled: boolean) {
+    if (!settings) return;
+    setSaving(true);
+    setSkillsError('');
+    try {
+      const saved = await persistSettings({ ...settings, projectRulesEnabled: enabled });
+      setSettings(saved);
+      setPreview((current) => ({ ...current, projectRulesEnabled: saved.projectRulesEnabled }));
+    } catch {
+      setSkillsError('Не удалось сохранить настройку правил проекта.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openSkillsMarketplace() {
+    setPreview(settings ?? DEFAULT_SETTINGS);
+    setSettingsTab('skills');
+    setSettingsOpen(true);
+    void refreshSkills();
+  }
+
   function sendMessage() {
     if (canSend && session) {
       const files = attachments.files;
       void history.send(session.id, providerId, modelId.trim(), draft, mode, files.length ? files : undefined, supportsWebSearch(mode) ? allowedSearch(searchSettings, activeProfile) : undefined, autoApproval, settings?.sharedHistory,
-        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine]).then((sent) => {
+        searchSettings.engine === 'off' ? undefined : searchSettings.limits[searchSettings.engine], effectivePinnedSkills).then((sent) => {
         if (!sent) return;
         drafts.sent(session.id, draft);
         attachments.remove(files);
@@ -772,18 +853,59 @@ function App() {
           </div>}
           {smartOwner && <MemoryCards key={smartOwner} owner={smartOwner} sessionId={mode === 'chat' ? session?.id : undefined} />}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
+            {session && slashMatches.length > 0 && (
+              <SkillSlashMenu
+                items={slashMatches}
+                activeIndex={Math.min(slashIndex, slashMatches.length - 1)}
+                onHover={setSlashIndex}
+                onSelect={(skill) => selectSlashSkill(skill.id)}
+              />
+            )}
             <div className="composer-body">
+            {session && effectivePinnedSkills.length > 0 && (
+              <PinnedSkillChips
+                skills={skillsSnapshot?.skills ?? []}
+                pinnedIds={effectivePinnedSkills}
+                onUnpin={togglePinSkill}
+              />
+            )}
             <label className="visually-hidden" htmlFor="message">Сообщение</label>
             <textarea
               ref={messageInput}
               id="message"
               data-session-id={session?.id}
               rows={1}
-              placeholder="Напишите сообщение…"
+              placeholder="Напишите сообщение… (или / для скилла)"
               value={draft}
               disabled={!session}
-              onChange={(event) => setDraft(event.currentTarget.value)}
+              onChange={(event) => {
+                setSlashDismissed(false);
+                setDraft(event.currentTarget.value);
+              }}
               onKeyDown={(event) => {
+                if (slashMatches.length > 0 && !event.nativeEvent.isComposing) {
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    setSlashIndex((i) => (i + 1) % slashMatches.length);
+                    return;
+                  }
+                  if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+                    return;
+                  }
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setSlashDismissed(true);
+                    return;
+                  }
+                  if ((event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) && !event.repeat) {
+                    event.preventDefault();
+                    const picked = slashMatches[Math.min(slashIndex, slashMatches.length - 1)];
+                    if (picked) selectSlashSkill(picked.id);
+                    return;
+                  }
+                }
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
                 event.preventDefault();
                 if (!event.repeat) sendMessage();
@@ -829,6 +951,22 @@ function App() {
                 onCatalogChange={setCatalog}
                 disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
               /> : <span className="composer-no-provider">{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
+              <ComposerSkillsPopover
+                snapshot={skillsSnapshot}
+                pinnedIds={effectivePinnedSkills}
+                projectRulesEnabled={settings?.projectRulesEnabled ?? true}
+                disabled={Boolean(history.runningId)}
+                onToggleSkill={async (id, enabled) => {
+                  try {
+                    setSkillsSnapshot(await window.amadeus.skillsToggle({ id, enabled }));
+                  } catch {
+                    setSkillsError('Не удалось переключить скилл.');
+                  }
+                }}
+                onTogglePin={togglePinSkill}
+                onToggleProjectRules={toggleProjectRules}
+                onOpenMarketplace={openSkillsMarketplace}
+              />
               {((mode === 'agent') || (settings && providerId && modelId.trim())) && (() => {
                 const activeGeneration = settings?.generation?.[optionsKey];
                 const hasCustomTune = Boolean((mode === 'agent' && autoApproval !== 'ask')
@@ -1030,6 +1168,17 @@ function App() {
               </section>
               <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>
                 <SearchSettings rows={connections} value={searchSettings} change={setSearchSettings} disabled={apiDisabled} />
+              </section>
+              <section id="settings-panel-skills" role="tabpanel" aria-labelledby="settings-tab-skills" hidden={settingsTab !== 'skills'}>
+                <SkillsMarketplace
+                  snapshot={skillsSnapshot}
+                  loading={skillsLoading}
+                  error={skillsError}
+                  projectRulesEnabled={settings?.projectRulesEnabled ?? true}
+                  onToggleProjectRules={toggleProjectRules}
+                  onSnapshot={setSkillsSnapshot}
+                  onRefresh={refreshSkills}
+                />
               </section>
               <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
                 <div className="settings-api-card">

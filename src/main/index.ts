@@ -60,6 +60,15 @@ import {
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
   SUPPORTS_MAC_VIBRANCY_CHANNEL,
   PREVIEW_WINDOW_BACKGROUND_CHANNEL,
+  SKILLS_LIST_CHANNEL,
+  SKILLS_READ_CHANNEL,
+  SKILLS_INSTALL_CHANNEL,
+  SKILLS_UNINSTALL_CHANNEL,
+  SKILLS_TOGGLE_CHANNEL,
+  SKILLS_SAVE_CUSTOM_CHANNEL,
+  SKILLS_PREVIEW_IMPORT_FILE_CHANNEL,
+  SKILLS_PREVIEW_IMPORT_URL_CHANNEL,
+  SKILLS_CONFIRM_IMPORT_CHANNEL,
 } from '../shared/amadeus';
 import { runIdentitySchema } from '../shared/chat';
 import { usesProjectTools } from '../shared/chat-mode';
@@ -90,6 +99,8 @@ import { serviceLabel, type CloudService } from '../shared/account-data';
 import { connectionSettings, endpointService } from './providers/connections';
 import { OpenAIProfiles } from './openai-profiles';
 import { CompatibleProfileStore } from './compatible-profile-store';
+import { SkillsStore } from './skills-store';
+import { confirmImportInputSchema, customSkillInputSchema, importUrlInputSchema, skillIdSchema, toggleSkillInputSchema } from '../shared/skills';
 
 const SOLID_BACKGROUND = '#0a0b0d';
 
@@ -132,6 +143,7 @@ app.whenReady().then(async () => {
   let activeMacVibrancy = getMacVibrancy(initialSettings.interfaceStyle, macVibrancyAvailable);
   let fullHistory = 'fullHistory' in initialSettings ? initialSettings.fullHistory : undefined;
   let aiTitles: boolean = initialSettings.aiTitles;
+  let projectRulesEnabled: boolean = initialSettings.projectRulesEnabled;
   let sharedHistory = initialSettings.sharedHistory;
   let savedLimits = initialSettings.limits;
   let generationOptions = 'generation' in initialSettings ? initialSettings.generation : undefined;
@@ -228,6 +240,7 @@ app.whenReady().then(async () => {
   }
 
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
+  const skillsStore = new SkillsStore(app.getPath('userData'), join(app.getAppPath(), 'skills-catalog'));
   async function keyTarget(service: CloudService) {
     const label = serviceLabel(service);
     const extra = extras.find(x => x.slot === service);
@@ -355,6 +368,7 @@ app.whenReady().then(async () => {
     const previousDictation = savedDictation;
     fullHistory = saved.fullHistory;
     aiTitles = saved.aiTitles;
+    projectRulesEnabled = saved.projectRulesEnabled;
     sharedHistory = saved.sharedHistory;
     savedLimits = saved.limits;
     generationOptions = saved.generation;
@@ -495,6 +509,49 @@ app.whenReady().then(async () => {
   ipcMain.handle(DELETE_SESSION_CHANNEL, (event, input: unknown) => {
     assertTrustedSender(event);
     return syncProject(workspace.deleteSession(sessionIdSchema.parse(input)));
+  });
+  ipcMain.handle(SKILLS_LIST_CHANNEL, (event) => {
+    assertTrustedSender(event);
+    return skillsStore.list(workspace.selectedProjectPath, projectRulesEnabled);
+  });
+  ipcMain.handle(SKILLS_READ_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return skillsStore.read(skillIdSchema.parse(input), workspace.selectedProjectPath);
+  });
+  ipcMain.handle(SKILLS_INSTALL_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return skillsStore.installCatalog(skillIdSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
+  });
+  ipcMain.handle(SKILLS_UNINSTALL_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return skillsStore.uninstall(skillIdSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
+  });
+  ipcMain.handle(SKILLS_TOGGLE_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    const { id, enabled } = toggleSkillInputSchema.parse(input);
+    return skillsStore.setEnabled(id, enabled, workspace.selectedProjectPath, projectRulesEnabled);
+  });
+  ipcMain.handle(SKILLS_SAVE_CUSTOM_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return skillsStore.saveCustom(customSkillInputSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
+  });
+  ipcMain.handle(SKILLS_PREVIEW_IMPORT_FILE_CHANNEL, async (event) => {
+    assertTrustedSender(event);
+    const result = await withNativeDialog(() => dialog.showOpenDialog(window, {
+      title: 'Импорт скилла (SKILL.md)',
+      properties: ['openFile'],
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    }));
+    if (result.canceled || !result.filePaths[0]) return undefined;
+    return skillsStore.previewImportFile(result.filePaths[0]);
+  });
+  ipcMain.handle(SKILLS_PREVIEW_IMPORT_URL_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return skillsStore.previewImportUrl(importUrlInputSchema.parse(input).url);
+  });
+  ipcMain.handle(SKILLS_CONFIRM_IMPORT_CHANNEL, (event, input: unknown) => {
+    assertTrustedSender(event);
+    return skillsStore.confirmImport(confirmImportInputSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
   });
 
   let runBilling: BillingSession | undefined;
@@ -726,13 +783,13 @@ app.whenReady().then(async () => {
       }
       let projectMemory: import('../shared/workspace').Project['memory'];
       let projectTools: ProjectTools | undefined;
+      const sessionProject = await workspace.projectForSession(request.data.sessionId).catch(() => undefined);
       if (usesProjectTools(mode)) {
-        const project = await workspace.projectForSession(request.data.sessionId);
-        if (!project.path) {
+        if (!sessionProject?.path) {
           return false;
         }
-        projectMemory = project.memory;
-        projectTools = new ProjectTools(project.path, target => shell.trashItem(target), enqueueWrite);
+        projectMemory = sessionProject.memory;
+        projectTools = new ProjectTools(sessionProject.path, target => shell.trashItem(target), enqueueWrite);
       }
       assertCurrent();
       if (quitting || generation !== rendererGeneration || !canSendEvent()) return false;
@@ -799,16 +856,24 @@ app.whenReady().then(async () => {
         discord.track(runId, 'start');
         try {
           const search = selectSearch(request.data.webSearch, model?.capabilities.tools, provider, { ...searchEngines, amadeus: account.search() });
+          const skillsContext = await skillsStore.buildRuntimeContext({
+            projectPath: sessionProject?.path ?? null,
+            projectRulesEnabled,
+            prompt: request.data.prompt,
+            pinnedSkillIds: request.data.pinnedSkills,
+            plainChat,
+          });
           const modelRequest = {
             ...withFacts(storedRequest, account.memory(), mode, projectMemory, account.factFilter()),
             options: generationOptions?.[generationKey(providerId, modelId)],
             accountPrompt: account.prompt(mode),
+            skillsPrompt: skillsContext.systemBlock || undefined,
           };
           chat.start(modelRequest, { ...connection, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});
-            }, plainChat);
+            }, plainChat, skillsContext.reader);
         } catch (error) {
           discord.track(runId, 'error');
           throw error;

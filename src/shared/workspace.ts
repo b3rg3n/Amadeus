@@ -7,6 +7,7 @@ import { chatActivitySchema, type ChatError } from './chat';
 import { modelIdSchema } from './compatible-provider';
 import { PLUSVIBE_PROFILE } from './plusvibe';
 import { autoApprovalSchema, chatModeSchema, supportsWebSearch } from './chat-mode';
+import { skillIdSchema } from './skills';
 
 export const LOCAL_PROJECT_ID = '00000000-0000-4000-8000-000000000000';
 export const sessionTitleSchema = z.string().trim().min(1).max(120);
@@ -38,6 +39,7 @@ export const startSessionChatSchema = z.object({
   sessionId: sessionIdSchema, runId: z.uuid(), providerId: providerIdSchema.optional(),
   mode: chatModeSchema.optional(), webSearch: searchEngineSchema.optional(), searchLimits: searchLimitsSchema.optional(), autoApproval: autoApprovalSchema.optional(),
   modelId: modelIdSchema, prompt: z.string(), attachments: attachmentsSchema.optional(),
+  pinnedSkills: z.array(skillIdSchema).max(5).optional(),
 }).refine(({ prompt, attachments }) => Boolean(prompt.trim() || attachments?.length))
   .refine(({ mode, webSearch }) => !webSearch || supportsWebSearch(mode));
 

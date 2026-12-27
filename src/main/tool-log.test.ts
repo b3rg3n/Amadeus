@@ -32,3 +32,17 @@ it('distinguishes declined edits, conflicts and existing directories from creati
   expect(toolLog('create_directory', '', { alreadyExists: true }, null).text).toContain('Уже существует');
   expect(toolLog('create_file', '', { created: true }, null).text).toContain('Создано');
 });
+
+it('formats read_skill logs without leaking full skill text', () => {
+  const log = toolLog('read_skill', '{"skill_id":"deep-research"}', {
+    skill_id: 'deep-research',
+    path: 'references/guide.md',
+    text: 'secret-instruction-body',
+  }, null);
+  expect(log.text).toBe('read_skill · Скилл загружен');
+  expect(log.tool?.failed).toBe(false);
+  expect(log.tool?.details).toContain('Скилл: deep-research');
+  expect(log.tool?.details).toContain('Справочный файл: references/guide.md');
+  expect(log.tool?.details).toContain('Получено символов: 23');
+  expect(log.tool?.details).not.toContain('secret-instruction-body');
+});

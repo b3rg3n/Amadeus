@@ -24,6 +24,7 @@
       "out/main/**",
       "out/preload/**",
       "out/renderer/**",
+      "skills-catalog/**",
       "build/icon.ico",
       "build/linux.png"
     ],

@@ -15,6 +15,7 @@ const messageOpacity = z.object({
 
 export const DEFAULT_SETTINGS = {
   aiTitles: true,
+  projectRulesEnabled: true,
   sharedHistory: false,
   limits: DEFAULT_LIMITS,
   discordRpcEnabled: false,
@@ -49,6 +50,7 @@ export const settingsSchema = z.object({
   generation: z.record(z.string(), generationSchema).optional(),
   fullHistory: z.boolean().optional(),
   aiTitles: z.boolean().default(DEFAULT_SETTINGS.aiTitles),
+  projectRulesEnabled: z.boolean().default(DEFAULT_SETTINGS.projectRulesEnabled),
   sharedHistory: z.boolean().default(false),
   limits: runLimitsSchema.default(DEFAULT_LIMITS),
   discordRpcEnabled: z.boolean().default(DEFAULT_SETTINGS.discordRpcEnabled),

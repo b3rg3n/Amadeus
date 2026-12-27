@@ -1,0 +1,28 @@
+Third-Party Agent Skills Notice
+===============================
+
+The skills bundled in this directory are distributed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0) or MIT License where noted.
+
+Sources and pinned commits:
+
+1. Anthropic, PBC - anthropics/skills
+   Repository: https://github.com/anthropics/skills
+   Commit: 719bc4d770751e89b8937629f83a2f87bcdef070
+   License: Apache-2.0 (verified per-skill LICENSE.txt)
+   Included skills: frontend-design, theme-factory, brand-guidelines, webapp-testing, mcp-builder, skill-creator, web-artifacts-builder, algorithmic-art, canvas-design, slack-gif-creator, internal-comms, discernment-nudge
+
+2. OpenAI - openai/skills
+   Repository: https://github.com/openai/skills
+   Commit: 49f948faa9258a0c61caceaf225e179651397431
+   License: Apache-2.0 (verified per-skill LICENSE.txt)
+   Included skills: security-best-practices, security-threat-model, security-ownership-map, gh-fix-ci, gh-address-comments, playwright, playwright-interactive, screenshot, yeet, jupyter-notebook
+
+3. Google LLC - google-gemini/demolab
+   Repository: https://github.com/google-gemini/demolab
+   Commit: 19edd061dae1c4d792928177b7b8a16f0de8e7b6
+   License: Apache-2.0 (repository LICENSE)
+   Included skills: gemini-frontend-design, deep-research
+
+Executable scripts and binary assets from upstream repositories are intentionally omitted.
+Skills are stored as declarative Markdown instructions only.

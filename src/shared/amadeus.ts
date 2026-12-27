@@ -55,6 +55,15 @@ export const DELETE_SESSION_CHANNEL = 'amadeus:deleteSession';
 export const SESSION_TITLE_CHANNEL = 'amadeus:sessionTitle';
 export const HISTORY_ERROR_CHANNEL = 'amadeus:historyError';
 export const NATIVE_DIALOG_CHANNEL = 'amadeus:nativeDialog';
+export const SKILLS_LIST_CHANNEL = 'amadeus:skillsList';
+export const SKILLS_READ_CHANNEL = 'amadeus:skillsRead';
+export const SKILLS_INSTALL_CHANNEL = 'amadeus:skillsInstall';
+export const SKILLS_UNINSTALL_CHANNEL = 'amadeus:skillsUninstall';
+export const SKILLS_TOGGLE_CHANNEL = 'amadeus:skillsToggle';
+export const SKILLS_SAVE_CUSTOM_CHANNEL = 'amadeus:skillsSaveCustom';
+export const SKILLS_PREVIEW_IMPORT_FILE_CHANNEL = 'amadeus:skillsPreviewImportFile';
+export const SKILLS_PREVIEW_IMPORT_URL_CHANNEL = 'amadeus:skillsPreviewImportUrl';
+export const SKILLS_CONFIRM_IMPORT_CHANNEL = 'amadeus:skillsConfirmImport';
 
 export interface AmadeusApi {
   account(input: import('./account').AccountCommand): Promise<import('./account').AccountState>;
@@ -111,6 +120,15 @@ export interface AmadeusApi {
   onSessionTitle(listener: (id: string, title: string) => void): () => void;
   onHistoryError(listener: () => void): () => void;
   onNativeDialog(listener: (open: boolean) => void): () => void;
+  skillsList(): Promise<import('./skills').SkillsSnapshot>;
+  skillsRead(id: string): Promise<import('./skills').SkillDetail>;
+  skillsInstall(id: string): Promise<import('./skills').SkillsSnapshot>;
+  skillsUninstall(id: string): Promise<import('./skills').SkillsSnapshot>;
+  skillsToggle(input: import('./skills').ToggleSkillInput): Promise<import('./skills').SkillsSnapshot>;
+  skillsSaveCustom(input: import('./skills').CustomSkillInput): Promise<import('./skills').SkillsSnapshot>;
+  skillsPreviewImportFile(): Promise<import('./skills').ImportPreviewResult | undefined>;
+  skillsPreviewImportUrl(url: string): Promise<import('./skills').ImportPreviewResult>;
+  skillsConfirmImport(input: import('./skills').ConfirmImportInput): Promise<import('./skills').SkillsSnapshot>;
 }
 
 export type UpdateState = { channel?: 'stable' | 'rc'; phase: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'; version?: string; progress?: number; reason?: 'rateLimit' | 'network' | 'missing' | 'integrity' | 'space' | 'access' | 'unknown' };

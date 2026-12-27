@@ -14,10 +14,11 @@ function preview(value: string, key: string | null, limit: number): string {
 export function toolLog(name: string, raw: string, result: Record<string, unknown>, key: string | null): Pick<ChatActivity, 'text' | 'tool'> {
   const lines: string[] = [];
   const terminal = name === 'run_terminal' || name === 'run_command';
+  const skill = name === 'read_skill';
   const exit = terminal && typeof result.exitCode === 'number' ? result.exitCode : undefined;
   const failed = Boolean(result.error) || result.status === 'failed' || (exit !== undefined && exit !== 0);
   const status = result.status === 'rejected' ? 'Отклонено' : result.status === 'conflict' ? 'Конфликт версий'
-    : failed ? 'Ошибка' : result.alreadyExists ? 'Уже существует' : result.created ? 'Создано'
+    : failed ? 'Ошибка' : skill ? 'Скилл загружен' : result.alreadyExists ? 'Уже существует' : result.created ? 'Создано'
     : result.deleted ? 'В корзине' : result.moved ? 'Перемещено' : result.applied ? 'Применено' : exit !== undefined ? 'Команда завершена' : 'Результат получен';
   if (terminal) {
     let command: unknown;
@@ -28,6 +29,10 @@ export function toolLog(name: string, raw: string, result: Record<string, unknow
       const value = result[field];
       if (typeof value === 'string' && value.trim()) lines.push(`${field}:\n${preview(value, key, 1500)}`);
     }
+  } else if (skill) {
+    if (typeof result.skill_id === 'string') lines.push(`Скилл: ${preview(result.skill_id, key, 120)}`);
+    if (typeof result.path === 'string') lines.push(`Справочный файл: ${preview(result.path, key, 240)}`);
+    if (typeof result.text === 'string') lines.push(`Получено символов: ${result.text.length}`);
   } else {
     if (typeof result.path === 'string') lines.push(`Путь: ${preview(result.path, key, 800)}`);
     if (typeof result.destination === 'string') lines.push(`Новый путь: ${preview(result.destination, key, 800)}`);

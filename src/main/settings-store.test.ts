@@ -35,7 +35,7 @@ describe('Хранилище настроек', () => {
   });
 
   it('загружает сохранённые настройки после перезапуска', async () => {
-    const settings = { aiTitles: false, sharedHistory: true, limits: { responseSeconds: 180, backgroundSeconds: 25, modelRequests: 80, toolCalls: 150 },
+    const settings = { aiTitles: false, projectRulesEnabled: false, sharedHistory: true, limits: { responseSeconds: 180, backgroundSeconds: 25, modelRequests: 80, toolCalls: 150 },
       discordRpcEnabled: true, accent: '#12AB34', surfaceOpacity: 72, windowBackground: 'system', interfaceStyle: 'liquid-glass',
       wallpaperBlur: 12, wallpaperDim: 36,
       messageOpacity: { classic: { user: 0, assistant: 100, composer: 90 }, 'liquid-glass': { user: 55, assistant: 70, composer: 45 } },

@@ -43,6 +43,15 @@ import {
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
   SUPPORTS_MAC_VIBRANCY_CHANNEL,
   PREVIEW_WINDOW_BACKGROUND_CHANNEL,
+  SKILLS_LIST_CHANNEL,
+  SKILLS_READ_CHANNEL,
+  SKILLS_INSTALL_CHANNEL,
+  SKILLS_UNINSTALL_CHANNEL,
+  SKILLS_TOGGLE_CHANNEL,
+  SKILLS_SAVE_CUSTOM_CHANNEL,
+  SKILLS_PREVIEW_IMPORT_FILE_CHANNEL,
+  SKILLS_PREVIEW_IMPORT_URL_CHANNEL,
+  SKILLS_CONFIRM_IMPORT_CHANNEL,
   type AmadeusApi,
 } from '../shared/amadeus';
 import type { ChatEvent } from '../shared/chat';
@@ -147,6 +156,15 @@ const amadeus: AmadeusApi = {
     ipcRenderer.on(CHAT_EVENT_CHANNEL, handler);
     return () => { ipcRenderer.removeListener(CHAT_EVENT_CHANNEL, handler); };
   },
+  skillsList: () => ipcRenderer.invoke(SKILLS_LIST_CHANNEL),
+  skillsRead: (id) => ipcRenderer.invoke(SKILLS_READ_CHANNEL, id),
+  skillsInstall: (id) => ipcRenderer.invoke(SKILLS_INSTALL_CHANNEL, id),
+  skillsUninstall: (id) => ipcRenderer.invoke(SKILLS_UNINSTALL_CHANNEL, id),
+  skillsToggle: (input) => ipcRenderer.invoke(SKILLS_TOGGLE_CHANNEL, input),
+  skillsSaveCustom: (input) => ipcRenderer.invoke(SKILLS_SAVE_CUSTOM_CHANNEL, input),
+  skillsPreviewImportFile: () => ipcRenderer.invoke(SKILLS_PREVIEW_IMPORT_FILE_CHANNEL),
+  skillsPreviewImportUrl: (url) => ipcRenderer.invoke(SKILLS_PREVIEW_IMPORT_URL_CHANNEL, { url }),
+  skillsConfirmImport: (input) => ipcRenderer.invoke(SKILLS_CONFIRM_IMPORT_CHANNEL, input),
 };
 
 contextBridge.exposeInMainWorld('amadeus', amadeus);
