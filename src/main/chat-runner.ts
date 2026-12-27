@@ -119,6 +119,7 @@ export class ChatRunner {
             edits: this.edits,
             fetchPage: this.fetchPage,
             stream: this.stream,
+            emit: this.emit,
             activity: boundActivity,
           }, input, signal);
         }

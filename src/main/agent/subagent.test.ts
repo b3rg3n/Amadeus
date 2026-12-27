@@ -98,6 +98,16 @@ describe('subagents', () => {
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'), { timeout: 5000 });
     expect(maxConcurrent).toBe(3);
     expect(events.some((e) => e.type === 'activity' && e.activity.text.includes('run_subagent · Субагент завершил работу'))).toBe(true);
+    const subEvents = events.filter((e): e is Extract<ChatEvent, { type: 'subagent' }> => e.type === 'subagent');
+    expect(subEvents.some((e) => e.subagent.status === 'running' && e.subagent.title === 'Explore A')).toBe(true);
+    expect(subEvents.filter((e) => e.subagent.status === 'done')).toHaveLength(3);
+    expect(subEvents.find((e) => e.subagent.status === 'done' && e.subagent.title === 'Research B')?.subagent).toMatchObject({
+      role: 'research',
+      model: 'fast-model',
+      step: 'Завершено',
+      inputTokens: 100,
+      outputTokens: 20,
+    });
   });
 
   it('rejects explorer and reviewer roles when no project folder is open', async () => {
@@ -111,6 +121,7 @@ describe('subagents', () => {
       search: false as const,
       edits,
       stream: streamOpenAIChat,
+      emit: () => {},
       activity: () => {},
     };
     const r1 = await executeSubagent(deps, { role: 'explorer', title: 'X', prompt: 'Inspect' }, new AbortController().signal);
@@ -138,6 +149,7 @@ describe('subagents', () => {
       skillsReader: async (id) => ({ skill_id: id, text: 'SKILL_BODY_MARKER' }),
       edits,
       stream: (key, req, signal, _, baseURL, round) => streamOpenAIChat(key, req, signal, fetchRequest, baseURL, round),
+      emit: () => {},
       activity: () => {},
     }, { role: 'general', title: 'Big', prompt: 'Go', skill_id: 'deep-research' }, new AbortController().signal);
 
@@ -171,7 +183,8 @@ describe('subagents', () => {
     await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalledTimes(2));
     runner.stop({ sessionId: input.sessionId, runId: input.runId });
     await vi.waitFor(() => expect(childAborted).toBe(true));
-    expect(events.at(-1)?.type).toBe('cancelled');
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'subagent' && e.subagent.status === 'cancelled')).toBe(true));
+    expect(events.some((e) => e.type === 'cancelled')).toBe(true);
   });
 
   it('counts subagent usage toward parent taskTokens limit', async () => {

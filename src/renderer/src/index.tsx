@@ -46,6 +46,7 @@ import { useDictation } from './use-dictation';
 import { DictationPanel, DictationStatistics } from './dictation-settings';
 import { SkillsMarketplace } from './skills-marketplace';
 import { ComposerSkillsPopover, PinnedSkillChips, SkillSlashMenu, matchingSlashSkills } from './composer-skills';
+import { SubagentsIndicator } from './subagents-indicator';
 import type { SkillsSnapshot } from '../../shared/skills';
 import './styles.css';
 import './preferences.css';
@@ -851,6 +852,7 @@ function App() {
             {project?.path && !visibleSidebar && <span className="header-project" title={project.path}>{project.name}</span>}
           </div>
           <div className="header-actions">
+            <SubagentsIndicator items={session && history.subagentsSessionId === session.id ? history.subagents : []} />
             {project?.path && <GitPanel key={project.id} id={project.id} commit={mode === 'agent'} locked={history.busy || !!history.runningId} />}
             {activeProfile?.billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
           </div>

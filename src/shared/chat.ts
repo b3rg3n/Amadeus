@@ -29,10 +29,30 @@ export const chatActivitySchema = z.object({
 });
 export type ChatActivity = z.infer<typeof chatActivitySchema>;
 
+export type SubagentStatus = 'running' | 'done' | 'error' | 'cancelled';
+
+export interface SubagentUpdate {
+  id: string;
+  role: 'research' | 'explorer' | 'reviewer' | 'general';
+  title: string;
+  model: string;
+  status: SubagentStatus;
+  step: string;
+  rounds: number;
+  toolCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  startedAt: string;
+  finishedAt?: string;
+  summary?: string;
+  error?: string;
+}
+
 export type ChatEvent = RunIdentity & (
   | { type: 'text'; text: string }
   | { type: 'usage'; cachedTokens?: number; inputTokens: number; outputTokens: number }
   | { type: 'activity'; activity: ChatActivity }
+  | { type: 'subagent'; subagent: SubagentUpdate }
   | { type: 'editPreview'; preview: EditPreview }
   | { type: 'editOutcome'; path: string; outcome: EditOutcome }
   | { type: 'done' }

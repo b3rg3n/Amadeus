@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
 import { z } from 'zod';
-import type { ChatActivity, RunIdentity } from '../../shared/chat';
+import type { ChatActivity, ChatEvent, RunIdentity, SubagentStatus } from '../../shared/chat';
 import type { RunLimits } from '../../shared/run-limits';
 import { DEFAULT_LIMITS } from '../../shared/run-limits';
 import type { SearchLimits } from '../../shared/search-settings';
@@ -75,6 +75,7 @@ export interface SubagentDependencies {
   edits: EditReview;
   fetchPage?: typeof webFetch;
   stream: typeof streamOpenAIChat;
+  emit: (event: ChatEvent) => void;
   activity: (ids: RunIdentity, text: string, tool?: ChatActivity['tool']) => void;
 }
 
@@ -162,6 +163,33 @@ export async function executeSubagent(
   let outputTokens = 0;
   let rounds = 0;
   let toolCalls = 0;
+  let currentStep = 'Запуск…';
+  let streamingNotified = false;
+  const startedAt = new Date().toISOString();
+
+  function publish(
+    status: SubagentStatus,
+    extra?: { finishedAt?: string; summary?: string; error?: string },
+  ) {
+    deps.emit({
+      ...deps.parentIds,
+      type: 'subagent',
+      subagent: {
+        id: childIds.runId,
+        role: input.role,
+        title: input.title,
+        model: chosenModel,
+        status,
+        step: currentStep,
+        rounds,
+        toolCalls,
+        inputTokens,
+        outputTokens,
+        startedAt,
+        ...extra,
+      },
+    });
+  }
 
   const childCtx: AgentContext = {
     run: childRun,
@@ -171,19 +199,32 @@ export async function executeSubagent(
     executeCommand: async () => { throw new Error('Команды запрещены для субагента'); },
     executeProjectCommand: async () => { throw new Error('Терминал запрещён для субагента'); },
     emit: (event) => {
-      if (event.type === 'text') answer += event.text;
+      if (event.type === 'text') {
+        answer += event.text;
+        if (!streamingNotified && event.text.trim()) {
+          streamingNotified = true;
+          currentStep = 'Формирует ответ…';
+          publish('running');
+        }
+      }
       if (event.type === 'usage') {
         inputTokens += event.inputTokens;
         outputTokens += event.outputTokens;
+        publish('running');
       }
     },
     activity: (_ids, text, tool) => {
       if (text === 'Запрос отправляется модели' || text === 'Модель продолжает ответ') {
         rounds++;
+        streamingNotified = false;
+        currentStep = `Раунд ${rounds}: обращение к модели`;
+        publish('running');
         return;
       }
       if (tool) {
         toolCalls++;
+        currentStep = text;
+        publish('running');
         deps.activity(deps.parentIds, `Субагент «${input.title}» · ${text}`, tool);
       }
     },
@@ -215,12 +256,18 @@ export async function executeSubagent(
     messages: [{ role: 'user', content: userContent }],
   };
 
+  publish('running');
   deps.activity(deps.parentIds, `Субагент [${input.role}] «${input.title}» · запуск (${chosenModel})`);
 
   try {
     await complete(childCtx, deps.stream, deps.key, childRequest, deps.baseURL, childLimits);
     parentSignal.throwIfAborted();
     const { summary, truncated } = truncateSummary(answer || '[Субагент завершил работу без текстового ответа]');
+    currentStep = 'Завершено';
+    publish('done', {
+      finishedAt: new Date().toISOString(),
+      summary: summary.length > 400 ? `${summary.slice(0, 397)}…` : summary,
+    });
     return {
       ok: true,
       role: input.role,
@@ -234,10 +281,15 @@ export async function executeSubagent(
     };
   } catch (error) {
     if (parentSignal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      currentStep = 'Остановлен';
+      publish('cancelled', { finishedAt: new Date().toISOString() });
       throw error;
     }
+    const message = error instanceof Error ? error.message : 'Ошибка выполнения субагента.';
+    currentStep = message;
+    publish('error', { finishedAt: new Date().toISOString(), error: message });
     return {
-      error: error instanceof Error ? error.message : 'Ошибка выполнения субагента.',
+      error: message,
       role: input.role,
       title: input.title,
       model: chosenModel,

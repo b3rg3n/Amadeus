@@ -374,7 +374,7 @@ export class WorkspaceStore {
 
   recordEvent(event: ChatEvent, notify?: () => void): Promise<void> {
     return this.enqueue(async () => {
-      if (event.type === 'editPreview' || event.type === 'editOutcome') return;
+      if (event.type === 'editPreview' || event.type === 'editOutcome' || event.type === 'subagent') return;
       const session = this.sessions.get(event.sessionId);
       const turn = session?.turns.at(-1);
       if (!session || turn?.runId !== event.runId || turn.status !== 'running') return;

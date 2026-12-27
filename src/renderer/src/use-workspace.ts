@@ -1,6 +1,6 @@
 import { createAnswerStream, type AnswerStream } from './answer-stream';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChatEvent, RunIdentity } from '../../shared/chat';
+import type { ChatEvent, RunIdentity, SubagentUpdate } from '../../shared/chat';
 import type { Attachment } from '../../shared/attachment';
 import type { AutoApproval, ChatMode } from '../../shared/chat-mode';
 import type { EditPreview } from '../../shared/edit-preview';
@@ -15,6 +15,7 @@ export function useWorkspace() {
   const [stopping, setStopping] = useState(false);
   const [pendingEdit, setPendingEdit] = useState<(RunIdentity & { preview: EditPreview })>();
   const [editOutcome, setEditOutcome] = useState<Extract<ChatEvent, { type: 'editOutcome' }>>();
+  const [subagents, setSubagents] = useState<{ sessionId: string; runId: string; items: SubagentUpdate[] }>();
   const active = useRef<{ ids: RunIdentity; stream: AnswerStream; started: Promise<boolean> } | undefined>(undefined);
 
   useEffect(() => {
@@ -49,6 +50,19 @@ export function useWorkspace() {
       setEditOutcome(event);
       return;
     }
+    if (event.type === 'subagent') {
+      setSubagents((current) => {
+        if (!current || current.sessionId !== event.sessionId || current.runId !== event.runId) {
+          return { sessionId: event.sessionId, runId: event.runId, items: [event.subagent] };
+        }
+        const idx = current.items.findIndex((item) => item.id === event.subagent.id);
+        const items = idx === -1
+          ? [...current.items, event.subagent]
+          : current.items.map((item, i) => (i === idx ? event.subagent : item));
+        return { ...current, items };
+      });
+      return;
+    }
     if (event.type === 'text') {
       run.stream.append(event.text);
       return;
@@ -60,6 +74,7 @@ export function useWorkspace() {
       setStream(undefined);
       setStopping(false);
       setPendingEdit(undefined);
+      setSubagents(undefined);
     }
     updateSession(event.sessionId, (session) => ({ ...session, turns: session.turns.map((turn) => {
       if (turn.runId !== event.runId) return turn;
@@ -206,6 +221,7 @@ export function useWorkspace() {
     active.current = { ids, started, stream: nextStream };
     setStream(nextStream);
     setEditOutcome(undefined);
+    setSubagents(undefined);
     setError('');
     updateSession(sessionId, (session) => ({
       ...session, providerId, modelId, updatedAt: new Date().toISOString(),
@@ -259,5 +275,5 @@ export function useWorkspace() {
     }
   }, []);
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, subagents: subagents?.items ?? [], subagentsSessionId: subagents?.sessionId, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

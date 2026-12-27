@@ -580,7 +580,7 @@ app.whenReady().then(async () => {
   let syncAfterSave: ReturnType<typeof account.beginRun> | undefined;
   const chat = new ChatRunner((event) => {
     const saved = workspace.recordEvent(event, syncAfterSave);
-    if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'editPreview' || event.type === 'editOutcome') {
+    if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'subagent' || event.type === 'editPreview' || event.type === 'editOutcome') {
       void saved.catch(notifyHistoryError);
       if (canSendEvent()) webContents.send(CHAT_EVENT_CHANNEL, event);
     } else {
