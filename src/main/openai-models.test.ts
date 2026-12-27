@@ -140,3 +140,11 @@ it('Polza.ai: использует отдельный адрес и показы
   expect(String(url)).toBe('https://polza.ai/api/v1/models');
   expect(new Headers(options?.headers).get('Authorization')).toBe(`Bearer ${key}`);
 });
+
+it('accepts partial catalogs, string IDs and alternate compatible model envelopes', async () => {
+  for (const body of [['abc'], { models: [null, { id: 'abc' }] }, { data: ['abc', { id: 'abc' }] }]) {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(json(body));
+    expect(await listOpenAIModels('https://example.org/api/v1', key, 'compatible', request)).toMatchObject({ ok: true, models: [{ id: 'abc' }] });
+    expect(String(request.mock.calls[0][0])).toBe('https://example.org/api/v1/models');
+  }
+});

@@ -47,7 +47,8 @@ export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCat
   const [query, setQuery] = useState('');
   const results = useRef<HTMLDivElement>(null);
   const visible = useMemo(() => filterModels(models, query), [models, query]);
-  const local = profile.fields === 'local' && !profile.replace;
+  const local = profile.fields === 'local';
+  const customId = profile.fields === 'openai' && query.trim().length <= 1024 && !models.some(m => m.id === query.trim()) ? query.trim() : '';
   const manual = profile.manualModel && !models.length;
   let status = '';
   if (!result) status = 'Загружаем модели…';
@@ -88,10 +89,13 @@ export function ModelPicker({ selectedId, favorites, onFavorite, onSelect, onCat
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
                 event.preventDefault();
                 event.stopPropagation();
-                if (query.trim()) results.current?.querySelector<HTMLButtonElement>('.model-choice')?.click();
+                if (query.trim() && !visible.length) results.current?.querySelector<HTMLButtonElement>('.model-choice')?.click();
+                else if (query.trim()) results.current?.querySelector<HTMLButtonElement>('.model-row .model-choice')?.click();
               }} />
             <div className="model-results" ref={results}>
-              {!visible.length && <div role="status">Модели не найдены</div>}
+              {customId && <button type="button" className="model-choice" disabled={disabled}
+                onClick={() => { menu.current?.hidePopover(); onSelect(customId); }}>Использовать ID: {customId}</button>}
+              {!customId && !visible.length && <div role="status">Модели не найдены</div>}
               {visible.map(({ id, name }) => <div key={id} className="model-row">
                 <button type="button" className="model-choice" title={name || id} aria-pressed={id === selectedId}
                   disabled={disabled} onClick={() => { menu.current?.hidePopover(); onSelect(id); }}>

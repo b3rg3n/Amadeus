@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { apiKeySchema } from '../../shared/connections';
 import { z } from 'zod';
 import { PLUSVIBE_PROFILE } from '../../shared/plusvibe';
@@ -9,17 +10,20 @@ import type { PlusVibeKeyStore } from '../provider-key-store';
 
 const change = z.strictObject({
   slot: z.string(), key: apiKeySchema.nullable().or(z.literal('')),
-  previousId: z.uuid().optional(), name: z.string().optional(), baseURL: z.string().optional(),
+  deleteProfile: z.boolean().optional(), previousId: z.uuid().optional(), name: z.string().optional(), baseURL: z.string().optional(),
 });
 
-export function localRow(profile?: CompatibleProfile): ConnectionProfile {
-  const local = !profile || profile.apiType === 'lm-studio';
+export function endpointService(url: string): `openai:${string}` {
+  return `openai:${createHash('sha256').update(url).digest('hex')}`;
+}
+
+export function localRow(profile?: CompatibleProfile, local = profile ? profile.apiType === 'lm-studio' : true): ConnectionProfile {
   return {
-    slot: 'compatible', id: profile?.id, name: profile?.name ?? 'LM Studio',
-    baseURL: profile?.baseURL ?? LM_STUDIO_BASE_URL, fields: 'local',
-    storage: !profile?.useKey ? 'none' : profile.temporaryKey ? 'memory' : profile.hasKey ? 'encrypted' : 'unavailable',
+    slot: local ? 'lm-studio' : 'openai', id: profile?.id, name: profile?.name ?? (local ? 'LM Studio' : 'OpenAI API'),
+    baseURL: profile?.baseURL ?? (local ? LM_STUDIO_BASE_URL : ''), fields: local ? 'local' : 'openai',
+    storage: local || !profile?.useKey ? 'none' : profile.temporaryKey ? 'memory' : profile.hasKey ? 'encrypted' : 'unavailable',
     billing: false, manualModel: !local, activateOnSave: true,
-    replace: local ? undefined : profile.name,
+    cloudId: !local && profile ? endpointService(profile.baseURL) : undefined,
     search: local ? { name: PLUSVIBE_PROFILE.name, defaultMode: 'off',
       hint: 'Поисковая фраза уйдёт во внешний сервис PlusVibeAPI. Нужен его ключ.' } : undefined,
   };
@@ -31,6 +35,8 @@ export function connectionSettings(
   compatible: Pick<CompatibleProfileStore, 'load' | 'save'>,
   changed: (id?: string) => void,
   extras: import('./extra').ExtraConnection[] = [],
+  openai?: import('../openai-profiles').OpenAIProfiles,
+  customFirst = false,
 ) {
   const fixed = [
     {
@@ -56,7 +62,15 @@ export function connectionSettings(
     };
   }
   return {
-    list: () => Promise.all([...fixed.map(cloudRow), ...extras.map(extra => extra.row()), compatible.load().then(localRow, () => ({ ...localRow(), unavailable: true }))]),
+    async list(): Promise<ConnectionProfile[]> {
+      const rows = await Promise.all([...fixed.map(cloudRow), ...extras.map(extra => extra.row()),
+      compatible.load().then(p => ({ ...localRow(p), legacySlot: customFirst ? undefined : 'compatible' }), () => ({ ...localRow(), unavailable: true })),
+      ]);
+      if (!openai) return rows;
+      const custom = (await openai.list()).map(({ slot, profile }) => ({ ...localRow(profile, false), slot,
+        legacySlot: customFirst && slot === 'openai' ? 'compatible' : undefined }));
+      return [...rows, ...custom, { ...localRow(undefined, false), slot: 'openai-new' }];
+    },
     async save(input: unknown): Promise<ConnectionProfile> {
       const result = change.safeParse(input);
       if (!result.success) throw new Error('Некорректные настройки подключения');
@@ -74,16 +88,23 @@ export function connectionSettings(
         changed(adapter.profile.id);
         return cloudRow(adapter);
       }
-      if (slot !== 'compatible') throw new Error('Неизвестное подключение');
-      const old = await compatible.load();
-      if (old?.id !== previousId || (key === null && old?.apiType !== 'lm-studio')) throw new Error('Профиль изменился');
+      const local = slot === 'lm-studio';
+      if (!local && openai) {
+        const saved = await openai.change(result.data);
+        changed();
+        return { ...localRow(saved.profile, false), slot: saved.slot };
+      }
+      const store = local ? compatible : undefined;
+      if (!store || (local && key !== '')) throw new Error('Недопустимое подключение');
+      const old = await store.load();
+      if (old?.id !== previousId || (key === null && !old)) throw new Error('Профиль изменился');
       const parsed = saveCompatibleSchema.safeParse({
         name: key === null ? old?.name : name, baseURL: key === null ? old?.baseURL : baseURL,
-        apiType: 'lm-studio', key: key || undefined,
-        useKey: key !== null && Boolean(key || (old?.apiType === 'lm-studio' && old.useKey)),
+        apiType: local ? 'lm-studio' : 'openai', key: key || undefined,
+        useKey: !local && key !== null && Boolean(key || old?.useKey),
       });
-      if (!parsed.success) throw new Error('Некорректный локальный профиль');
-      const profile = await compatible.save(parsed.data);
+      if (!parsed.success) throw new Error('Некорректный профиль API');
+      const profile = await store.save(parsed.data);
       changed();
       return localRow(profile);
     },

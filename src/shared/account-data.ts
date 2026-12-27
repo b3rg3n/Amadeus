@@ -52,7 +52,15 @@ export const fields = z.object({
 });
 const chat = z.object({ title: required(512) });
 const message = z.object({ userName: required(128), message: required(524288) });
-export const cloudService = z.enum(['plusvibe', 'polza']);
+export const serviceLabels = {
+  plusvibe: 'PlusVibeAPI', polza: 'Polza.ai', refuseless: 'Refuseless', zai: 'Z.AI API', 'zai-coding': 'Z.AI Coding Plan',
+};
+export const cloudService = z.union([z.enum(Object.keys(serviceLabels) as (keyof typeof serviceLabels)[]),
+  z.string().regex(/^openai:[a-f0-9]{64}$/).transform(value => value as `openai:${string}`)]);
+export type CloudService = z.output<typeof cloudService>;
+export function serviceLabel(service: CloudService) {
+  return service in serviceLabels ? serviceLabels[service as keyof typeof serviceLabels] : `OpenAI API · ${service.slice(7, 17)}`;
+}
 const provider = z.object({ service: cloudService.optional(), name: required(128), key: z.string().max(8192).optional() });
 const model = z.string().trim().min(1).max(1024);
 const preferences = z.object({ favorites: model.array().max(500).refine(ids => new Set(ids).size === ids.length),

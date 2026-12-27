@@ -84,7 +84,9 @@ import { PLUSVIBE_PROFILE } from '../shared/plusvibe';
 import { allowsProjectTools } from '../shared/model-catalog';
 import { PolzaStore } from './polza-store';
 import { extraConnections } from './providers/extra';
-import { connectionSettings } from './providers/connections';
+import { serviceLabel, type CloudService } from '../shared/account-data';
+import { connectionSettings, endpointService } from './providers/connections';
+import { OpenAIProfiles } from './openai-profiles';
 import { CompatibleProfileStore } from './compatible-profile-store';
 
 const SOLID_BACKGROUND = '#101114';
@@ -98,17 +100,24 @@ app.whenReady().then(async () => {
   ).href;
   const settings = new SettingsStore(app.getPath('userData'));
   const encryption: KeyEncryption = {
-    // Persistent storage is supported on the app's target platform (Windows).
-    isAsyncEncryptionAvailable: async () => process.platform === 'win32' && safeStorage.isAsyncEncryptionAvailable(),
+    isAsyncEncryptionAvailable: async () => await safeStorage.isAsyncEncryptionAvailable() &&
+      (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())),
     encryptStringAsync: (value) => safeStorage.encryptStringAsync(value),
     decryptStringAsync: (value) => safeStorage.decryptStringAsync(value),
   };
   const plusVibe = new PlusVibeKeyStore(app.getPath('userData'), encryption);
-  const compatible = new CompatibleProfileStore(app.getPath('userData'), encryption);
+  // Keep the old profile and its encrypted key in place, preserving its UUID.
+  const root = app.getPath('userData');
+  const legacy = new CompatibleProfileStore(root, encryption);
+  const existing = await legacy.load().catch(() => undefined);
+  const customFirst = existsSync(join(root, 'lm-studio', 'compatible-provider.json')) || existing && existing.apiType !== 'lm-studio';
+  const compatible = customFirst ? new CompatibleProfileStore(join(root, 'lm-studio'), encryption) : legacy;
+  const openai = new OpenAIProfiles(root, encryption);
+  await openai.initialize(customFirst ? legacy : new CompatibleProfileStore(join(root, 'openai'), encryption));
   const polza = new PolzaStore(app.getPath('userData'), encryption);
   const searchEngines = { duckduckgo: duckDuckGoSearch, plusvibe: plusVibeSearch(() => plusVibe.loadKey()) };
   const extras = extraConnections(app.getPath('userData'), encryption);
-  const providers = createProviders(plusVibe, polza, compatible, extras.map(extra => extra.provider));
+  const providers = createProviders(plusVibe, polza, compatible, extras.map(extra => extra.provider), openai);
   const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
@@ -178,26 +187,45 @@ app.whenReady().then(async () => {
   }
 
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
+  async function keyTarget(service: CloudService) {
+    const label = serviceLabel(service);
+    const extra = extras.find(x => x.slot === service);
+    if (extra) return { label, extra, id: extra.provider.id };
+    if (service === 'polza') return { label, store: polza, id: (await polza.profile()).id };
+    if (service === 'plusvibe') return { label, store: plusVibe, id: PLUSVIBE_PROFILE.id };
+    const entry = openai.all().find(e => endpointService(e.profile.baseURL) === service);
+    const custom = entry?.profile;
+    if (!custom || endpointService(custom.baseURL) !== service) throw new Error('Endpoint mismatch');
+    return { label: custom.baseURL, custom, id: custom.id };
+  }
   const account = createAccount(undefined, workspace, async (service, email, origin, replace) => {
+    const target = await keyTarget(service);
     const result = await withNativeDialog(() => dialog.showMessageBox(window, {
       type: 'question', buttons: ['Отмена', replace ? 'Обновить копию' : 'Скопировать'], defaultId: 0, cancelId: 0,
-      message: `Отправить сохранённый ключ ${service} на ${origin} для ${email}?`,
+      message: `Отправить сохранённый ключ ${target.label} на ${origin} для ${email}?`,
       detail: replace ? `Ключ в записи «${replace.name}» (${replace.id}) будет перезаписан без возможности отмены. Локальный ключ не изменится.`
         : 'Будет создана новая серверная запись. Локальный ключ останется на устройстве.',
     }));
-    if (result.response === 1) return (service === 'polza' ? polza : plusVibe).loadKey();
+    if (result.response !== 1 || quitting) return;
+    if (target.store) return target.store.loadKey();
+    const connection = target.extra ? await target.extra.provider.connect() : await openai.find(target.id)!.store.credentials(target.id);
+    return connection.key ?? undefined;
   }, async (service, email, key) => {
-    const store = service === 'polza' ? polza : plusVibe;
-    const saved = await store.save(key, { confirm: async replace => {
+    const target = await keyTarget(service);
+    const confirm = async (replace: boolean) => {
       const result = await withNativeDialog(() => dialog.showMessageBox(window, {
         type: 'question', defaultId: 0, cancelId: 0, buttons: ['Отмена', replace ? 'Заменить' : 'Восстановить'],
-        message: `${replace ? 'Заменить существующий локальный ключ' : 'Установить ключ'} ${service} из аккаунта ${email}?`,
+        message: `${replace ? 'Заменить существующий локальный ключ' : 'Установить ключ'} ${target.label} из аккаунта ${email}?`,
         detail: 'Ключ останется на устройстве и будет доступен в приложении даже после выхода или смены аккаунта.',
       }));
       return result.response === 1 && !quitting;
-    }});
-    if (saved !== 'encrypted') return false;
-    const id = service === 'polza' ? (await polza.profile()).id : PLUSVIBE_PROFILE.id;
+    };
+    const { id, store, extra, custom } = target;
+    if (custom) {
+      await openai.find(id)!.store.save({ name: custom.name, baseURL: custom.baseURL, apiType: 'openai', useKey: true, key }, { confirm }, id);
+    } else if (extra) {
+      if (!await extra.restore(key, confirm)) return false;
+    } else if (await store.save(key, { confirm }) !== 'encrypted') return false;
     providers.invalidate(id);
     keyChanged(id);
     return true;
@@ -295,7 +323,7 @@ app.whenReady().then(async () => {
     if (!id) return providers.invalidateProfile();
     providers.invalidate(id);
     keyChanged(id);
-  }, extras);
+  }, extras, openai, Boolean(customFirst));
   ipcMain.handle(CONNECTIONS_CHANNEL, event => {
     assertTrustedSender(event);
     return connections.list();
@@ -646,7 +674,7 @@ app.whenReady().then(async () => {
       const { provider, connection, model, assertCurrent, backgroundModel } = await providers.prepare(providerId, modelId);
       const local = Boolean(provider.local);
       const unsupported = model?.capabilities.tools === false;
-      const plainChat = mode === 'chat' && unsupported;
+      const plainChat = mode === 'chat' && (unsupported || (provider.generic === true && model?.capabilities.tools !== true));
       if ((!plainChat && unsupported)
         || (usesProjectTools(mode) && !allowsProjectTools(model, local))) {
         throw new Error('Поддержка инструментов для этой модели не подтверждена');

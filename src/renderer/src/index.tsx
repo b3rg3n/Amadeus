@@ -204,11 +204,12 @@ function App() {
     }
   }
   const [searchSettings, setSearchSettings] = useState(() => readSearchPreferences(localStorage));
-  const local = activeProfile?.fields === 'local' && !activeProfile.replace;
+  const local = activeProfile?.fields === 'local';
   const [defaultRevision, refreshDefault] = useState(0);
   const favorites = useMemo(() => readFavorites(providerId), [providerId, defaultRevision]);
   const defaultId = catalog.length ? favorites.find(id => catalog.some(m => m.id === id)) : favorites[0];
-  const modelId = resolveModel(catalog, rememberedModel, defaultId ?? '', local, !!activeProfile?.manualModel);
+  const modelId = activeProfile?.fields === 'openai' && rememberedModel ? rememberedModel
+    : resolveModel(catalog, rememberedModel, defaultId ?? '', local, !!activeProfile?.manualModel);
   const optionsKey = generationKey(providerId, modelId);
   function changeFavorite(id: string) {
     if (!session || !providerId || !id) return;
@@ -268,7 +269,7 @@ function App() {
   const canSend = Boolean(!saving && session && modelId.trim() && (draft.trim() || attachments.files.length) && !attachments.loading && dictation.phase === 'idle'
     && !history.runningId && !history.busy && !providerSwitching && !modeError
     && activeProfile && !connectionBusy && (activeProfile.storage === 'encrypted' || activeProfile.storage === 'memory'
-      || (activeProfile.fields === 'local' && activeProfile.storage === 'none')));
+      || (activeProfile.fields !== 'key' && activeProfile.storage === 'none')));
   const settingsBusy = saving || connectionBusy || providerSwitching;
   const apiDisabled = settingsBusy || Boolean(history.runningId);
 
@@ -453,7 +454,15 @@ function App() {
 
   const renderLocal = (row: ConnectionProfile) => <ConnectionSettings key={`${row.slot}:${row.id}:${row.name}:${row.baseURL}`}
     row={row} disabled={apiDisabled} setBusy={setConnectionBusy} onSaved={async (next, removed) => {
-      setConnections(rows => rows.map(item => item.slot === next.slot ? next : item));
+      if (next.fields === 'openai') {
+        setConnections(await window.amadeus.connections());
+        if (!next.id && provider === next.slot) {
+          setCatalog(undefined);
+          setProvider('');
+          localStorage.removeItem('amadeus.activeProvider');
+          return;
+        }
+      } else setConnections(rows => rows.map(item => item.slot === next.slot ? next : item));
       if (provider === next.slot) {
         setCatalog(undefined);
         setModelRefresh(value => value + 1);

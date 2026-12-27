@@ -18,6 +18,18 @@ const catalogSchema = z.object({
   })),
 });
 
+function compatibleCatalog(body: unknown) {
+  const response = z.object({ data: z.array(z.unknown()).optional(), models: z.array(z.unknown()).optional() }).safeParse(body);
+  const entries = Array.isArray(body) ? body : response.data?.data ?? response.data?.models;
+  if (!entries) return body;
+  const data = entries.flatMap(item => {
+    const row = catalogSchema.shape.data.element.safeParse(typeof item === 'string' ? { id: item } : item);
+    if (!row.success || !row.data.id.trim() || row.data.id.length > 1024) return [];
+    return [{ ...row.data, id: row.data.id.trim() }];
+  });
+  return entries.length && !data.length ? undefined : { data };
+}
+
 const publicCatalogSchema = z.array(z.object({
   model: z.string(), apiModel: z.string().optional(),
   caps: z.object({ toolCalling: capability, contextWindow: limit, maxOutputTokens: limit,
@@ -71,7 +83,8 @@ export async function listOpenAIModels(baseURL: string, key: string | null | und
   const client = createOpenAIClient(baseURL, key, 15_000, fetchRequest);
 
   try {
-    const response = await client.models.list(plusVibe ? { query: { variants: '1' } } : undefined);
+    const response = format === 'compatible' ? compatibleCatalog(await client.get<unknown>('/models'))
+      : await client.models.list(plusVibe ? { query: { variants: '1' } } : undefined);
     const catalog = catalogSchema.safeParse(response);
     if (!catalog.success || (plusVibe && catalog.data.data.some((model) => model.type === undefined))) {
       return { ok: false, reason: 'unavailable' };

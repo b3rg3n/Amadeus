@@ -95,3 +95,11 @@ it('requires a Refuseless HTTPS base URL and a fresh key, independent of LM Stud
   await r.write({ slot: r.slot, key: null });
   await expect(r.provider.connect()).rejects.toThrow();
 });
+
+it('restores each extra key into its own encrypted store only with confirmation', async () => {
+  const load = await fixture();
+  for (const item of load()) {
+    expect(await item.restore(`fixture-${item.slot}`, async replace => !replace)).toBe(true);
+  }
+  for (const item of load()) expect((await item.provider.connect()).key).toBe(`fixture-${item.slot}`);
+});

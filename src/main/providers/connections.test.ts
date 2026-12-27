@@ -1,3 +1,5 @@
+import { OpenAIProfiles } from '../openai-profiles';
+import type { KeyEncryption } from '../provider-key-store';
 import { expect, it, vi } from 'vitest';
 import { connectionSettings, localRow } from './connections';
 import { restoreConnection } from '../../shared/connections';
@@ -44,17 +46,35 @@ it('rejects an unknown slot and cloud address overrides', async () => {
 
 it('validates the local address and refuses stale updates before writing', async () => {
   const { settings, compatible } = fixture();
-  const update = { slot: 'compatible', previousId: local.id, key: '', name: 'Local', baseURL: LM_STUDIO_BASE_URL };
+  const update = { slot: 'lm-studio', previousId: local.id, key: '', name: 'Local', baseURL: LM_STUDIO_BASE_URL };
   await expect(settings.save({ ...update, baseURL: 'https://example.org/v1' })).rejects.toThrow();
   await expect(settings.save({ ...update, previousId: POLZA_PROFILE.id })).rejects.toThrow();
   expect(compatible.save).not.toHaveBeenCalled();
+  await expect(settings.save({ ...update, key: 'unexpected' })).rejects.toThrow();
   await settings.save(update);
-  expect(compatible.save).toHaveBeenCalledWith(expect.objectContaining({ useKey: true, key: undefined }));
+  expect(compatible.save).toHaveBeenCalledWith(expect.objectContaining({ useKey: false, key: undefined }));
 });
 
 it('keeps legacy profiles selectable without advertising local capabilities', () => {
   const row = localRow({ ...local, apiType: 'openai' });
-  expect(row.replace).toBe(local.name);
+  expect(row.fields).toBe('openai');
+  expect(row.slot).toBe('openai');
   expect(row.search).toBeUndefined();
   expect(row.manualModel).toBe(true);
+});
+
+it('keeps both slots and binds custom backups to the exact API base', async () => {
+  const { plus, polza, compatible, changed } = fixture();
+  const profile = { ...POLZA_PROFILE, baseURL: 'https://example.org/custom/v1' };
+  const custom = new OpenAIProfiles('.', {} as KeyEncryption);
+  vi.spyOn(custom, 'list').mockResolvedValue([{ slot: 'openai', profile }]);
+  vi.spyOn(custom, 'change').mockResolvedValue({ slot: 'openai', profile });
+  const settings = connectionSettings(plus, polza, compatible, changed, [], custom);
+  const rows = await settings.list();
+  expect(rows.slice(-3, -1).map(r => r.fields)).toEqual(['local', 'openai']);
+  const row = await settings.save({ slot: 'openai', previousId: profile.id, key: 'test-key', name: 'Custom', baseURL: profile.baseURL });
+  expect(custom.change).toHaveBeenCalledOnce();
+  expect(compatible.save).not.toHaveBeenCalled();
+  expect(row.cloudId).toMatch(/^openai:[a-f0-9]{64}$/);
+  expect(row.cloudId).not.toBe(localRow({ ...profile, baseURL: profile.baseURL + '/other' }).cloudId);
 });

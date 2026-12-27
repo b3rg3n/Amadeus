@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { modelStatus, pullModels, sameModels } from './model-sync';
-import { pageSize, type DataCommand, type Row } from '../../shared/account-data';
+import { cloudService, serviceLabel, pageSize, type DataCommand, type Row } from '../../shared/account-data';
 import type { ConnectionProfile } from '../../shared/connections';
 import { RecordForm } from './server-record';
 
 type Provider = Extract<Row, { hasKey: boolean }>;
 const target = { kind: 'providers' } as const;
-const labels = { plusvibe: 'PlusVibeAPI', polza: 'Polza.ai' };
+const binding = (row: ConnectionProfile) => row.cloudId ?? cloudService.safeParse(row.slot).data;
 
 import { readFavorites } from './model-default';
 import { modelLink, setModelLink, syncEvent, uploading } from './model-sync';
@@ -43,8 +43,8 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
         return;
       }
       if (request.op === 'restore-key') {
-        setNotice(`Ключ ${labels[request.service]} сохранён на этом устройстве.`);
-        await onRestored(request.service).catch(() => setNotice('Ключ сохранён. Перезапусти приложение для обновления списка.'));
+        setNotice(`Ключ ${serviceLabel(request.service)} сохранён на этом устройстве.`);
+        await onRestored(rows.find(r => binding(r) === request.service)?.slot ?? request.service).catch(() => setNotice('Ключ сохранён. Перезапусти приложение для обновления списка.'));
       } else if (request.op === 'list') {
         setProviders((result.data.items ?? []).filter((p): p is Provider => 'hasKey' in p));
         setOffset(request.offset);
@@ -58,7 +58,7 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
   }
   function modelSettings(row: Provider) {
     const service = row.service;
-    const id = rows.find(r => r.slot === service)?.id;
+    const id = rows.find(r => binding(r) === service)?.id;
     if (!service || !id) return null;
     const favorites = readFavorites(id);
     const backgroundModel = backgrounds[id] ?? null;
@@ -81,7 +81,7 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
       {linked && !active && <p>Обнови список, сравни настройки и включи автосохранение заново.</p>}
       {linked && <button type="button" onClick={() => setModelLink(owner, id)}>Отключить автосохранение</button>}
       {!active && same && row.preferencesVersion && <button type="button" onClick={() => {
-        if (!row.preferencesVersion || !window.confirm(`Автоматически сохранять настройки ${labels[service]} в «${row.name}»? Это заменит прежнюю привязку для этого сервиса.`)) return;
+        if (!row.preferencesVersion || !window.confirm(`Автоматически сохранять настройки ${serviceLabel(service)} в «${row.name}»? Это заменит прежнюю привязку для этого сервиса.`)) return;
         setModelLink(owner, id, { id: row.id, service, preferencesVersion: row.preferencesVersion, favorites, backgroundModel });
       }}>Включить автосохранение…</button>}
       <p>На устройстве: {describe(favorites, backgroundModel)}</p>
@@ -90,12 +90,12 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
       {!same && <>
         {favorites.length > 500 ? <p>Максимум 500 избранных моделей.</p> :
           <button type="button" onClick={async () => {
-            if (!window.confirm(`Заменить настройки моделей в аккаунте для «${row.name}» настройками ${labels[service]} с устройства?`)) return;
+            if (!window.confirm(`Заменить настройки моделей в аккаунте для «${row.name}» настройками ${serviceLabel(service)} с устройства?`)) return;
             await run({ op: 'model-preferences', owner, id: row.id, service, favorites, backgroundModel,
               preferencesVersion: row.preferencesVersion ?? null });
           }}>Сохранить в аккаунт…</button>}
         {snapshot && <button type="button" disabled={uploading(owner, id)} onClick={async () => {
-          if (!window.confirm(`Заменить локальное избранное и фоновую модель ${labels[service]} показанной копией «${row.name}»? Настройки останутся на устройстве после выхода.`)) return;
+          if (!window.confirm(`Заменить локальное избранное и фоновую модель ${serviceLabel(service)} показанной копией «${row.name}»? Настройки останутся на устройстве после выхода.`)) return;
           setBusy(true);
           try {
             const ok = await pullModels(owner, id, offset, snapshot, () => !!current.current && !current.current.disabled
@@ -125,12 +125,12 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
   function record(row: Provider, canCopy = false) {
     const service = row.service;
     return <article key={row.id}>
-        <p><b>{row.name}</b> · {row.service ? labels[row.service] : 'только хранение'} · {row.hasKey ? 'ключ сохранён' : 'нет ключа'}</p>
+        <p><b>{row.name}</b> · {row.service ? serviceLabel(row.service) : 'только хранение'} · {row.hasKey ? 'ключ сохранён' : 'нет ключа'}</p>
         <small>{row.id}</small>
         {modelSettings(row)}
         {service && canCopy && <button type="button" onClick={() => run({ op: 'copy-key', owner, service,
           replace: { id: row.id, name: row.name } })}>Обновить копию с устройства…</button>}
-        {row.service && row.hasKey && (restore === row.id ? <form onSubmit={event => {
+        {row.service && row.hasKey && rows.some(r => binding(r) === row.service) && (restore === row.id ? <form onSubmit={event => {
           event.preventDefault();
           const password = String(new FormData(event.currentTarget).get('password') ?? '');
           event.currentTarget.reset();
@@ -138,7 +138,7 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
           if (row.service) void run({ op: 'restore-key', id: row.id, service: row.service, owner, password });
         }}>
           <label>Пароль аккаунта Amadeus<input name="password" type="password" autoComplete="off" required maxLength={256} /></label>
-          <button type="submit">Получить ключ для {labels[row.service]}</button>
+          <button type="submit">Получить ключ для {serviceLabel(row.service)}</button>
           <button type="button" onClick={() => setRestore(undefined)}>Отмена</button>
         </form> : <button type="button" onClick={() => { setRemove(undefined); setRestore(row.id); }}>Восстановить на устройстве…</button>)}
         <button type="button" onClick={() => setEdit(row)}>Изменить</button>
@@ -154,17 +154,18 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
       if (!local) return null;
       const link = modelLink(owner, local);
       if (!link || providers.some(p => p.id === link.id && p.service === link.service)) return null;
-      return <p key={r.id}>{labels[link.service]}: привязанная запись не на этой странице или удалена. <button type="button" onClick={() => setModelLink(owner, local)}>Отвязать</button></p>;
+      return <p key={r.id}>{serviceLabel(link.service)}: привязанная запись не на этой странице или удалена. <button type="button" onClick={() => setModelLink(owner, local)}>Отвязать</button></p>;
     })}
-    <p>Запросы к моделям идут напрямую с устройства. Восстановленные ключи остаются на нём даже после выхода из аккаунта. Для старых копий без сервиса укажи сервис и ключ заново.</p>
+    <p>Запросы к моделям идут напрямую с устройства. Восстановленные ключи остаются на нём даже после выхода из аккаунта. Для восстановления OpenAI API сначала сохрани тот же базовый URL без ключа. Для старых копий без сервиса укажи сервис и ключ заново.</p>
     {notice && <p role="status">{notice}</p>}
     {busy && <p>Загрузка…</p>}
     {edit ? <RecordForm target={target} row={edit === 'new' ? undefined : edit} save={request => run(request)} cancel={() => setEdit(undefined)} /> : <>
       <button type="button" onClick={() => setEdit('new')}>+ Добавить в облако</button>
       <button type="button" onClick={() => load(offset)}>Обновить список</button>
       {rows.map(row => {
-        const { slot, storage } = row;
-        if (slot !== 'polza' && slot !== 'plusvibe') return renderLocal(row);
+        const { storage } = row;
+        const slot = binding(row);
+        if (!slot) return renderLocal(row);
         const canCopy = storage === 'encrypted' || storage === 'memory';
         const copies = providers.filter(p => p.service === slot);
         const count = copies.filter(p => p.hasKey).length;
@@ -177,11 +178,11 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
               : ' Можно восстановить ключ из аккаунта.')}
           </>}</p>
           {canCopy && loaded && <button type="button" onClick={() => run({ op: 'copy-key', owner, service: slot })}>
-            Создать новую копию {labels[slot]}…</button>}
+            Создать новую копию {serviceLabel(slot)}…</button>}
           {loaded && copies.map(p => record(p, canCopy))}
         </section>;
       })}
-      {loaded && providers.filter(p => !p.service || !rows.some(r => r.slot === p.service)).map(p => record(p))}
+      {loaded && providers.filter(p => !p.service || !rows.some(r => binding(r) === p.service)).map(p => record(p))}
       {(offset > 0 || providers.length === pageSize) && <>
         <button type="button" disabled={!offset} onClick={() => load(offset - pageSize)}>Назад</button>
         <button type="button" disabled={providers.length < pageSize} onClick={() => load(offset + pageSize)}>Далее</button>

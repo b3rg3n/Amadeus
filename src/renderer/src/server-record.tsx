@@ -1,3 +1,4 @@
+import { cloudService, serviceLabels } from '../../shared/account-data';
 import type { DataCommand, Row, Target } from '../../shared/account-data';
 
 export function RecordForm({ target, row, save, cancel }: {
@@ -15,7 +16,7 @@ export function RecordForm({ target, row, save, cancel }: {
       case 'providers': {
         const key = values.has('clear') ? '' : get('key') || undefined;
         const value = row && 'hasKey' in row && row.service ? row.service : get('service');
-        const service = value === 'plusvibe' || value === 'polza' ? value : undefined;
+        const service = cloudService.safeParse(value).data;
         return save({ op: 'save', id, target: { ...target, body: { name, key, service } } });
       }
     }
@@ -29,7 +30,8 @@ export function RecordForm({ target, row, save, cancel }: {
     {target.kind === 'providers' && <>
       <label>Сервис для ключа<select name="service" defaultValue={row && 'hasKey' in row ? row.service ?? '' : ''}
         disabled={!!(row && 'hasKey' in row && row.service)}>
-        <option value="">Только хранение</option><option value="plusvibe">PlusVibeAPI</option><option value="polza">Polza.ai</option>
+        <option value="">Только хранение</option>{Object.entries(serviceLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        {row && 'hasKey' in row && row.service?.startsWith('openai:') && <option value={row.service}>OpenAI API</option>}
       </select></label>
       {row && 'hasKey' in row && !row.service && <p>Для привязки к сервису введи ключ заново. Без выбора сервиса можно просто переименовать запись.</p>}
       <label>Новый ключ для отправки на сервер (необязательно)<input name="key" type="password" autoComplete="new-password" maxLength={8192} /></label>

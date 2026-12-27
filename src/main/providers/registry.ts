@@ -12,6 +12,7 @@ export interface AIProvider {
   readonly id: string;
   readonly generation?: GenerationAdapter;
   readonly local?: boolean;
+  readonly generic?: boolean;
   readonly billing?: BillingAdapter;
   search(toolsConfirmed: boolean): SearchStrategy;
   connect(): Promise<ProviderConnection>;
@@ -28,7 +29,7 @@ export class ProviderRegistry {
     return this.fixed.has(id) ? this.revisions.get(id) ?? 0 : this.profileRevision;
   }
 
-  constructor(providers: AIProvider[], private readonly currentProfile: () => Promise<AIProvider | undefined>) {
+  constructor(providers: AIProvider[], private readonly currentProfile: (id: string) => Promise<AIProvider | undefined>) {
     for (const provider of providers) {
       if (this.fixed.has(provider.id)) throw new Error('Повторный ID провайдера');
       this.fixed.set(provider.id, provider);
@@ -38,7 +39,7 @@ export class ProviderRegistry {
   fixedProvider(id: string) { return this.fixed.get(id); }
 
   private async resolve(id: string) {
-    const provider = this.fixed.get(id) ?? await this.currentProfile();
+    const provider = this.fixed.get(id) ?? await this.currentProfile(id);
     if (!provider || provider.id !== id) throw new Error('Профиль API больше не доступен');
     return provider;
   }

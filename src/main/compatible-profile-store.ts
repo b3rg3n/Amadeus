@@ -17,21 +17,33 @@ export class CompatibleProfileStore {
     return this.enqueue(async () => this.connection(await this.read()));
   }
 
+  remove(id: string) {
+    return this.enqueue(async () => {
+      const config = await this.read();
+      if (!config || config.id !== id) throw new Error('Profile changed');
+      await this.keyStore(config).remove();
+      await rm(this.filePath);
+      this.keys = undefined;
+    });
+  }
+
   credentials(id: string) {
     return this.enqueue(async () => {
       const config = await this.read();
       if (!config || config.id !== id) throw new Error('Профиль API больше не доступен');
-      const key = config.useKey ? await this.keyStore(config).loadKey() : null;
+      const key = config.apiType !== 'lm-studio' && config.useKey ? await this.keyStore(config).loadKey() : null;
       return { baseURL: config.baseURL, key, ...(config.apiType && { apiType: config.apiType }) };
     });
   }
 
-  save(input: unknown): Promise<CompatibleProfile> {
+  save(input: unknown, restore?: Parameters<ProviderKeyStore['save']>[1], expectedId?: string): Promise<CompatibleProfile> {
     return this.enqueue(async () => {
       const parsed = saveCompatibleSchema.safeParse(input);
       if (!parsed.success) throw new Error('Некорректные настройки профиля API');
       const { key, ...fields } = parsed.data;
+      if (fields.apiType === 'lm-studio') fields.useKey = false;
       const previous = await this.read();
+      if (expectedId && previous?.id !== expectedId) throw new Error('Profile changed');
       const sameAddress = previous?.baseURL === fields.baseURL;
       const config = { ...fields, id: sameAddress ? previous.id : randomUUID() };
       const previousKeys = previous && this.keyStore(previous);
@@ -44,7 +56,7 @@ export class CompatibleProfileStore {
       const temporary = `${this.filePath}.${randomUUID()}.tmp`;
       try {
         await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-        if (config.useKey && key) await keys.save(key);
+        if (config.useKey && key && await keys.save(key, restore) === 'none') throw new Error('Отменено');
         await rename(temporary, this.filePath);
       } catch (error) {
         if (!sameAddress) await keys.remove().catch(() => {});
@@ -73,7 +85,7 @@ export class CompatibleProfileStore {
 
   private async connection(config: Awaited<ReturnType<CompatibleProfileStore['read']>>): Promise<CompatibleProfile | undefined> {
     if (!config) return;
-    const storage = config.useKey ? await this.keyStore(config).loadStorage() : 'none';
+    const storage = config.apiType !== 'lm-studio' && config.useKey ? await this.keyStore(config).loadStorage() : 'none';
     return { ...config, kind: 'openai', hasKey: storage === 'encrypted' || storage === 'memory', temporaryKey: storage === 'memory' };
   }
 

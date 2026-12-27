@@ -19,6 +19,7 @@ export function createProviders(
   polza: Pick<PolzaStore, 'credentials'>,
   compatible: Pick<CompatibleProfileStore, 'load' | 'credentials'>,
   extras: AIProvider[] = [],
+  profiles?: import('../openai-profiles').OpenAIProfiles,
 ) {
   const external = plusVibeSearch(() => plusVibe.loadKey());
   const fixed: AIProvider[] = [
@@ -63,20 +64,22 @@ export function createProviders(
       listModels: ({ baseURL, key }) => listOpenAIModels(baseURL, key, 'polza'),
     },
   ];
-  return new ProviderRegistry([...fixed, ...extras], async () => {
-    const profile = await compatible.load();
+  return new ProviderRegistry([...fixed, ...extras], async requested => {
+    const entry = profiles?.find(requested);
+    const store = entry?.store ?? compatible;
+    const profile = entry?.profile ?? await compatible.load();
     if (!profile) return undefined;
     const { id, apiType } = profile;
     const local = apiType === 'lm-studio';
     return {
-      id, local,
+      id, local, generic: !local,
       search: () => local ? external : false,
       connect: async () => {
-        const connection = await compatible.credentials(id);
+        const connection = await store.credentials(id);
         if (connection.baseURL !== profile.baseURL || connection.apiType !== apiType) {
           throw new Error('РќР°СЃС‚СЂРѕР№РєРё РїРѕРґРєР»СЋС‡РµРЅРёСЏ РёР·РјРµРЅРёР»РёСЃСЊ. РџРѕРІС‚РѕСЂРёС‚Рµ Р·Р°РїСЂРѕСЃ.');
         }
-        return connection;
+        return local ? { ...connection, key: null } : connection;
       },
       listModels: ({ baseURL, key }) => local ? listLMStudioModels(baseURL, key) : listOpenAIModels(baseURL, key),
     };

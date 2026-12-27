@@ -11,6 +11,7 @@ export interface ExtraConnection {
   slot: string;
   provider: AIProvider;
   row(): Promise<ConnectionProfile>;
+  restore(key: string, confirm: (replace: boolean) => Promise<boolean>): Promise<boolean>;
   write(change: ConnectionChange): Promise<void>;
 }
 
@@ -27,6 +28,7 @@ function zai(directory: string, encryption: KeyEncryption, coding: boolean): Ext
   if (!coding) models.push('glm-5.3-flash', 'glm-5.3-flashx');
   return {
     slot,
+    restore: async (key, confirm) => await store.save(key, { confirm }) === 'encrypted',
     provider: {
       id, search: () => false,
       connect: async () => ({ baseURL, key: await store.loadKey() }),
@@ -56,6 +58,7 @@ function refuseless(directory: string, encryption: KeyEncryption): ExtraConnecti
   const store = new CompatibleProfileStore(join(directory, slot), encryption);
   return {
     slot,
+    restore: async (key, confirm) => (await store.save({ baseURL, name, apiType: 'openai', useKey: true, key }, { confirm })).hasKey,
     provider: {
       id, search: () => false,
       async connect() {

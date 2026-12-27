@@ -1,3 +1,4 @@
+import { serviceLabel, type CloudService } from '../shared/account-data';
 import { cloudAppearance } from '../shared/settings';
 import { expenseRows, projectList, cloudProject, DEFAULT_MEDIA_CONSENT, mediaConsentSchema, mediaItemSchema, mediaQuotaSchema, type MediaConsent } from '../shared/account-data';
 import { attachmentKind, decodeAttachment, type Attachment } from '../shared/attachment';
@@ -41,8 +42,8 @@ import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type Ac
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
   workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds' | 'pullPrefix'>>,
-  confirmCopy?: (service: 'polza' | 'plusvibe', email: string, origin: string, replace?: { id: string; name: string }) => Promise<string | undefined>,
-  restore?: (service: 'polza' | 'plusvibe', email: string, key: string) => Promise<boolean>,
+  confirmCopy?: (service: CloudService, email: string, origin: string, replace?: { id: string; name: string }) => Promise<string | undefined>,
+  restore?: (service: CloudService, email: string, key: string) => Promise<boolean>,
   onTransfer?: (update: import('../shared/account').ChatTransfer) => void) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
   const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
@@ -268,7 +269,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         await authorized(`/providers/${id}`, { name, service, key }, 'PATCH');
         return {};
       }
-      const name = service === 'polza' ? 'Polza.ai' : 'PlusVibeAPI';
+      const name = serviceLabel(service);
       return data({ op: 'save', target: { kind: 'providers', body: { name, service, key } } });
     }
     if (input.op === 'changes' || input.op === 'delete-everywhere') {

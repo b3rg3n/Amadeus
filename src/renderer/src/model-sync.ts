@@ -1,5 +1,6 @@
+import type { CloudService } from '../../shared/account-data';
 type Models = { favorites: string[]; backgroundModel: string | null };
-type Link = Models & { id: string; service: 'polza' | 'plusvibe'; preferencesVersion: string; paused?: boolean };
+type Link = Models & { id: string; service: CloudService; preferencesVersion: string; paused?: boolean };
 const key = (owner: string, local: string) => `model-sync.v1:${owner}:${local}`;
 const running = new Set<string>();
 const pending = new Map<string, Models>();
