@@ -28,7 +28,7 @@
   min-width: 0;
   padding: 18px 10px;
   border-right: 1px solid var(--border);
-  background: rgb(255 255 255 / 2%);
+  background: var(--dialog-nav);
 }
 
 .settings-nav h2 {
@@ -256,7 +256,7 @@
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   color: var(--text);
-  background: rgb(255 255 255 / 4%);
+  background: var(--control-fill);
 }
 
 .number-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -271,7 +271,7 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--text);
-  background: rgb(255 255 255 / 4%);
+  background: var(--control-fill);
   border: 1px solid var(--border-strong);
   border-radius: 9px;
 }
@@ -327,17 +327,17 @@
   margin: 12px -24px -24px;
   padding: 12px 24px;
   border-top: 1px solid var(--border);
-  background: var(--surface-1);
+  background: var(--dialog-fill);
 }
 
 /* Avoid sampling the chat and scrolling controls behind the settings surfaces. */
 .app-shell[data-interface-style='liquid-glass'] .modal-dialog.settings-dialog {
-  background-color: #11141d;
+  background-color: var(--dialog-fill);
   backdrop-filter: none;
 }
 
 .app-shell[data-interface-style='liquid-glass'] .settings-dialog .appearance-settings .appearance-actions {
-  background: #11141d;
+  background: var(--dialog-fill);
 }
 .settings-dialog .search-options h3:not(:first-child) {
   margin-top: 6px;
@@ -377,7 +377,7 @@
   margin: 10px 0 0;
   padding: 9px 12px;
   color: inherit;
-  background: rgb(255 255 255 / 4%);
+  background: var(--control-fill);
   border: 1px solid var(--border-strong);
   border-radius: 9px;
 }
