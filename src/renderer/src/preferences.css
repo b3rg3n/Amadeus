@@ -154,13 +154,68 @@
   border-top: 1px solid var(--border);
   padding-top: 16px;
 }
-.settings-api-connections > .connection-editor,
-.settings-api-connections > .server-data > :is(section, .connection-editor) {
+.integration-toolbar, .integration-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
 }
-.settings-api-connections .connection-editor + p { margin: 6px 0; }
+.settings-api-connections .integration-toolbar input.connection-search { flex: 1 1 210px; min-width: 0; margin: 0; }
+.settings-api-connections .integration-toolbar select { width: auto; max-width: 100%; margin: 0; }
+.settings-api-connections .integration-filters button { margin: 0; font-size: 12px; border-radius: 18px; padding: 6px 12px; }
+.settings-api-connections .integration-filters button[aria-pressed=true] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--background-fill));
+}
+.settings-api-connections details.integration-add { border-style: dashed; }
+.settings-api-connections details.integration-card[hidden] { display: none; }
+.settings-api-connections details.integration-card > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  list-style: none;
+}
+.integration-card > summary::after { content: '›'; color: var(--muted); font-size: 20px; }
+.integration-card[open] > summary::after { transform: rotate(90deg); }
+.settings-api-connections .integration-card .connection-status { margin-left: 0; }
+.integration-badge { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: white; font: bold 13px system-ui; }
+.settings-api-connections .connection-search {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  color: inherit;
+  background: var(--background-fill);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.settings-api-connections .connection-editor,
+.settings-api-connections .connection-editor article {
+  margin-top: var(--card-gap);
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 4%, var(--background-fill));
+  overflow-wrap: anywhere;
+}
+.settings-api-connections .connection-editor:not([open]):hover { border-color: var(--muted); }
+.settings-api-connections .connection-editor article { background: var(--hover-fill); }
+.settings-api-connections summary { cursor: pointer; }
+.settings-api-connections .connection-editor > summary { padding: 12px 14px; margin: -12px -14px; }
+.settings-api-connections .connection-editor[open] > summary { margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+.settings-api-connections .connection-status {
+  display: block;
+  margin: 4px 0 0 16px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.settings-api-connections .connection-editor h4 { margin: 12px 0 0; }
+.settings-api-connections .connection-backups { border-top: 1px solid var(--border); padding-top: 10px; }
+.settings-api-connections :is(.cloud-tools, .connection-backups) { margin-top: 10px; }
+.settings-api-connections :is(.cloud-tools, .connection-backups)[open] > summary { margin-bottom: 8px; }
 .settings-dialog .connection-editor .compatible-fields { margin-block: 8px; }
 @container (max-width: 520px) {
   .settings-dialog :is(.pref-fields, .dictation-fields) { grid-template-columns: minmax(0, 1fr); }

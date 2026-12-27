@@ -24,7 +24,7 @@ import { useWallpaper } from './wallpaper';
 import { AppearanceSettings } from './appearance-settings';
 import { CommitButton } from './commit-button';
 import { Billing } from './billing';
-import { ConnectionSettings } from './connection-settings';
+import { ConnectionList, ConnectionSettings } from './connection-settings';
 import { restoreConnection, type ConnectionProfile } from '../../shared/connections';
 import { allowsProjectTools, type ModelCatalogResult } from '../../shared/model-catalog';
 import { autoApprovalSchema, supportsWebSearch, usesProjectTools } from '../../shared/chat-mode';
@@ -942,7 +942,7 @@ function App() {
                 onRestored={async slot => {
                   setConnections(await window.amadeus.connections());
                   if (provider === slot) { setCatalog(undefined); setModelRefresh(value => value + 1); }
-                }} /> : connections.map(renderLocal)}
+                }} /> : <ConnectionList rows={connections} renderLocal={renderLocal} />}
             </div>}
           </section>
         </>}

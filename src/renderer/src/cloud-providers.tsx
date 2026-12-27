@@ -3,6 +3,7 @@ import { modelStatus, pullModels, sameModels } from './model-sync';
 import { cloudService, serviceLabel, pageSize, type DataCommand, type Row } from '../../shared/account-data';
 import type { ConnectionProfile } from '../../shared/connections';
 import { RecordForm } from './server-record';
+import { ConnectionList } from './connection-settings';
 
 type Provider = Extract<Row, { hasKey: boolean }>;
 const target = { kind: 'providers' } as const;
@@ -149,6 +150,11 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
   const sending = rows.some(r => r.id && uploading(owner, r.id));
   return <fieldset className="server-data" disabled={busy || disabled || sending} style={{ minWidth: 0 }}>
     <legend>Подключения и резервные копии</legend>
+    {notice && <p role="status">{notice}</p>}
+    {busy && <p>Загрузка…</p>}
+    {edit ? <RecordForm target={target} row={edit === 'new' ? undefined : edit} save={request => run(request)} cancel={() => setEdit(undefined)} /> : <>
+    <details className="cloud-tools">
+      <summary>Управление облачными копиями{(offset > 0 || providers.length === pageSize) && ` · Страница ${1 + offset / pageSize}`}</summary>
     {loaded && rows.map(r => {
       const local = r.id;
       if (!local) return null;
@@ -157,36 +163,38 @@ export function CloudProviders({ renderLocal, owner, rows, disabled, onRestored,
       return <p key={r.id}>{serviceLabel(link.service)}: привязанная запись не на этой странице или удалена. <button type="button" onClick={() => setModelLink(owner, local)}>Отвязать</button></p>;
     })}
     <p>Запросы к моделям идут напрямую с устройства. Восстановленные ключи остаются на нём даже после выхода из аккаунта. Для восстановления OpenAI API сначала сохрани тот же базовый URL без ключа. Для старых копий без сервиса укажи сервис и ключ заново.</p>
-    {notice && <p role="status">{notice}</p>}
-    {busy && <p>Загрузка…</p>}
-    {edit ? <RecordForm target={target} row={edit === 'new' ? undefined : edit} save={request => run(request)} cancel={() => setEdit(undefined)} /> : <>
       <button type="button" onClick={() => setEdit('new')}>+ Добавить в облако</button>
       <button type="button" onClick={() => load(offset)}>Обновить список</button>
-      {rows.map(row => {
-        const { storage } = row;
-        const slot = binding(row);
-        if (!slot) return renderLocal(row);
-        const canCopy = storage === 'encrypted' || storage === 'memory';
-        const copies = providers.filter(p => p.service === slot);
-        const count = copies.filter(p => p.hasKey).length;
-        const partial = offset > 0 || providers.length === pageSize;
-        return <section key={slot}>
-          {renderLocal(row)}
-          <p>{!loaded ? 'Статус копий неизвестен.' : <>
-            Копий ключа {partial ? 'на странице' : 'в аккаунте'}: {count}.
-            {count > 0 && (canCopy ? ' Ключи не сравниваются. После замены обнови нужную копию вручную.'
-              : ' Можно восстановить ключ из аккаунта.')}
-          </>}</p>
-          {canCopy && loaded && <button type="button" onClick={() => run({ op: 'copy-key', owner, service: slot })}>
-            Создать новую копию {serviceLabel(slot)}…</button>}
-          {loaded && copies.map(p => record(p, canCopy))}
-        </section>;
-      })}
-      {loaded && providers.filter(p => !p.service || !rows.some(r => binding(r) === p.service)).map(p => record(p))}
       {(offset > 0 || providers.length === pageSize) && <>
         <button type="button" disabled={!offset} onClick={() => load(offset - pageSize)}>Назад</button>
         <button type="button" disabled={providers.length < pageSize} onClick={() => load(offset + pageSize)}>Далее</button>
       </>}
+    </details>
+    <ConnectionList rows={rows} renderLocal={renderLocal}
+      unlinked={loaded ? providers.filter(p => !p.service || !rows.some(r => binding(r) === p.service))
+        .map(p => ({ id: p.id, name: p.name, content: record(p) })) : []}
+      backups={row => {
+        const slot = binding(row);
+        if (!slot) return;
+        const canCopy = row.storage === 'encrypted' || row.storage === 'memory';
+        const copies = loaded ? providers.filter(p => p.service === slot) : [];
+        const count = copies.filter(p => p.hasKey).length;
+        const partial = offset > 0 || providers.length === pageSize;
+        return {
+          status: loaded ? `Копий ключа${partial ? ' на странице' : ''}: ${count}` : 'Копии: —',
+          names: copies.map(p => p.name),
+          content: <>
+            {!loaded ? <p>Статус копий неизвестен.</p> : <>
+              {!copies.length && <p>{partial ? 'На этой странице копий нет.' : 'Копий пока нет.'}</p>}
+              {count > 0 && <p>{canCopy ? 'Ключи не сравниваются. После замены обнови нужную копию вручную.'
+                : 'Можно восстановить ключ из аккаунта.'}</p>}
+              {canCopy && <button type="button" onClick={() => run({ op: 'copy-key', owner, service: slot })}>
+                Создать новую копию…</button>}
+              {copies.map(p => record(p, canCopy))}
+            </>}
+          </>,
+        };
+      }} />
     </>}
   </fieldset>;
 }
