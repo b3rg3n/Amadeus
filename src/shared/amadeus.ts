@@ -97,6 +97,9 @@ export interface AmadeusApi {
   onChatTransfer(listener: (update: import('./account').ChatTransfer) => void): () => void;
   onChatEvent(listener: (event: ChatEvent) => void): () => void;
   openMessageLink(url: string): Promise<void>;
+  gitInfo(projectId: string): ReturnType<typeof import('../main/git-ci').gitInfo>;
+  gitSwitch(projectId: string, branch: string): ReturnType<typeof import('../main/git-ci').switchBranch>;
+  gitRuns(projectId: string, branch: string): ReturnType<typeof import('../main/git-ci').getRuns>;
   commitProject(projectId: string, title: string, push?: boolean): Promise<void>;
   loadWorkspace(): Promise<Workspace>;
   changeProject(input: import('./workspace').ProjectChange): Promise<void>;

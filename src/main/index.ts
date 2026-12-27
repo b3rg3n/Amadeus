@@ -73,6 +73,7 @@ import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
 import { commitProject, pushCommit } from './commit';
+import { gitInfo, getRuns, switchBranch } from './git-ci';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
@@ -442,6 +443,28 @@ app.whenReady().then(async () => {
     return result;
   }
   let committing = false;
+  function gitPath(id: unknown) {
+    const project = workspace.selectedProject;
+    if (!project?.path || project.id !== id) throw new Error('Выбран другой проект.');
+    return project.path;
+  }
+  ipcMain.handle('git:info', (event, id) => {
+    assertTrustedSender(event);
+    return gitInfo(gitPath(id));
+  });
+  ipcMain.handle('git:runs', (event, id, branch) => {
+    assertTrustedSender(event);
+    return getRuns(gitPath(id), branch);
+  });
+  ipcMain.handle('git:switch', async (event, id, branch) => {
+    assertTrustedSender(event);
+    if (committing) throw new Error('Git уже занят.');
+    const cwd = gitPath(id);
+    committing = true;
+    try {
+      return await enqueueWrite(() => switchBranch(cwd, branch, () => gitPath(id) === cwd));
+    } finally { committing = false; }
+  });
   ipcMain.handle('git:commit', async (event, id, title, push) => {
     assertTrustedSender(event);
     if (committing) throw new Error('Git is already busy');

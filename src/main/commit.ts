@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 
-function git(cwd: string, args: string[]): Promise<string> {
+export function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(process.platform === 'win32' ? 'git.exe' : 'git', args, {
       cwd, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },

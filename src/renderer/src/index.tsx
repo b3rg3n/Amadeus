@@ -22,6 +22,7 @@ import { ChatBackup } from './chat-backup';
 import { AdvancedSettings } from './advanced-settings';
 import { useWallpaper } from './wallpaper';
 import { AppearanceSettings } from './appearance-settings';
+import { GitPanel } from './git-panel';
 import { CommitButton } from './commit-button';
 import { Billing } from './billing';
 import { ConnectionList, ConnectionSettings } from './connection-settings';
@@ -754,6 +755,7 @@ function App() {
             {project?.path && !visibleSidebar && <span className="header-project" title={project.path}>{project.name}</span>}
           </div>
           <div className="header-actions">
+            {project?.path && <GitPanel key={project.id} id={project.id} locked={history.busy || !!history.runningId} />}
             {mode === 'agent' && project?.path && <CommitButton key={project.id} projectId={project.id} />}
             {activeProfile?.billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
           </div>
