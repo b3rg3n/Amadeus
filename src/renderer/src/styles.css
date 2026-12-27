@@ -22,7 +22,7 @@
   --active-fill: rgb(255 255 255 / 9.5%);
   --focus: color-mix(in srgb, var(--accent, #e4002b) 75%, #ffffff);
   --sidebar-width: 244px;
-  --content-width: min(760px, 100%);
+  --content-width: min(100%, clamp(760px, 74cqi, 1360px));
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --control-motion: 150ms;
   --panel-motion: 210ms;

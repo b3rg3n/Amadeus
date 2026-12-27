@@ -327,12 +327,17 @@
   margin: 12px -24px -24px;
   padding: 12px 24px;
   border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
-  backdrop-filter: blur(18px);
+  background: var(--surface-1);
+}
+
+/* Avoid sampling the chat and scrolling controls behind the settings surfaces. */
+.app-shell[data-interface-style='liquid-glass'] .modal-dialog.settings-dialog {
+  background-color: #11141d;
+  backdrop-filter: none;
 }
 
 .app-shell[data-interface-style='liquid-glass'] .settings-dialog .appearance-settings .appearance-actions {
-  background: color-mix(in srgb, #11141d 88%, transparent);
+  background: #11141d;
 }
 .settings-dialog .search-options h3:not(:first-child) {
   margin-top: 6px;
