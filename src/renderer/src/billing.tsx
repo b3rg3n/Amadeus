@@ -57,8 +57,20 @@ export function Billing({ providerId, owner }: { providerId: string; owner?: str
 
   return (
     <div className="billing">
-      <span>{balance && !balance.stale && !failed && low && balance.value <= Number(low) && <b style={{color:'#ffad69'}} role="status">Мало средств · </b>}{header === 'available' ? 'Доступно' : 'Баланс'} <strong title={balance ? `Обновлено: ${timestamp.format(balance.updatedAt)}` : undefined}><Reading format={money} reading={balance && { ...balance, stale: balance.stale || failed }} /></strong></span>
-      <button type="button" aria-haspopup="dialog" aria-controls="billing-dialog" onClick={() => setOpen(true)}>Расходы</button>
+      <button
+        type="button"
+        className="billing-trigger"
+        aria-haspopup="dialog"
+        aria-controls="billing-dialog"
+        aria-label={`Расходы ${name}`}
+        title={balance ? `Расходы ${name} · обновлено ${timestamp.format(balance.updatedAt)}` : `Расходы ${name}`}
+        onClick={() => setOpen(true)}
+      >
+        {balance && !balance.stale && !failed && low && balance.value <= Number(low) && (
+          <span className="billing-low-dot" aria-label="Мало средств" title="Мало средств" />
+        )}
+        <strong><Reading format={money} reading={balance && { ...balance, stale: balance.stale || failed }} /></strong>
+      </button>
       <Dialog id="billing-dialog" labelledBy="billing-title" open={open} onCancel={() => setOpen(false)}>
         <h2 id="billing-title">Расходы {name}</h2>
         <p>{description}</p>
