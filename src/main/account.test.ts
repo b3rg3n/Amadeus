@@ -10,6 +10,24 @@ import { randomUUID } from 'node:crypto';
 
 const fetchApi = vi.fn();
 
+it('checks the media owner before deletion and returns the refreshed quota', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const call = createAccount(true, new WorkspaceStore(dir, vi.fn()));
+  const owner = randomUUID(), id = randomUUID(), email = 'a@example.org';
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email, isAdmin: false }));
+  await call({ action: 'login', email, password: 'test-password' });
+  fetchApi.mockClear();
+  const remove = (owner: string) => call({ action: 'data', request: { op: 'media-delete', owner, id } });
+  expect((await remove(randomUUID())).data).toBeUndefined();
+  expect(fetchApi).not.toHaveBeenCalled();
+  const mediaQuota = { usedBytes: 0, count: 0, quotaBytes: 1024, fileLimitBytes: 512 };
+  fetchApi.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(Response.json(mediaQuota));
+  expect((await remove(owner)).data).toEqual({ mediaQuota });
+  expect(fetchApi.mock.calls.map(([url, options]) => [new URL(url).pathname, options.method])).toEqual([
+    [`/api/v1/media/${id}`, 'DELETE'], ['/api/v1/media/quota', 'GET'],
+  ]);
+});
+
 it.each(['offline', '503'])('allows retry after %s on a fresh profile without creating a false session', async failure => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const call = createAccount(true);

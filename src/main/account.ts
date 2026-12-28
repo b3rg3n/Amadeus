@@ -1,9 +1,11 @@
+import { accountMedia } from './account-media';
+import { accountHttp, HttpError, Notice } from './account-http';
+import { sendChat } from './chat-upload';
 import { serviceLabel, type CloudService } from '../shared/account-data';
 import { cloudAppearance } from '../shared/settings';
-import { expenseRows, projectList, cloudProject, DEFAULT_MEDIA_CONSENT, mediaConsentSchema, mediaItemSchema, mediaQuotaSchema, type MediaConsent } from '../shared/account-data';
-import { attachmentKind, decodeAttachment, type Attachment } from '../shared/attachment';
+import { expenseRows, projectList, cloudProject, DEFAULT_MEDIA_CONSENT, mediaConsentSchema, type MediaConsent } from '../shared/account-data';
 import { createHash } from 'node:crypto';
-import { app, net, safeStorage } from 'electron';
+import { app, safeStorage } from 'electron';
 import { join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { z } from 'zod';
@@ -15,6 +17,8 @@ import { observeFacts } from './fact-log';
 
 import type { ExternalSearch } from './providers/search';
 import { parseMessageLink } from '../shared/message-link';
+import { MissingSessionError, type WorkspaceStore } from './workspace-store';
+import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
 const maxQueryLength = 512;
 const searchErrors: Record<number, string> = {
@@ -32,13 +36,6 @@ const searchPage = z.object({ results: z.array(z.object({
 const avatarRoute = '/media/avatar';
 
 const pair = z.object({ access_token: z.string().min(1), refresh_token: z.string().length(43), expires_in: z.number() });
-class Notice extends Error {}
-class HttpError extends Error {
-  constructor(readonly status: number) { super(); }
-}
-
-import { MissingSessionError, type WorkspaceStore } from './workspace-store';
-import { chatChange, snapshot, fields, rows, pageSize, type DataCommand, type AccountData } from '../shared/account-data';
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
   workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds' | 'pullPrefix'>>,
@@ -46,6 +43,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   restore?: (service: CloudService, email: string, key: string) => Promise<boolean>,
   onTransfer?: (update: import('../shared/account').ChatTransfer) => void) {
   const origin = production ? 'https://ai.studymanager.site' : 'https://localhost:7030';
+  const { request, requestRaw } = accountHttp(origin);
   const file = join(app.getPath('userData'), production ? 'ai.studymanager.site.session' : 'localhost-7030.session');
   let access = '';
   let expires = 0;
@@ -87,15 +85,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     if (!owner || !existsSync(mediaConsentFile())) return { ...DEFAULT_MEDIA_CONSENT };
     try { return mediaConsentSchema.parse(JSON.parse(readFileSync(mediaConsentFile(), 'utf8'))); }
     catch { return { ...DEFAULT_MEDIA_CONSENT }; }
-  }
-
-  function mediaAllowed(file: Attachment): boolean {
-    const kind = attachmentKind(file);
-    return kind === 'image' ? mediaConsent.images : kind === 'audio' ? mediaConsent.audio : mediaConsent.documents;
-  }
-
-  function attachmentBytes(file: Exclude<Attachment, { type: 'cloud' }>): Buffer {
-    return file.type === 'text' ? Buffer.from(file.content, 'utf8') : Buffer.from(file.content, 'base64');
   }
 
   function applyProfile({ facts, systemPrompt }: import('../shared/account-data').ProfileFields,
@@ -143,21 +132,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     resetSync();
   }
 
-  async function request(path: string, body?: unknown, token?: string, method = body ? 'POST' : 'GET', signal?: AbortSignal) {
-    const route = path.startsWith('/') ? path : `/auth/${path}`;
-    const response = await net.fetch(`${origin}/api/v1${route}`, {
-      method, redirect: 'error', credentials: 'omit', cache: 'no-store',
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
-      headers: {
-        ...(!!body && { 'Content-Type': 'application/json' }),
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) throw new HttpError(response.status);
-    if (response.status === 204 && path.startsWith('/sessions/sync/')) return response.headers.get('X-Chat-Revision');
-    return response.status === 204 ? null : response.json();
-  }
   async function issue(path: 'login' | 'register' | 'refresh', body?: unknown) {
     const storageError = new Notice('Защищённое хранилище недоступно. Проверь доступ к нему.');
     if (!safeStorage.isEncryptionAvailable() ||
@@ -192,20 +166,6 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         throw retry;
       }
     }
-  }
-
-  async function requestRaw(path: string, method: 'GET' | 'PUT', bytes?: Buffer, token?: string, signal?: AbortSignal) {
-    const response = await net.fetch(`${origin}/api/v1${path}`, {
-      method, redirect: 'error', credentials: 'omit', cache: 'no-store',
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
-      headers: {
-        ...(bytes !== undefined && { 'Content-Type': 'application/octet-stream' }),
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-      body: bytes ? new Uint8Array(bytes) : undefined,
-    });
-    if (!response.ok) throw new HttpError(response.status);
-    return response;
   }
 
   async function authorizedRaw(path: string, method: 'GET' | 'PUT', bytes?: Buffer, signal?: AbortSignal) {
@@ -356,41 +316,9 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
       if (owner !== input.owner) throw new Notice('Проверь аккаунт.');
       return { expenses: expenseRows.parse(rows) };
     }
-    if (input.op === 'media-quota') {
+    if (input.op === 'media-quota' || input.op === 'media-list' || input.op === 'media-delete' || input.op === 'media-download') {
       if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
-      return { mediaQuota: mediaQuotaSchema.parse(await authorized('/media/quota')) };
-    }
-    if (input.op === 'media-list') {
-      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
-      const page = await authorized(`/media?offset=${input.offset}&limit=${pageSize}`);
-      const [items, quota] = await Promise.all([
-        Promise.resolve(mediaItemSchema.array().parse(page)),
-        authorized('/media/quota').then(q => mediaQuotaSchema.parse(q)),
-      ]);
-      return { mediaItems: items, mediaQuota: quota };
-    }
-    if (input.op === 'media-delete') {
-      if (!user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
-      await authorized(`/media/${input.id}`, undefined, 'DELETE');
-      const quota = mediaQuotaSchema.parse(await authorized('/media/quota'));
-      return { mediaQuota: quota };
-    }
-    if (input.op === 'media-download') {
-      if (!workspace?.hydrateAttachment || !user || owner !== input.owner) throw new Notice('Проверь аккаунт.');
-      const local = await workspace.exportChat(input.sessionId).catch(() => { throw new Notice('Чат не найден.'); });
-      const turn = local.turns.find(t => t.runId === input.runId);
-      const placeholder = turn?.localAttachments?.find(a => a.mediaId === input.mediaId);
-      if (local.cacheOwner && local.cacheOwner !== owner) throw new Notice('Другой аккаунт.');
-      if (placeholder?.type !== 'cloud') throw new Notice('Вложение не найдено в сообщении.');
-      const response = await authorizedRaw(`/media/${input.mediaId}`, 'GET');
-      const bytes = Buffer.from(await response.arrayBuffer());
-      const sha256 = createHash('sha256').update(bytes).digest('hex').toUpperCase();
-      if (placeholder.size !== bytes.length || placeholder.sha256 !== sha256)
-        throw new Notice('Контрольная сумма файла не совпала. Загрузка отменена.');
-      const decoded = decodeAttachment(placeholder.name, bytes, b => Buffer.from(b).toString('base64'));
-      const hydrated: Attachment = { ...decoded, mediaOwner: owner, mediaId: input.mediaId, size: bytes.length, sha256 };
-      const imported = await workspace.hydrateAttachment(input.sessionId, input.runId, input.mediaId, hydrated);
-      return { imported };
+      return accountMedia(input, workspace, { authorized, authorizedRaw });
     }
     if (input.op === 'replace-cloud') {
       if (!workspace || owner !== input.owner) throw new Notice('Аккаунт изменился.');
@@ -467,119 +395,15 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
   async function upload(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId: string, revision?: string) {
     try {
       return await transfer(sessionId, 'upload', async report => {
-        return sendChat(local, sessionId, report, revision);
+        if (local.cacheOwner && local.cacheOwner !== owner) throw new Notice('Другой аккаунт.');
+        if (removedChats.has(`${owner}:${local.syncKey}`)) throw new Notice('Эта копия удалена из аккаунта. История останется на устройстве.');
+        return sendChat(local, sessionId, report, revision, {
+          owner, sync, workspace, mediaConsent, authorized, authorizedRaw,
+          onProgress: value => { mediaProgress = value; },
+        });
       });
     }
     finally { mediaProgress = undefined; }
-  }
-
-  async function sendChat(local: Awaited<ReturnType<WorkspaceStore['exportChat']>>, sessionId: string, report: (fraction: number) => void, revision?: string) {
-    if (local.cacheOwner && local.cacheOwner !== owner) throw new Notice('Другой аккаунт.');
-    if (removedChats.has(`${owner}:${local.syncKey}`)) throw new Notice('Эта копия удалена из аккаунта. История останется на устройстве.');
-    const files = local.turns.flatMap(t => t.localAttachments ?? []);
-    const needsUpload = (file: Attachment) => file.type !== 'cloud' && mediaAllowed(file) && !(file.mediaOwner === owner && file.mediaId);
-    const total = files.filter(needsUpload).length;
-    let current = 0;
-    const assignments: { mediaOwner: string; runId: string; index: number; mediaId: string; size: number; sha256: string }[] = [];
-    let uploadedMedia = 0;
-
-
-    const preparedTurns = [];
-    for (const turn of local.turns) {
-      const attachmentIds: string[] = [];
-      for (const [index, file] of (turn.localAttachments ?? []).entries()) {
-        if (!owner || file.type === 'cloud' || !needsUpload(file)) continue;
-        mediaProgress = { current: ++current, total };
-        const bytes = attachmentBytes(file);
-        const sha256 = createHash('sha256').update(bytes).digest('hex').toUpperCase();
-        // Stable across retries, including a lost response before the local save.
-        const hex = createHash('sha256').update(JSON.stringify([owner, local.syncKey, turn.runId, index, sha256])).digest('hex');
-        const mediaId = `${hex.slice(0,8)}-${hex.slice(8,12)}-4${hex.slice(13,16)}-8${hex.slice(17,20)}-${hex.slice(20,32)}`;
-        try {
-          if (attachmentIds.length >= 20) throw new Notice('До 20 файлов на сообщение.');
-          const response = await authorizedRaw(`/media/${mediaId}?name=${encodeURIComponent(file.name)}`, 'PUT', bytes);
-          const saved = mediaItemSchema.parse(await response.json());
-          if (saved.id !== mediaId || saved.sha256 !== sha256 || saved.size !== bytes.length) throw new Notice('Ошибка проверки файла.');
-          assignments.push({ mediaOwner: owner, runId: turn.runId, index, mediaId, size: bytes.length, sha256 });
-          attachmentIds.push(mediaId);
-          uploadedMedia++;
-          report(0.12 + 0.58 * current / (total + 1));
-        } catch (error) {
-          if (!(error instanceof HttpError) || ![400,409,413,507].includes(error.status)) throw error;
-          const why = error.status === 413 ? 'сервер отклонил файл из-за размера (HTTP 413)' : error.status === 507 ? 'заполнена квота' : `HTTP ${error.status}`;
-          throw new Notice(`Не сохранено: ${file.name} (${why}). Повтори сохранение чата.`);
-        }
-      }
-      preparedTurns.push({
-        ...(mediaConsent.journal && turn.journal ? { journal: turn.journal } : {}),
-        runId: turn.runId,
-        prompt: turn.prompt,
-        ...(!turn.prompt.trim() && { attachmentOnly: true }),
-        outcome: turn.outcome, answer: turn.answer,
-        ...(turn.modelId !== undefined ? { modelId: turn.modelId } : {}),
-        providerId: turn.providerId,
-        ...(attachmentIds.length ? { attachmentIds } : {}),
-      });
-    }
-
-    if (!preparedTurns.length) throw new Notice('Нет сообщений для отправки.');
-    const body = { title: local.title, turns: preparedTurns };
-    if (local.title.trim().length < 1 || local.title.length > 120 || preparedTurns.length > 2000 ||
-        preparedTurns.some(t => t.prompt.length > 524288 || t.answer.length > 524288 || (!t.outcome && !t.answer.trim())))
-      throw new Notice('Проверь формат и размер истории: до 2000 пар, до 524288 символов на сообщение.');
-    const bytes = Buffer.byteLength(JSON.stringify(body));
-    if (bytes > 8388608) throw new Notice('Текст чата превышает 8 МиБ.');
-    const path = `/sessions/sync/${local.syncKey}`;
-    // Newly assigned attachment IDs disappear from later exports. Check them separately
-    // so enabling media for old turns always forces a full, prefix-checked upload.
-    const digest = (end: number) => createHash('sha256').update(JSON.stringify([
-      local.syncKey, body.turns.slice(0, end).map(({ attachmentIds: _, ...turn }) => turn),
-    ])).digest('hex');
-    const saved = sync?.checkpoint(sessionId);
-    const reusable = saved && saved.offset < preparedTurns.length && saved.digest === digest(saved.offset)
-      && !preparedTurns.slice(0, saved.offset).some(t => t.attachmentIds);
-    const checkpoint = (stamp: unknown, offset: number) =>
-      typeof stamp === 'string' && /^[1-9]\d{0,18}$/.test(stamp) ? { revision: stamp, offset, digest: digest(offset) } : undefined;
-    const target = 256 * 1024;
-    let stamp: unknown;
-    let complete = false;
-    if (!revision && sync && (reusable || bytes > target)) {
-      const sizes = preparedTurns.map(t => Buffer.byteLength(JSON.stringify(t)) + 1);
-      let start = reusable ? saved.offset : 0;
-      let basis = reusable ? saved.revision : '0';
-      const totalBytes = sizes.slice(start).reduce((a, b) => a + b, 0);
-      let sent = 0;
-      try {
-        while (start < preparedTurns.length) {
-          let end = start + 1;
-          let size = sizes[start];
-          while (end < sizes.length && size + sizes[end] <= target) size += sizes[end++];
-          const part = { title: local.title, turns: preparedTurns.slice(start, end) };
-          stamp = await authorized(`${path}/delta/${basis}/${start}`, part, 'PUT');
-          sent += size;
-          report(0.7 + 0.25 * sent / totalBytes);
-          if (end === preparedTurns.length) { complete = true; break; }
-          const cursor = checkpoint(stamp, end);
-          if (!cursor) break;
-          sync.track(sessionId, local, true, cursor);
-          basis = cursor.revision;
-          start = end;
-        }
-      } catch (error) {
-        // Old API, lost acknowledgement or a concurrent writer: reconcile via the
-        // normal full PUT. It verifies every pair and never replaces another branch.
-        if (!(error instanceof HttpError) || ![404, 405, 409].includes(error.status)) throw error;
-      }
-    }
-    if (!complete) {
-      report(0.7);
-      stamp = await authorized(path + (revision ? `/replace/${revision}` : ''), body, 'PUT');
-      report(0.95);
-    }
-    if (assignments.length) await workspace?.recordAttachmentIds?.(sessionId, assignments);
-    const offset = preparedTurns.length - Number(preparedTurns.at(-1)?.outcome === 'pending');
-    sync?.track(sessionId, local, false, checkpoint(stamp, offset));
-    return uploadedMedia ? { uploadedMedia } : {};
   }
 
   function scheduleRetry(delay = 30000) {

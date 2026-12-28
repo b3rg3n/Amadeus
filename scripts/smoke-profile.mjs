@@ -33,6 +33,8 @@ app.once('browser-window-created', (_, win) => {
         const api = window.amadeus;
         if (!(await api.connections()).length) throw Error('Missing provider profiles');
         if ((await api.update('status')).phase !== 'disabled') throw Error('Unexpected unpackaged updater');
+        const invalidAccount = await api.account({});
+        if (invalidAccount.signedIn !== false || !invalidAccount.message) throw Error('Unexpected account validation');
         const invalidChat = await api.startChat({}).then(() => '', error => String(error));
         if (!invalidChat.includes('Некорректный запрос чата')) throw Error('Unexpected chat validation');
         const skills = await api.skillsList();
