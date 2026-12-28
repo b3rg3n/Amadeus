@@ -30,6 +30,12 @@ app.once('browser-window-created', (_, win) => {
         const find = selector => wait(() => document.querySelector(selector));
         const toggle = await find('.workspace-header .sidebar-toggle');
         const sidebar = await find('#session-sidebar');
+        const api = window.amadeus;
+        const skills = await api.skillsList();
+        if (!Array.isArray(skills.skills) || !skills.projectRules) throw Error('Invalid skills snapshot');
+        if (!(await api.getWhisperStatus()).phase) throw Error('Missing Whisper status');
+        const gitError = await api.repositories('not-selected').then(() => '', error => String(error));
+        if (!gitError.includes('Выбран другой проект')) throw Error('Unexpected Git response: ' + gitError);
         const hidden = sidebar.inert;
         toggle.click();
         await wait(() => sidebar.inert !== hidden);

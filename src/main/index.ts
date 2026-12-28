@@ -13,28 +13,17 @@ import { plusVibeSearch } from './providers/plusvibe-search';
 import { BillingSession } from './providers/billing';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { createAccount } from './account';
 import { withFacts } from './fact-memory';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, clipboard, dialog, safeStorage, shell } from 'electron';
 import {
   GET_SYSTEM_NAME_CHANNEL,
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
   PASTE_ATTACHMENTS_CHANNEL,
-  DICTATION_AVAILABLE_CHANNEL,
-  TRANSCRIBE_DICTATION_CHANNEL,
-  CANCEL_DICTATION_CHANNEL,
-  DICTATION_HARDWARE_CHANNEL,
   WHISPER_STATUS_CHANNEL,
-  GET_WHISPER_STATUS_CHANNEL,
-  UNLOAD_WHISPER_CHANNEL,
   DICTATION_SHUTDOWN_CHANNEL,
-  LIST_WHISPER_MODELS_CHANNEL,
-  DOWNLOAD_WHISPER_MODEL_CHANNEL,
-  CANCEL_WHISPER_DOWNLOAD_CHANNEL,
-  DELETE_WHISPER_MODEL_CHANNEL,
   WHISPER_PROGRESS_CHANNEL,
   COPY_TEXT_CHANNEL,
   STOP_CHAT_CHANNEL,
@@ -47,13 +36,6 @@ import {
   DISCORD_STATUS_CHANNEL,
   LOAD_SETTINGS_CHANNEL,
   OPEN_MESSAGE_LINK_CHANNEL,
-  LOAD_WORKSPACE_CHANNEL,
-  OPEN_PROJECT_CHANNEL,
-  SELECT_WORKSPACE_CHANNEL,
-  CREATE_SESSION_CHANNEL,
-  RENAME_SESSION_CHANNEL,
-  UPDATE_PREFERENCES_CHANNEL,
-  DELETE_SESSION_CHANNEL,
   SESSION_TITLE_CHANNEL,
   HISTORY_ERROR_CHANNEL,
   NATIVE_DIALOG_CHANNEL,
@@ -61,36 +43,22 @@ import {
   SUPPORTS_SYSTEM_BACKGROUND_CHANNEL,
   SUPPORTS_MAC_VIBRANCY_CHANNEL,
   PREVIEW_WINDOW_BACKGROUND_CHANNEL,
-  SKILLS_LIST_CHANNEL,
-  SKILLS_READ_CHANNEL,
-  SKILLS_INSTALL_CHANNEL,
-  SKILLS_UNINSTALL_CHANNEL,
-  SKILLS_TOGGLE_CHANNEL,
-  SKILLS_SAVE_CUSTOM_CHANNEL,
-  SKILLS_PREVIEW_IMPORT_FILE_CHANNEL,
-  SKILLS_PREVIEW_IMPORT_URL_CHANNEL,
-  SKILLS_CONFIRM_IMPORT_CHANNEL,
 } from '../shared/amadeus';
 import { runIdentitySchema } from '../shared/chat';
 import { usesProjectTools } from '../shared/chat-mode';
 import { editDecisionSchema } from '../shared/edit-preview';
 import { parseMessageLink } from '../shared/message-link';
-import { DEFAULT_SETTINGS, generationKey, getWindowMaterial, settingsSchema, type Settings } from '../shared/settings';
-import { changeProjectSchema, updatePreferencesSchema, renameSessionSchema, selectionSchema, sessionIdSchema, startSessionChatSchema } from '../shared/workspace';
+import { DEFAULT_SETTINGS, generationKey, settingsSchema } from '../shared/settings';
+import { startSessionChatSchema } from '../shared/workspace';
 import { ChatRunner } from './chat-runner';
 import { readClipboardAttachments } from './clipboard-attachments';
 import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
-import { dictationSettingsSchema, modelIdSchema } from '../shared/dictation';
-import { commitProject, pushCommit } from './commit';
-import { repositories, repositoryPath } from './repositories';
-import { gitInfo, getRuns, switchBranch } from './git-ci';
 import { ProjectTools } from './project-tools';
 import { DiscordRpc } from './discord-rpc';
 import { SettingsStore } from './settings-store';
 import { PlusVibeKeyStore, type KeyEncryption } from './provider-key-store';
 import { createProviders } from './providers';
-import { getMacVibrancy, supportsMacVibrancy, supportsSystemBackground } from './window-background';
 import { WorkspaceStore } from './workspace-store';
 import { generateTitle } from './session-title';
 import { generationsQuerySchema } from '../shared/generations';
@@ -103,17 +71,17 @@ import { connectionSettings, endpointService } from './providers/connections';
 import { OpenAIProfiles } from './openai-profiles';
 import { CompatibleProfileStore } from './compatible-profile-store';
 import { SkillsStore } from './skills-store';
-import { confirmImportInputSchema, customSkillInputSchema, importUrlInputSchema, skillIdSchema, toggleSkillInputSchema } from '../shared/skills';
 
-const SOLID_BACKGROUND = '#0a0b0d';
+import { createMainWindow } from './main-window';
+import { trustedIpc } from './trusted-ipc';
+import { registerGitIpc } from './git-ipc';
+import { registerSkillsIpc } from './skills-ipc';
+import { registerWorkspaceIpc } from './workspace-ipc';
+import { registerDictationIpc } from './dictation-ipc';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
 app.whenReady().then(async () => {
-  const devServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
-  const rendererUrl = new URL(
-    devServerUrl || pathToFileURL(join(__dirname, '../renderer/index.html')),
-  ).href;
   const settings = new SettingsStore(app.getPath('userData'));
   const encryption: KeyEncryption = {
     isAsyncEncryptionAvailable: async () => await safeStorage.isAsyncEncryptionAvailable() &&
@@ -135,16 +103,12 @@ app.whenReady().then(async () => {
   const searchEngines = { duckduckgo: duckDuckGoSearch, plusvibe: plusVibeSearch(() => plusVibe.loadKey()) };
   const extras = extraConnections(app.getPath('userData'), encryption);
   const providers = createProviders(plusVibe, polza, compatible, extras.map(extra => extra.provider), openai);
-  const systemBackgroundAvailable = supportsSystemBackground(process.platform, process.getSystemVersion());
-  const macVibrancyAvailable = supportsMacVibrancy(process.platform);
   const initialSettings = await settings.load().catch((error: unknown) => {
     console.error('Не удалось прочитать настройки окна:', error);
     return DEFAULT_SETTINGS;
   });
   const discord = new DiscordRpc();
   discord.setEnabled(initialSettings.discordRpcEnabled);
-  let activeMaterial = getWindowMaterial(initialSettings, systemBackgroundAvailable);
-  let activeMacVibrancy = getMacVibrancy(initialSettings.interfaceStyle, macVibrancyAvailable);
   let fullHistory = 'fullHistory' in initialSettings ? initialSettings.fullHistory : undefined;
   let aiTitles: boolean = initialSettings.aiTitles;
   let projectRulesEnabled: boolean = initialSettings.projectRulesEnabled;
@@ -155,57 +119,10 @@ app.whenReady().then(async () => {
   let backgroundModels = 'backgroundModels' in initialSettings ? initialSettings.backgroundModels : undefined;
   let savedDictation = initialSettings.dictation;
 
-  nativeTheme.themeSource = 'dark';
-  const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
-  const window = new BrowserWindow({
-    icon: join(app.getAppPath(), process.platform === 'linux' ? 'build/linux.png' : 'build/icon.ico'),
-    title: 'Amadeus',
-    width: Math.min(1024, screenWidth),
-    height: Math.min(700, screenHeight),
-    backgroundColor: macVibrancyAvailable || activeMaterial !== 'none' ? '#00000000' : SOLID_BACKGROUND,
-    // Electron extends the system material into the client area of a window without a standard title bar.
-    ...(systemBackgroundAvailable && {
-      titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#00000000', symbolColor: '#F2F3F5', height: 48 },
-      backgroundMaterial: activeMaterial,
-    }),
-    ...(macVibrancyAvailable && {
-      transparent: true,
-      titleBarStyle: 'hiddenInset',
-      trafficLightPosition: { x: 16, y: 17 },
-      vibrancy: activeMacVibrancy ?? 'popover',
-      visualEffectState: 'active',
-    }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-    },
-  });
-  if (macVibrancyAvailable && !activeMacVibrancy) {
-    window.setVibrancy(null);
-  }
-  function applyWindowSurface(next: Pick<Settings, 'interfaceStyle' | 'windowBackground'>) {
-    if (window.isDestroyed()) return;
-    if (systemBackgroundAvailable) {
-      const material = getWindowMaterial(next as Settings, true);
-      if (material !== activeMaterial) {
-        window.setBackgroundColor(material === 'none' ? SOLID_BACKGROUND : '#00000000');
-        window.setBackgroundMaterial(material);
-        activeMaterial = material;
-      }
-    }
-    if (macVibrancyAvailable) {
-      const macVibrancy = getMacVibrancy(next.interfaceStyle, true);
-      if (macVibrancy !== activeMacVibrancy) {
-        window.setVibrancy(macVibrancy);
-        activeMacVibrancy = macVibrancy;
-      }
-    }
-  }
-
+  const { window, rendererUrl, canSendEvent, applyWindowSurface, systemBackgroundAvailable, macVibrancyAvailable } =
+    createMainWindow(initialSettings);
   const { webContents } = window;
+  const handle = trustedIpc(webContents, rendererUrl);
   const whisperDirectory = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'whisper');
   const whisperModels = new WhisperModels(whisperDirectory, join(app.getPath('userData'), 'models', 'whisper'), (progress) => {
     if (canSendEvent()) webContents.send(WHISPER_PROGRESS_CHANNEL, progress);
@@ -213,28 +130,6 @@ app.whenReady().then(async () => {
   const dictation = new Dictation(whisperDirectory, whisperModels, (status) => {
     if (canSendEvent()) webContents.send(WHISPER_STATUS_CHANNEL, status);
   });
-  webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    permission === 'media' && contents === webContents && contents.getURL() === rendererUrl && details.isMainFrame && details.mediaType === 'audio');
-  webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    callback(permission === 'media' && contents === webContents && contents.getURL() === rendererUrl
-      && details.isMainFrame && 'mediaTypes' in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
-  });
-  app.on('second-instance', () => {
-    if (window.isDestroyed()) return;
-    if (window.isMinimized()) window.restore();
-    window.focus();
-  });
-  webContents.on('will-frame-navigate', (event) => event.preventDefault());
-  webContents.on('will-redirect', (event) => event.preventDefault());
-  webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-
-  function assertTrustedSender(event: IpcMainInvokeEvent): void {
-    const frame = event.senderFrame;
-    if (event.sender !== webContents || !frame || frame !== webContents.mainFrame || frame.url !== rendererUrl) {
-      throw new Error('Недопустимый отправитель IPC');
-    }
-  }
-
   const workspace = new WorkspaceStore(app.getPath('userData'), notifyHistoryError, publishTitle);
   const skillsStore = new SkillsStore(app.getPath('userData'), join(app.getAppPath(), 'skills-catalog'));
   async function keyTarget(service: CloudService) {
@@ -284,8 +179,7 @@ app.whenReady().then(async () => {
   });
   const projectProgress = new ProjectProgress(app.getPath('userData'), encryption);
   const historyProgress = new HistoryProgress(app.getPath('userData'), encryption);
-  ipcMain.handle('amadeus:account', (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle('amadeus:account', (input: unknown) => {
     const summary = summaryRequest.or(summaryPreview).safeParse(input);
     if (summary.success) {
       const { providerId, modelId, target, projectId } = summary.data;
@@ -328,37 +222,29 @@ app.whenReady().then(async () => {
         analyzeHistory(request.messages, '', model, key, baseURL, savedLimits.backgroundSeconds), false, request.historyScope);
     });
   });
-  ipcMain.handle(GET_SYSTEM_NAME_CHANNEL, (event): string => {
-    assertTrustedSender(event);
+  handle(GET_SYSTEM_NAME_CHANNEL, (): string => {
     return userInfo().username;
   });
-  ipcMain.handle(GET_VERSION_CHANNEL, (event): string => {
-    assertTrustedSender(event);
+  handle(GET_VERSION_CHANNEL, (): string => {
     return app.getVersion();
   });
-  ipcMain.handle(DISCORD_STATUS_CHANNEL, (event) => {
-    assertTrustedSender(event);
+  handle(DISCORD_STATUS_CHANNEL, () => {
     return discord.status;
   });
-  ipcMain.handle(LOAD_SETTINGS_CHANNEL, (event) => {
-    assertTrustedSender(event);
+  handle(LOAD_SETTINGS_CHANNEL, () => {
     return settings.load();
   });
-  ipcMain.handle(SUPPORTS_SYSTEM_BACKGROUND_CHANNEL, (event) => {
-    assertTrustedSender(event);
+  handle(SUPPORTS_SYSTEM_BACKGROUND_CHANNEL, () => {
     return systemBackgroundAvailable;
   });
-  ipcMain.handle(SUPPORTS_MAC_VIBRANCY_CHANNEL, (event) => {
-    assertTrustedSender(event);
+  handle(SUPPORTS_MAC_VIBRANCY_CHANNEL, () => {
     return macVibrancyAvailable;
   });
   const windowBackgroundPreviewSchema = settingsSchema.pick({ interfaceStyle: true, windowBackground: true });
-  ipcMain.handle(PREVIEW_WINDOW_BACKGROUND_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle(PREVIEW_WINDOW_BACKGROUND_CHANNEL, (input: unknown) => {
     applyWindowSurface(windowBackgroundPreviewSchema.parse(input));
   });
-  ipcMain.handle(SAVE_SETTINGS_CHANNEL, async (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle(SAVE_SETTINGS_CHANNEL, async (input: unknown) => {
     const saved = await settings.save(input);
     if (!quitting) discord.setEnabled(saved.discordRpcEnabled);
     const previousDictation = savedDictation;
@@ -380,21 +266,17 @@ app.whenReady().then(async () => {
     providers.invalidate(id);
     keyChanged(id);
   }, extras, openai, Boolean(customFirst));
-  ipcMain.handle(CONNECTIONS_CHANNEL, event => {
-    assertTrustedSender(event);
+  handle(CONNECTIONS_CHANNEL, () => {
     return connections.list();
   });
-  ipcMain.handle(SAVE_CONNECTION_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle(SAVE_CONNECTION_CHANNEL, (input: unknown) => {
     return connections.save(input);
   });
-  ipcMain.handle(PROVIDER_MODELS_CHANNEL, (event, id: unknown) => {
-    assertTrustedSender(event);
+  handle(PROVIDER_MODELS_CHANNEL, (id: unknown) => {
     if (typeof id !== 'string' || !id || id.length > 128) throw new Error('Некорректный ID');
     return providers.refresh(id);
   });
 
-  const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
   let billing: BillingSession | undefined;
   let revision = 0;
   function activate(id: string | null) {
@@ -411,17 +293,14 @@ app.whenReady().then(async () => {
     billing?.publish();
     void billing?.service.refresh();
   }
-  ipcMain.handle(SET_BILLING_PROVIDER_CHANNEL, (event, id: unknown) => {
-    assertTrustedSender(event);
+  handle(SET_BILLING_PROVIDER_CHANNEL, (id: unknown) => {
     if (id !== null && typeof id !== 'string') throw new Error('Invalid provider ID');
     if (billing?.providerId !== id) activate(id);
   });
-  ipcMain.handle(LIST_BILLING_HISTORY_CHANNEL, (event, version: number, input: unknown) => {
-    assertTrustedSender(event);
+  handle(LIST_BILLING_HISTORY_CHANNEL, (version: number, input: unknown) => {
     return billing?.history(version, generationsQuerySchema.parse(input)) ?? { ok: false, reason: 'unavailable' };
   });
-  ipcMain.handle(REFRESH_BILLING_CHANNEL, (event, id: string) => {
-    assertTrustedSender(event);
+  handle(REFRESH_BILLING_CHANNEL, (id: string) => {
     if (billing && id === billing.providerId) return billing.service.refresh();
   });
   function notifyHistoryError() {
@@ -440,11 +319,6 @@ app.whenReady().then(async () => {
       if (--nativeDialogs === 0 && canSendEvent()) webContents.send(NATIVE_DIALOG_CHANNEL, false);
     }
   }
-  async function syncProject<T>(operation: Promise<T>) {
-    const result = await operation;
-    discord.setProject(workspace.selectedProjectPath);
-    return result;
-  }
   // File tools and Git share the local write queue. Push does not hold it.
   let writes = Promise.resolve();
   function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
@@ -452,134 +326,12 @@ app.whenReady().then(async () => {
     writes = result.then(() => undefined, () => undefined);
     return result;
   }
-  let committing = false;
-  function gitPath(id: unknown) {
-    const project = workspace.selectedProject;
-    if (!project?.path || project.id !== id) throw new Error('Выбран другой проект.');
-    return project.path;
-  }
-  ipcMain.handle('git:repositories', (event, id) => {
-    assertTrustedSender(event);
-    return repositories(gitPath(id));
-  });
-  const repoPath = (id: unknown, repo: unknown) => repositoryPath(gitPath(id), repo);
-  ipcMain.handle('git:info', (event, id, repo) => {
-    assertTrustedSender(event);
-    return gitInfo(repoPath(id, repo));
-  });
-  ipcMain.handle('git:runs', (event, id, repo, branch) => {
-    assertTrustedSender(event);
-    return getRuns(repoPath(id, repo), branch);
-  });
-  ipcMain.handle('git:switch', async (event, id, repo, branch) => {
-    assertTrustedSender(event);
-    if (committing) throw new Error('Git уже занят.');
-    const cwd = repoPath(id, repo);
-    committing = true;
-    try {
-      return await enqueueWrite(() => switchBranch(cwd, branch, () => repoPath(id, repo) === cwd));
-    } finally { committing = false; }
-  });
-  ipcMain.handle('git:commit', async (event, id, repo, title, push) => {
-    assertTrustedSender(event);
-    if (committing) throw new Error('Git is already busy');
-    committing = true;
-    try {
-      const active = () => ({ path: repoPath(id, repo), id: workspace.selectedProject!.id });
-      const cwd = await enqueueWrite(() => commitProject(active, id, title));
-      if (push === true) await pushCommit(active, id, cwd);
-    } finally { committing = false; }
-  });
-  ipcMain.handle(LOAD_WORKSPACE_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return syncProject(workspace.load());
-  });
-  ipcMain.handle('amadeus:changeProject', (event, input: unknown) => {
-    assertTrustedSender(event);
-    return syncProject(workspace.changeProject(changeProjectSchema.parse(input)));
-  });
-  ipcMain.handle(OPEN_PROJECT_CHANNEL, async (event) => {
-    assertTrustedSender(event);
-    const result = await withNativeDialog(() => dialog.showOpenDialog(window, { title: 'Открыть папку проекта', properties: ['openDirectory'] }));
-    if (!result.canceled && result.filePaths[0]) return syncProject(workspace.openProject(result.filePaths[0]));
-  });
-  ipcMain.handle(SELECT_WORKSPACE_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return syncProject(workspace.select(selectionSchema.parse(input)));
-  });
-  ipcMain.handle(CREATE_SESSION_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return workspace.createSession(sessionIdSchema.parse(input));
-  });
-  ipcMain.handle(UPDATE_PREFERENCES_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return workspace.updatePreferences(updatePreferencesSchema.parse(input));
-  });
-  ipcMain.handle('amadeus:chatBackup', async (event, action: unknown) => {
-    assertTrustedSender(event);
-    try {
-      const { backupDialog } = await import('./backup-dialog');
-      return await withNativeDialog(() => backupDialog(window, workspace, action));
-    } catch (error) {
-      return { message: error instanceof RangeError ? 'Копия превышает 64 МиБ. Попробуйте без вложений.' :
-        'Не удалось обработать копию. Проверьте доступ к файлу, формат и целостность данных.' };
-    }
-  });
-  ipcMain.handle(RENAME_SESSION_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    const { sessionId, title } = renameSessionSchema.parse(input);
-    return workspace.renameSession(sessionId, title);
-  });
-  ipcMain.handle(DELETE_SESSION_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return syncProject(workspace.deleteSession(sessionIdSchema.parse(input)));
-  });
-  ipcMain.handle(SKILLS_LIST_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return skillsStore.list(workspace.selectedProjectPath, projectRulesEnabled);
-  });
-  ipcMain.handle(SKILLS_READ_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return skillsStore.read(skillIdSchema.parse(input), workspace.selectedProjectPath);
-  });
-  ipcMain.handle(SKILLS_INSTALL_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return skillsStore.installCatalog(skillIdSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
-  });
-  ipcMain.handle(SKILLS_UNINSTALL_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return skillsStore.uninstall(skillIdSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
-  });
-  ipcMain.handle(SKILLS_TOGGLE_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    const { id, enabled } = toggleSkillInputSchema.parse(input);
-    return skillsStore.setEnabled(id, enabled, workspace.selectedProjectPath, projectRulesEnabled);
-  });
-  ipcMain.handle(SKILLS_SAVE_CUSTOM_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return skillsStore.saveCustom(customSkillInputSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
-  });
-  ipcMain.handle(SKILLS_PREVIEW_IMPORT_FILE_CHANNEL, async (event) => {
-    assertTrustedSender(event);
-    const result = await withNativeDialog(() => dialog.showOpenDialog(window, {
-      title: 'Импорт скилла (SKILL.md)',
-      properties: ['openFile'],
-      filters: [{ name: 'Markdown', extensions: ['md'] }],
-    }));
-    if (result.canceled || !result.filePaths[0]) return undefined;
-    return skillsStore.previewImportFile(result.filePaths[0]);
-  });
-  ipcMain.handle(SKILLS_PREVIEW_IMPORT_URL_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return skillsStore.previewImportUrl(importUrlInputSchema.parse(input).url);
-  });
-  ipcMain.handle(SKILLS_CONFIRM_IMPORT_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    return skillsStore.confirmImport(confirmImportInputSchema.parse(input), workspace.selectedProjectPath, projectRulesEnabled);
-  });
-
   let runBilling: BillingSession | undefined;
   let syncAfterSave: ReturnType<typeof account.beginRun> | undefined;
+  registerGitIpc(handle, workspace, enqueueWrite);
+  registerWorkspaceIpc(handle, workspace, window, withNativeDialog, discord);
+  registerSkillsIpc(handle, workspace, window, withNativeDialog, skillsStore, () => projectRulesEnabled);
+
   const chat = new ChatRunner((event) => {
     const saved = workspace.recordEvent(event, syncAfterSave);
     if (event.type === 'text' || event.type === 'usage' || event.type === 'activity' || event.type === 'subagent' || event.type === 'editPreview' || event.type === 'editOutcome') {
@@ -628,8 +380,7 @@ app.whenReady().then(async () => {
   const packages = target ? packageUpdates(target, app.getVersion(), join(app.getPath('downloads'), 'Amadeus'),
     notify, readChannel(), saveChannel) : null;
   const updater = windowsUpdater ?? packages;
-  ipcMain.handle('amadeus:diagnostics', event => {
-    assertTrustedSender(event);
+  handle('amadeus:diagnostics', () => {
     const metrics = app.getAppMetrics();
     const ota = updater?.current();
     const mib = (items: typeof metrics) => Math.round(items.reduce((n, p) => n + p.memory.workingSetSize, 0) / 1024);
@@ -647,8 +398,7 @@ app.whenReady().then(async () => {
     setTimeout(check, 15000).unref();
     setInterval(check, 6 * 3600000).unref();
   }
-  ipcMain.handle('amadeus:update', async (event, action: unknown) => {
-    assertTrustedSender(event);
+  handle('amadeus:update', async (action: unknown) => {
     if (!updater || quitting) return { phase: 'disabled' };
     if ((action === 'stable' || action === 'rc') && !confirmingUpdate && !installing) await updater.change(action);
     if (action === 'check') await updater.check();
@@ -729,63 +479,16 @@ app.whenReady().then(async () => {
       app.quit();
     });
   });
-  ipcMain.handle(DICTATION_AVAILABLE_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return dictation.available();
-  });
-  ipcMain.handle(TRANSCRIBE_DICTATION_CHANNEL, (event, audio: unknown, testSettings?: unknown) => {
-    assertTrustedSender(event);
-    const config = testSettings === undefined ? savedDictation : dictationSettingsSchema.parse(testSettings);
-    if (quitting) throw new Error('Приложение закрывается.');
-    return dictation.transcribe(audio, { ...config, keepLoaded: config.keepLoaded && savedDictation.enabled && savedDictation.keepLoaded });
-  });
-  ipcMain.handle(CANCEL_DICTATION_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return dictation.cancel();
-  });
-  ipcMain.handle(DICTATION_HARDWARE_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return dictation.hardware();
-  });
-  ipcMain.handle(GET_WHISPER_STATUS_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return dictation.getStatus();
-  });
-  ipcMain.handle(UNLOAD_WHISPER_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    if (!quitting) return dictation.unload();
-  });
-  ipcMain.handle(LIST_WHISPER_MODELS_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return whisperModels.list();
-  });
-  ipcMain.handle(DOWNLOAD_WHISPER_MODEL_CHANNEL, (event, id: unknown) => {
-    assertTrustedSender(event);
-    if (quitting) throw new Error('Приложение закрывается.');
-    return whisperModels.start(modelIdSchema.parse(id));
-  });
-  ipcMain.handle(CANCEL_WHISPER_DOWNLOAD_CHANNEL, (event) => {
-    assertTrustedSender(event);
-    return whisperModels.cancel();
-  });
-  ipcMain.handle(DELETE_WHISPER_MODEL_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
-    const id = modelIdSchema.parse(input);
-    if (quitting) throw new Error('Приложение закрывается.');
-    return dictation.removeModel(id);
-  });
-  ipcMain.handle(COPY_TEXT_CHANNEL, (event, text: unknown) => {
-    assertTrustedSender(event);
+  registerDictationIpc(handle, dictation, whisperModels, () => savedDictation, () => quitting);
+  handle(COPY_TEXT_CHANNEL, (text: unknown) => {
     if (typeof text !== 'string' || text.length > 8 * 1024 ** 2) throw new Error('Некорректный текст для копирования.');
     clipboard.writeText(text);
   });
-  ipcMain.handle(PASTE_ATTACHMENTS_CHANNEL, (event) => {
-    assertTrustedSender(event);
+  handle(PASTE_ATTACHMENTS_CHANNEL, () => {
     if (!window.isFocused()) throw new Error('Окно не активно');
     return readClipboardAttachments();
   });
-  ipcMain.handle(START_CHAT_CHANNEL, async (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle(START_CHAT_CHANNEL, async (input: unknown) => {
     const request = startSessionChatSchema.safeParse(input);
     if (!request.success) throw new Error('Некорректный запрос чата');
     if (quitting || preparing || chat.running) throw new Error('Другой ответ уже генерируется');
@@ -918,18 +621,15 @@ app.whenReady().then(async () => {
       preparing = false;
     }
   });
-  ipcMain.handle(STOP_CHAT_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle(STOP_CHAT_CHANNEL, (input: unknown) => {
     const ids = runIdentitySchema.safeParse(input);
     if (!ids.success) throw new Error('Некорректный идентификатор запуска');
     chat.stop(ids.data);
   });
-  ipcMain.handle(DECIDE_EDIT_CHANNEL, (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle(DECIDE_EDIT_CHANNEL, (input: unknown) => {
     chat.decideEdit(editDecisionSchema.parse(input));
   });
-  ipcMain.handle(OPEN_MESSAGE_LINK_CHANNEL, async (event, input: unknown) => {
-    assertTrustedSender(event);
+  handle(OPEN_MESSAGE_LINK_CHANNEL, async (input: unknown) => {
     const url = parseMessageLink(input);
     if (!url) throw new Error('Недопустимая ссылка');
     await shell.openExternal(url.href);
