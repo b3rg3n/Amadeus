@@ -84,3 +84,5 @@ export function createMainWindow(initialSettings: Settings) {
   const canSendEvent = () => !webContents.isDestroyed() && webContents.getURL() === rendererUrl;
   return { window, rendererUrl, canSendEvent, applyWindowSurface, systemBackgroundAvailable, macVibrancyAvailable };
 }
+
+export type MainWindow = ReturnType<typeof createMainWindow>;

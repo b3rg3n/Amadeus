@@ -31,6 +31,10 @@ app.once('browser-window-created', (_, win) => {
         const toggle = await find('.workspace-header .sidebar-toggle');
         const sidebar = await find('#session-sidebar');
         const api = window.amadeus;
+        if (!(await api.connections()).length) throw Error('Missing provider profiles');
+        if ((await api.update('status')).phase !== 'disabled') throw Error('Unexpected unpackaged updater');
+        const invalidChat = await api.startChat({}).then(() => '', error => String(error));
+        if (!invalidChat.includes('Некорректный запрос чата')) throw Error('Unexpected chat validation');
         const skills = await api.skillsList();
         if (!Array.isArray(skills.skills) || !skills.projectRules) throw Error('Invalid skills snapshot');
         if (!(await api.getWhisperStatus()).phase) throw Error('Missing Whisper status');
