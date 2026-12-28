@@ -27,7 +27,28 @@ app.once('browser-window-created', (_, win) => {
           throw Error('Missing: ' + find);
         }
         const button = text => wait(()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===text && !b.disabled));
-        (await button('Настройки')).click();
+        const find = selector => wait(() => document.querySelector(selector));
+        const toggle = await find('.workspace-header .sidebar-toggle');
+        const sidebar = await find('#session-sidebar');
+        const hidden = sidebar.inert;
+        toggle.click();
+        await wait(() => sidebar.inert !== hidden);
+        if (sidebar.inert) {
+          toggle.click();
+          await wait(() => !sidebar.inert);
+        }
+        (await find('.new-session-button:enabled')).click();
+        const input = await find('.workspace textarea:enabled');
+        const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+        setValue.call(input, 'Draft 1');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(() => input.value === 'Draft 1');
+        const first = await find('.session-list .session-active');
+        (await find('.new-session-button:enabled')).click();
+        await wait(() => first.matches('.session-other') && input.value === '');
+        first.click();
+        await wait(() => input.value === 'Draft 1');
+        (await find('.settings-icon-button:enabled')).click();
         (await wait(()=>document.querySelector('#settings-tab-advanced'))).click();
         (await button('Показать диагностику')).click();
         const copy = await button('Скопировать диагностику');
