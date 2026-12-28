@@ -436,10 +436,6 @@
   font-size: var(--text-sm);
 }
 
-.skills-rules-status {
-  font-variant-numeric: tabular-nums;
-}
-
 .skills-toolbar {
   margin-top: 4px;
 }

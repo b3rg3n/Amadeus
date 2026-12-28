@@ -1,3 +1,4 @@
+import { LocalRules, type RulesSource } from '../project-rules';
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
 import { z } from 'zod';
@@ -72,6 +73,7 @@ export interface SubagentDependencies {
   search: SearchStrategy;
   projectTools?: ProjectTools;
   skillsReader?: SkillsReader;
+  rulesSource?: RulesSource;
   edits: EditReview;
   fetchPage?: typeof webFetch;
   stream: typeof streamOpenAIChat;
@@ -149,6 +151,7 @@ export async function executeSubagent(
     plainChat: false,
     projectTools: deps.projectTools,
     skillsReader: deps.skillsReader,
+    localRules: deps.rulesSource && deps.projectTools ? new LocalRules(deps.rulesSource.root) : undefined,
     search: externalSearch,
     searchLimits: deps.searchLimits,
     searchesUsed: 0,
@@ -252,6 +255,7 @@ export async function executeSubagent(
     sessionId: childIds.sessionId,
     runId: childIds.runId,
     modelId: chosenModel,
+    skillsPrompt: deps.rulesSource?.prompt,
     accountPrompt: `${ROLE_PROMPTS[input.role]}${skillBlock}`,
     messages: [{ role: 'user', content: userContent }],
   };

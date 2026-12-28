@@ -1,3 +1,4 @@
+import { LocalRules } from './project-rules';
 import { DEFAULT_SEARCH, type SearchLimits } from '../shared/search-settings';
 import type { GenerationAdapter } from './providers/generation';
 import type { ChatActivity, ChatEvent, RunIdentity } from '../shared/chat';
@@ -15,6 +16,7 @@ import { executeSubagent, SUBAGENT_SYSTEM_HINT } from './agent/subagent';
 import type { ActiveRun } from './agent/types';
 
 type ChatConnection = {
+  rulesSource?: import('./project-rules').RulesSource;
   desktopHandle?: number;
   searchLimits?: SearchLimits;
   limits?: import('../shared/run-limits').RunLimits;
@@ -47,6 +49,7 @@ export class ChatRunner {
     if (this.active) throw new Error('Другой ответ уже генерируется');
     const { sessionId, runId } = request;
     const run: ActiveRun = { logOffset: 0, ids: { sessionId, runId }, controller: new AbortController(), mode, plainChat, projectTools,
+      localRules: connection.rulesSource && projectTools ? new LocalRules(connection.rulesSource.root) : undefined,
       skillsReader: plainChat ? undefined : skillsReader,
       search: !plainChat && supportsWebSearch(mode) && search,
       searchLimits: connection.searchLimits ?? DEFAULT_SEARCH, searchesUsed: 0, searchFailed: false, autoApproval: mode === 'agent' ? autoApproval : 'ask' as const };
@@ -116,6 +119,7 @@ export class ChatRunner {
             search: run.search,
             projectTools: run.projectTools,
             skillsReader: run.skillsReader,
+            rulesSource: connection.rulesSource,
             edits: this.edits,
             fetchPage: this.fetchPage,
             stream: this.stream,

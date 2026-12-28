@@ -1,0 +1,17 @@
+.skills-rules-status {
+  font-variant-numeric: tabular-nums;
+}
+
+.project-rules-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-rules-status details {
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.project-rules-status summary {
+  cursor: pointer;
+}

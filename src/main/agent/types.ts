@@ -13,6 +13,7 @@ export type ActiveRun = {
   controller: AbortController;
   mode: ChatMode;
   plainChat: boolean;
+  localRules?: import('../project-rules').LocalRules;
   isSubagent?: boolean;
   toolsOverride?: import('openai/resources/chat/completions').ChatCompletionFunctionTool[];
   projectTools?: ProjectTools;

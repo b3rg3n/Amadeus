@@ -900,7 +900,7 @@ app.whenReady().then(async () => {
             ].filter(Boolean).join('\n\n') || undefined,
             skillsPrompt: skillsContext.systemBlock || undefined,
           };
-          chat.start(modelRequest, { ...connection, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start(modelRequest, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});

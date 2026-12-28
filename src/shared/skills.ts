@@ -59,6 +59,8 @@ export type SkillDetail = z.infer<typeof skillDetailSchema>;
 
 export const projectRulesInfoSchema = z.object({
   hasProject: z.boolean(),
+  nested: z.array(z.string()).default([]),
+  partial: z.boolean().default(false),
   enabled: z.boolean(),
   fileName: z.enum(['AGENTS.md', 'CLAUDE.md']).nullable(),
   tokenEstimate: z.number().int().nonnegative(),

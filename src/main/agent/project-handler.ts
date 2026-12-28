@@ -9,7 +9,13 @@ export async function handleProject(ctx: AgentContext, name: ProjectToolName, in
   try {
     const labels = { delete_file: 'Подготовка удаления файла', move_file: 'Подготовка переноса файла', create_directory: 'Подготовка создания папки', list_files: 'Просмотр файлов', search_text: 'Поиск по проекту', read_file: 'Чтение файла', create_file: 'Подготовка нового файла', propose_edit: 'Подготовка правки' };
     ctx.activity(ids, `${labels[name]}${parsed.data.path ? `: ${parsed.data.path.slice(0, 800)}` : ''}`);
+    const paths = [parsed.data.path ?? ''];
+    if ('destination' in parsed.data && typeof parsed.data.destination === 'string') paths.push(parsed.data.destination);
+    const rules = run.localRules && await ctx.invokeTool(ids, name, () => run.localRules?.load(paths));
+    signal.throwIfAborted();
+    if (rules?.length) ctx.activity(ids, `Правила проекта: ${rules.join(', ').slice(0, 800)}`);
     if (name === 'delete_file' || name === 'move_file' || name === 'create_directory' || name === 'propose_edit' || name === 'create_file') {
+      if (rules?.length) return JSON.stringify({ error: 'Изменение не применено. Учти подключённые правила и при необходимости повтори вызов.', rules });
       const { edit, tools } = await ctx.invokeTool(ids, name, async (toolSignal) => {
         const tools = run.projectTools;
         if (!tools) throw new Error('Нет разрешения на чтение проекта');

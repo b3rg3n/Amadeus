@@ -46,7 +46,10 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
   if ((run.mode === 'web' || run.mode === 'commands') && tools) activity(run.ids, `Инструменты в запросе к модели: ${tools.map((tool) => tool.function.name).join(', ')}`);
 
   const context = run.mode === 'agent' ? new ToolContext() : undefined;
+  const initialPrompt = request.skillsPrompt;
   for (let round = 1; round <= limits.modelRequests; round++) {
+    const local = run.localRules?.publish();
+    if (local) request = { ...request, skillsPrompt: [initialPrompt, local].filter(Boolean).join('\n\n') };
     signal.throwIfAborted();
     const saved = context?.compact(round);
     if (saved) activity(run.ids, `Контекст агента: сокращены результаты инструментов на ${(saved / 1024).toFixed(1)} КиБ`);

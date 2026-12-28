@@ -137,7 +137,7 @@ export function ComposerSkillsPopover({
           </button>
         </div>
 
-        {rules?.hasProject && rules.fileName && (
+        {rules?.hasProject && Boolean(rules.fileName || rules.nested.length || rules.partial) && (
           <label className="composer-skills-rules">
             <input
               type="checkbox"
@@ -145,7 +145,10 @@ export function ComposerSkillsPopover({
               disabled={disabled}
               onChange={(event) => void onToggleProjectRules(event.currentTarget.checked)}
             />
-            <span><code>{rules.fileName}</code> ({formatTokens(rules.tokenEstimate)} ток.)</span>
+            <span>
+              {rules.fileName ? <><code>{rules.fileName}</code> ({formatTokens(rules.tokenEstimate)} ток.)</> : 'Правила проекта'}
+              {rules.nested.length > 0 && ` · вложенных: ${rules.nested.length}${rules.partial ? '+' : ''}`}
+            </span>
           </label>
         )}
 

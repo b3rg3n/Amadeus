@@ -1,3 +1,4 @@
+import { ProjectRulesStatus } from './project-rules-status';
 import { useMemo, useState } from 'react';
 import {
   estimateTokens,
@@ -272,13 +273,7 @@ export function SkillsMarketplace({
           />
           <span>Подключать <code>AGENTS.md</code> / <code>CLAUDE.md</code> из открытого проекта</span>
         </label>
-        <p className="skills-rules-status">
-          {!rules?.hasProject
-            ? 'Откройте папку проекта, чтобы Amadeus автоматически находил AGENTS.md или CLAUDE.md.'
-            : rules.fileName
-              ? `Найден ${rules.fileName} (${formatTokens(rules.tokenEstimate)}${rules.truncated ? ', будет обрезан до лимита' : ''}).`
-              : 'В корне текущего проекта пока нет AGENTS.md или CLAUDE.md.'}
-        </p>
+        <ProjectRulesStatus rules={rules} />
       </section>
 
       <section className="pref-group skills-catalog-section">

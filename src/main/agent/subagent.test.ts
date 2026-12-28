@@ -136,6 +136,7 @@ describe('subagents', () => {
       const body = JSON.parse(String(init?.body));
       expect(body.messages[0].content).toContain('<active_skill id="deep-research">');
       expect(body.messages[0].content).toContain('SKILL_BODY_MARKER');
+      expect(body.messages[0].content).toContain('PROJECT_RULE_MARKER');
       return sse({ delta: { content: huge }, finish_reason: 'stop', usage: { prompt_tokens: 50, completion_tokens: 100 } });
     });
     const edits = new EditReview(() => {}, () => {}, (_ids, _n, fn) => fn(new AbortController().signal));
@@ -146,6 +147,7 @@ describe('subagents', () => {
       baseURL: 'https://example.invalid/v1',
       searchLimits: { queries: 5, results: 5 },
       search: false,
+      rulesSource: { root: 'fixture', prompt: 'PROJECT_RULE_MARKER' },
       skillsReader: async (id) => ({ skill_id: id, text: 'SKILL_BODY_MARKER' }),
       edits,
       stream: (key, req, signal, _, baseURL, round) => streamOpenAIChat(key, req, signal, fetchRequest, baseURL, round),

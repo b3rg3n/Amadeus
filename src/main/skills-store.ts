@@ -1,3 +1,4 @@
+import { readProjectRules, type RulesSource } from './project-rules';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, opendir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -18,15 +19,12 @@ import {
   type ConfirmImportInput,
   type CustomSkillInput,
   type ImportPreviewResult,
-  type ProjectRulesInfo,
   type SkillDetail,
   type SkillSummary,
   type SkillsSnapshot,
 } from '../shared/skills';
 
 const MAX_SKILL_BYTES = 256 * 1024;
-const MAX_RULES_BYTES = 32 * 1024;
-const MAX_RULES_PROMPT_CHARS = 24_000;
 const MAX_PROJECT_SKILLS = 50;
 const MAX_REDIRECTS = 3;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -204,6 +202,7 @@ export type SkillsReader = (skillId: string, reference?: string) => Promise<Reco
 
 export interface SkillsRuntimeContext {
   systemBlock: string;
+  rulesSource?: RulesSource;
   enabledSkillIds: string[];
   reader?: SkillsReader;
 }
@@ -276,55 +275,6 @@ export class SkillsStore {
       await rm(tmp, { force: true }).catch(() => {});
       throw error;
     }
-  }
-
-  private async readProjectRules(projectPath: string | null | undefined, enabled: boolean): Promise<{ info: ProjectRulesInfo; content: string }> {
-    if (!projectPath) {
-      return {
-        info: { hasProject: false, enabled, fileName: null, tokenEstimate: 0, truncated: false },
-        content: '',
-      };
-    }
-    let rootReal: string;
-    try {
-      rootReal = await realpath(projectPath);
-    } catch {
-      return {
-        info: { hasProject: true, enabled, fileName: null, tokenEstimate: 0, truncated: false },
-        content: '',
-      };
-    }
-    for (const fileName of ['AGENTS.md', 'CLAUDE.md'] as const) {
-      const candidate = join(rootReal, fileName);
-      try {
-        const realFile = await realpath(candidate);
-        if (!isInsideRoot(rootReal, realFile)) continue;
-        const info = await stat(realFile);
-        if (!info.isFile()) continue;
-        const bytes = Math.min(info.size, MAX_RULES_BYTES);
-        const raw = await readFile(realFile, 'utf8');
-        const trimmed = raw.trim();
-        if (!trimmed) continue;
-        const truncated = info.size > MAX_RULES_BYTES || trimmed.length > MAX_RULES_PROMPT_CHARS;
-        const content = trimmed.length > MAX_RULES_PROMPT_CHARS ? trimmed.slice(0, MAX_RULES_PROMPT_CHARS) : trimmed;
-        return {
-          info: {
-            hasProject: true,
-            enabled,
-            fileName,
-            tokenEstimate: estimateTokens(content),
-            truncated: truncated || bytes < info.size,
-          },
-          content,
-        };
-      } catch {
-        continue;
-      }
-    }
-    return {
-      info: { hasProject: true, enabled, fileName: null, tokenEstimate: 0, truncated: false },
-      content: '',
-    };
   }
 
   private async scanProjectSkills(
@@ -410,7 +360,7 @@ export class SkillsStore {
     const [catalog, state, rules] = await Promise.all([
       this.loadCatalog(),
       this.readState(),
-      this.readProjectRules(projectPath, projectRulesEnabled),
+      readProjectRules(projectPath, projectRulesEnabled),
     ]);
     const catalogById = new Map(catalog.map((entry) => [entry.id, entry]));
     const skills: SkillSummary[] = [];
@@ -839,7 +789,7 @@ export class SkillsStore {
     const [catalog, state, rules] = await Promise.all([
       this.loadCatalog(),
       this.readState(),
-      this.readProjectRules(options.projectPath, options.projectRulesEnabled),
+      readProjectRules(options.projectRulesEnabled ? options.projectPath : null, options.projectRulesEnabled),
     ]);
 
     const taken = new Set(Object.keys(state.installed));
@@ -880,10 +830,7 @@ export class SkillsStore {
     if (slash) pinnedSet.add(slash.skillId);
 
     const blocks: string[] = [];
-    if (options.projectRulesEnabled && rules.info.fileName && rules.content) {
-      const note = rules.info.truncated ? '\n[...правила проекта обрезаны по лимиту...]' : '';
-      blocks.push(`<project_rules file="${rules.info.fileName}">\n${rules.content}${note}\n</project_rules>`);
-    }
+    if (rules.prompt) blocks.push(rules.prompt);
 
     for (const id of pinnedSet) {
       const skill = enabledMap.get(id);
@@ -939,6 +886,8 @@ export class SkillsStore {
         }
       : undefined;
 
-    return { systemBlock: blocks.join('\n\n'), enabledSkillIds, reader };
+    const rulesSource = rules.root && options.projectRulesEnabled && !options.plainChat
+      ? { root: rules.root, prompt: rules.prompt } : undefined;
+    return { rulesSource, systemBlock: blocks.join('\n\n'), enabledSkillIds, reader };
   }
 }

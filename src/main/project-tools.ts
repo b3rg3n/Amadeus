@@ -82,7 +82,7 @@ function excluded(name: string): boolean {
     || /\.(?:pem|key|p12|pfx|jks|keystore|kdbx|ppk|bin|exe|dll|so|zip|7z|png|jpg|jpeg|gif|webp|ico|pdf|woff2?|mp[34]|sqlite|db)$/i.test(name);
 }
 
-function parts(path: string): string[] {
+export function projectPathParts(path: string): string[] {
   if (path === '' || path === '.') return [];
   if (isAbsolute(path) || win32.isAbsolute(path) || /[:<>"|?*\x00-\x1f]/.test(path)) throw new Error('Недопустимый путь');
   const result = path.split(/[\\/]/);
@@ -179,7 +179,7 @@ export class ProjectTools {
   async previewCreation(input: unknown, signal: AbortSignal): Promise<PreparedCreation> {
     signal.throwIfAborted();
     const { path, content } = projectToolSchemas.create_file.parse(input);
-    const segments = parts(path);
+    const segments = projectPathParts(path);
     const name = segments.pop();
     if (!name || /^(?:conin\$|conout\$|con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)/i.test(name)) {
       throw new EditPreviewError('Недопустимое имя файла');
@@ -198,7 +198,7 @@ export class ProjectTools {
   async previewDirectory(input: unknown, signal: AbortSignal): Promise<PreparedCreation> {
     signal.throwIfAborted();
     const { path } = projectToolSchemas.create_directory.parse(input);
-    const segments = parts(path);
+    const segments = projectPathParts(path);
     if (!segments.length || segments.length > MAX_DEPTH || segments.some((name) =>
       name.length > 255 || Buffer.from(name).toString() !== name || /^(?:conin\$|conout\$|con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)/i.test(name))) {
       throw new EditPreviewError('Недопустимое имя или глубина папки');
@@ -223,7 +223,7 @@ export class ProjectTools {
     let expected = edit.parent;
     // Never follow a newly introduced directory or junction via recursive mkdir.
     for (const path of directories) {
-      const segments = parts(path);
+      const segments = projectPathParts(path);
       const name = segments.pop()!;
       const current = await this.resolve(segments.join('/')).catch(() => { throw new EditConflictError(); });
       if (current.target !== expected.target || !current.info.isDirectory() || current.info.dev !== expected.info.dev || current.info.ino !== expected.info.ino) {
@@ -241,7 +241,7 @@ export class ProjectTools {
 
   private async applyCreation(edit: PreparedCreation, signal: AbortSignal): Promise<void> {
     if (edit.preview.directories) return this.applyDirectory(edit, edit.preview.directories, signal);
-    const segments = parts(edit.preview.path);
+    const segments = projectPathParts(edit.preview.path);
     const name = segments.pop()!;
     const { target, info } = edit.parent;
     const current = await this.resolve(segments.join('/')).catch(() => { throw new EditConflictError(); });
@@ -284,7 +284,7 @@ export class ProjectTools {
 
   private async applyMove(edit: PreparedMove, signal: AbortSignal): Promise<void> {
     const { source, destinationParent: parent, preview } = edit;
-    const segments = parts(preview.destination);
+    const segments = projectPathParts(preview.destination);
     const destination = join(parent.target, segments.pop()!);
     const current = await this.resolve(segments.join('/')).catch(() => { throw new EditConflictError(); });
     if (current.target !== parent.target || current.info.dev !== parent.info.dev || current.info.ino !== parent.info.ino
@@ -355,7 +355,7 @@ export class ProjectTools {
   }
 
   private async resolve(path: string) {
-    const segments = parts(path);
+    const segments = projectPathParts(path);
     if (this.root.split(/[\\/]/).some(excluded)) throw new Error('Папка проекта исключена');
     if (await realpath(this.root) !== this.root || !(await lstat(this.root)).isDirectory()) throw new Error('Папка проекта изменилась');
     let target = this.root;
@@ -435,7 +435,7 @@ export class ProjectTools {
         signal.throwIfAborted();
       }
     };
-    await walk(parts(path).join('/'), 0);
+    await walk(projectPathParts(path).join('/'), 0);
     return { files, truncated };
   }
 }
@@ -463,6 +463,6 @@ function sameFile(a: Stats, b: Stats): boolean {
     && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.mode === b.mode;
 }
 
-function invalidText(text: string): boolean {
+export function invalidText(text: string): boolean {
   return /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) || /-----BEGIN [^-\r\n]*PRIVATE KEY-----/.test(text);
 }
