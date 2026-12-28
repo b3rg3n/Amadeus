@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -10,8 +11,9 @@ import { ProjectTools } from './project-tools';
 
 let base: string;
 let root: string;
-beforeEach(() => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), 'amadeus-rules-')));
+beforeEach(async () => {
+  // Match the canonical root used by readProjectRules and ProjectTools, including Windows short temp paths.
+  base = await realpath(mkdtempSync(join(tmpdir(), 'amadeus-rules-')));
   root = join(base, 'workspace');
   for (const dir of ['client/src', 'api', 'node_modules', 'dist']) mkdirSync(join(root, dir), { recursive: true });
   writeFileSync(join(root, 'client/AGENTS.md'), 'CLIENT_MARKER');
