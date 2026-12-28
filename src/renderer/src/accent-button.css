@@ -1,0 +1,17 @@
+.accent-button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 500;
+}
+
+.accent-button:enabled:hover {
+  border-color: color-mix(in srgb, var(--accent) 88%, #ffffff);
+  background-color: color-mix(in srgb, var(--accent) 88%, #ffffff);
+}
+
+.accent-button:disabled, fieldset:disabled .accent-button {
+  border-color: transparent;
+  background: rgb(255 255 255 / 7%);
+  color: var(--muted);
+}

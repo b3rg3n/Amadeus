@@ -1,0 +1,13 @@
+.settings-api-connections fieldset.server-data {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+}
+.settings-api-connections .server-data button { margin: 4px 6px 4px 0; }
+.settings-api-connections .server-data label { display: grid; gap: 4px; margin: 8px 0; }
+.settings-api-connections .server-data input:not([type='checkbox']) {
+  color: inherit; background: rgb(255 255 255 / 4%); border: 1px solid var(--border-strong);
+  padding: 8px 10px; border-radius: 8px; max-width: 100%; min-width: 0;
+}
+.settings-api-connections > h4 { margin: 12px 0 0; font-size: var(--text-heading); font-weight: 600; }

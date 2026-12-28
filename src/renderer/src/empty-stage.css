@@ -1,0 +1,61 @@
+/* Centered Command Stage when session has no turns */
+.workspace[data-empty] {
+  grid-template-rows: auto 1fr auto auto 1.35fr;
+}
+
+.workspace[data-empty] .workspace-header {
+  border-bottom-color: transparent;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.workspace[data-empty] .workspace-heading h1 {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.workspace[data-empty] .feed-region {
+  grid-row: 3;
+  grid-column: 1;
+}
+
+.workspace[data-empty] .composer-dock {
+  grid-row: 4;
+  grid-column: 1;
+  padding-block: 0;
+}
+
+.workspace[data-empty] .message-feed {
+  overflow: visible;
+  padding: 0 24px 20px;
+  mask-image: none;
+}
+
+.empty-stage {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.empty-stage-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+}
+
+.empty-stage h2 {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  color: var(--text);
+}
+
+.empty-stage p {
+  color: var(--muted);
+  font-size: var(--text-body);
+  max-width: 40ch;
+}

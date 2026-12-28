@@ -16,12 +16,16 @@ import './src/renderer/src/preferences.css';
 // The app normally sets this variable when applying the user's theme.
 document.documentElement.style.setProperty('--accent', '#a02040');
 function verifyBackground(photo) {
-  const avatar = document.querySelector('.user-author .account-avatar');
+  const avatar = document.querySelector('.message-user-turn .account-avatar');
   const bg = getComputedStyle(avatar).backgroundColor;
   if ((bg === 'rgba(0, 0, 0, 0)') !== photo) throw Error('Unexpected avatar background: ' + bg);
 }
-const root = createRoot(document.body.appendChild(document.createElement('div')));
-const session = { id: 'a', turns: Array.from({length:500}, (_,i)=>({runId:String(i),prompt:'Test',answer:'',status:'done'})) };
+const workspace = document.body.appendChild(document.createElement('div'));
+workspace.className = 'workspace';
+const wallpaper = document.createElement('div');
+wallpaper.className = 'chat-wallpaper';
+const root = createRoot(workspace.appendChild(document.createElement('div')));
+const session = { id: 'a', turns: Array.from({length:500}, (_,i)=>({runId:String(i),prompt:i ? 'Test' : 'Long message '.repeat(80),answer:'',status:'done'})) };
 const photo = color => btoa(String.fromCharCode(...Array(128*128).fill(color).flat()));
 const red = photo([255,0,0,255]), blue = photo([0,0,255,255]);
 const render = pixels => flushSync(()=>root.render(React.createElement(SessionFeed,{session,user:{name:'Test',pixels},ready:true})));
@@ -33,7 +37,7 @@ const canvases = count();
 async function verify(channel) {
   const nodes = [...document.querySelectorAll('.account-avatar canvas,.account-avatar img')];
   if(nodes.length!==500) throw Error('missing avatars');
-  const ctx = document.createElement('canvas').getContext('2d');
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   for(const node of [nodes[0],nodes.at(-1)]) {
     if(node.decode) await node.decode();
     ctx.drawImage(node,0,0);
@@ -43,13 +47,24 @@ async function verify(channel) {
 function verifyBubbles() {
   const shell = document.body;
   shell.classList.add('app-shell');
-  const ctx = document.createElement('canvas').getContext('2d');
+  for (const withWallpaper of [false, true]) {
+    if (withWallpaper) workspace.prepend(wallpaper);
+    verifyTheme(withWallpaper);
+    wallpaper.remove();
+  }
+}
+function verifyTheme(withWallpaper) {
+  const shell = document.body;
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   for (const theme of ['classic', 'liquid-glass']) {
     shell.dataset.interfaceStyle = theme;
     for (const [user, assistant] of [[25,75],[100,0],[0,100]]) {
       shell.style.setProperty('--user-opacity', user+'%');
       shell.style.setProperty('--assistant-opacity', assistant+'%');
-      for (const [selector, pct] of [['.message-user', user], ['.assistant-bubble', assistant]]) {
+      // Sliders scale the theme fill, not the opacity of the whole message.
+      const userFill = theme === 'classic' ? 0.07 : 0.11;
+      const assistantFill = withWallpaper ? 0.62 : 0;
+      for (const [selector, pct] of [['.message-user', user * userFill], ['.assistant-bubble', assistant * assistantFill]]) {
         const style = getComputedStyle(document.querySelector(selector));
         ctx.clearRect(0,0,1,1);
         ctx.fillStyle = style.backgroundColor;
@@ -61,7 +76,12 @@ function verifyBubbles() {
   }
 }
 window.check = async()=>{
-  verifyBubbles();
+  for (const width of [1200, 360]) {
+    workspace.style.width = width + 'px';
+    verifyBubbles();
+    const message = workspace.querySelector('.message-user');
+    if (message.scrollWidth > message.clientWidth + 1) throw Error('Long message overflow at ' + width);
+  }
   await verify(0); verifyBackground(true);
   render(blue); await verify(2); verifyBackground(true);
   render(undefined); verifyBackground(false);

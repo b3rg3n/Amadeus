@@ -1,0 +1,21 @@
+.expense-report {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 3%);
+  font-variant-numeric: tabular-nums;
+}
+.expense-report strong { font-size: var(--text-heading); font-weight: 650; }
+.expense-day {
+  display: grid;
+  grid-template-columns: 82px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.expense-day i { display: block; height: 6px; border-radius: 999px; background: var(--accent); }

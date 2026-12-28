@@ -1,0 +1,22 @@
+.header-ghost-button,
+.billing-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.header-ghost-button:enabled:hover,
+.billing-trigger:enabled:hover {
+  color: var(--text);
+  background-color: var(--hover-fill);
+}

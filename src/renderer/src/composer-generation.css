@@ -1,0 +1,50 @@
+.composer-tune-popover {
+  position: fixed;
+  inset: auto;
+  position-anchor: --composer-anchor;
+  position-area: top span-right;
+  position-try-fallbacks: flip-inline;
+  margin: 0 0 10px 0;
+  padding: 12px;
+  width: 256px;
+  color: var(--text);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 52%);
+}
+
+.composer-tune-popover:popover-open {
+  display: grid;
+  gap: 10px;
+}
+
+.tune-title {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.tune-row {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.composer-tune-popover .composer-generation {
+  display: grid;
+  gap: 8px;
+}
+
+.composer-tune-popover select {
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding-inline: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 4%);
+  color: var(--text);
+  font-size: var(--text-sm);
+}

@@ -1,0 +1,58 @@
+.app-shell[data-interface-style='liquid-glass'] .settings-nav {
+  background: rgb(255 255 255 / 2.5%);
+}
+
+@container (max-width: 520px) {
+  .settings-dialog :is(.pref-fields, .dictation-fields) { grid-template-columns: minmax(0, 1fr); }
+  .settings-dialog .limit-field { flex-direction: column; align-items: stretch; gap: 4px; }
+  .settings-dialog .limit-field :is(select, input) { width: 100%; max-width: 100%; text-align: left; }
+}
+
+@media (max-width: 640px) {
+  .settings-dialog:has(> .settings-shell)[open] {
+    height: min(90dvh, 720px);
+  }
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px 8px;
+    gap: 8px;
+  }
+  .settings-nav h2 {
+    padding-inline: 2px;
+  }
+  .settings-tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .settings-tabs button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .settings-tabs button[aria-selected='true']::before {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    height: 2px;
+    transform: none;
+  }
+}
+
+@media (max-height: 480px) {
+  .settings-dialog[open],
+  .settings-dialog:has(> .settings-shell)[open] {
+    height: auto;
+    display: block;
+    overflow: auto;
+  }
+  .settings-shell { height: auto; }
+  .settings-content,
+  .settings-dialog > .account-scroll { overflow: visible; }
+}

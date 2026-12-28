@@ -1,0 +1,121 @@
+/* ============================================================
+   Dialogs
+   ============================================================ */
+
+/* Scope the neutral palette to overlays, not the chat or sidebar. */
+.modal-dialog, #project-list, .session-actions, .model-options, .composer-tune-popover, .skill-slash-menu, .subagents-popover, .composer-banner {
+  --text: #ececec;
+  --muted: #aaa;
+  --border: rgb(255 255 255 / 8%);
+  --border-strong: rgb(255 255 255 / 12%);
+  --hover-fill: #303030;
+  --active-fill: #363636;
+  --surface-1: var(--menu-fill);
+  --surface-2: var(--control-fill);
+  --button-fill: var(--control-fill);
+}
+
+#project-list, .session-actions, .model-options, .composer-tune-popover, .skill-slash-menu {
+  border-radius: var(--overlay-radius);
+}
+
+.modal-dialog input[type='file'] {
+  max-width: 100%;
+  color: var(--muted);
+}
+
+.modal-dialog input::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 12px;
+  min-height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--control-fill);
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.modal-dialog input:enabled::file-selector-button:hover {
+  background: var(--hover-fill);
+}
+
+.modal-dialog {
+  --surface-1: var(--dialog-fill);
+  width: min(480px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface-1);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 56%);
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity var(--panel-motion) var(--ease-out),
+    transform var(--panel-motion) var(--ease-out),
+    display var(--panel-motion) allow-discrete,
+    overlay var(--panel-motion) allow-discrete;
+}
+
+.modal-dialog[open] {
+  opacity: 1;
+  transform: none;
+}
+
+#compare-chat[open] {
+  display: grid;
+  gap: 12px;
+  width: min(640px, calc(100% - 32px));
+}
+#compare-chat :is(h2, p) { margin: 0; }
+#compare-chat details {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#compare-chat summary { cursor: pointer; font-weight: 600; }
+#compare-chat details p { margin-top: 10px; }
+#compare-chat button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 12px;
+}
+#compare-chat button:hover:not(:disabled) { background: var(--hover-fill); }
+#compare-chat button.confirm-replace { background: #a42038; color: white; border-color: #a42038; }
+#compare-chat button.confirm-replace:hover:not(:disabled) { background: #89172c; }
+
+.modal-dialog::backdrop {
+  background: transparent;
+  transition:
+    background-color var(--panel-motion) var(--ease-out),
+    display var(--panel-motion) allow-discrete,
+    overlay var(--panel-motion) allow-discrete;
+}
+
+.modal-dialog[open]::backdrop {
+  background: var(--dialog-scrim);
+}
+
+.modal-dialog:not([open]), .modal-dialog:not([open])::backdrop {
+  pointer-events: none;
+}
+
+@starting-style {
+  .modal-dialog[open] {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  .modal-dialog[open]::backdrop {
+    background: transparent;
+  }
+}

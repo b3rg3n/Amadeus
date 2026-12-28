@@ -1,0 +1,30 @@
+.edit-preview {
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-1);
+}
+
+.edit-preview h3 {
+  margin: 0 0 6px;
+  font-size: var(--text-heading);
+  font-weight: 600;
+}
+
+.edit-preview pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 8px 0;
+  border-radius: 8px;
+  font-size: var(--text-sm);
+}
+
+.edit-preview :is(del, ins) {
+  display: block;
+  padding: 4px 8px;
+  text-decoration: none;
+}
+
+.edit-preview del { background: #3e2026; color: #ffd6dc; }
+.edit-preview ins { background: #163327; color: #c9f4d9; }

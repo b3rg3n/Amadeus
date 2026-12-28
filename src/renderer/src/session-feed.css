@@ -1,0 +1,229 @@
+/* ============================================================
+   Feed — unified left-axis editorial flow
+   ============================================================ */
+
+.feed-region {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+
+.message-feed {
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: contain;
+  padding: 24px 28px;
+}
+
+.feed-content, .composer {
+  width: 100%;
+  min-width: 0;
+  max-width: var(--content-width);
+  margin-inline: auto;
+}
+
+.feed-content {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  animation: message-enter var(--panel-motion) var(--ease-out);
+}
+
+@keyframes message-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.message + .message {
+  margin-top: 18px;
+}
+
+.chat-turn + .chat-turn {
+  margin-top: 28px;
+  padding-top: 28px;
+  border-top: 1px solid rgb(255 255 255 / 5.5%);
+}
+
+.turn-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.turn-row + .turn-row {
+  margin-top: 18px;
+}
+
+.turn-avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+}
+
+.message-user-turn .turn-avatar {
+  margin-top: 6px;
+}
+
+.turn-avatar .account-avatar:not(:has(> img, > canvas)) {
+  display: grid;
+  place-items: center;
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+
+.turn-avatar .account-avatar,
+.turn-avatar .message-mark {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  font-size: 11px;
+}
+
+.turn-body {
+  min-width: 0;
+}
+
+.chat-text {
+  white-space: pre-wrap;
+  font-size: var(--text-body);
+  line-height: 1.55;
+}
+
+.message-user-turn {
+  width: 100%;
+}
+
+.message-user {
+  width: fit-content;
+  max-width: 100%;
+  margin-left: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background-color: color-mix(in srgb, rgb(255 255 255 / 7%) var(--user-opacity, 100%), transparent);
+}
+
+.assistant-bubble {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.workspace:has(> .chat-wallpaper) .assistant-bubble {
+  padding: 14px 18px;
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 14px;
+  background-color: color-mix(in srgb, #0a0c12 calc(var(--assistant-opacity, 100%) * 0.62), transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+
+.assistant-bubble > :first-child { margin-top: 0; }
+.assistant-bubble > :last-child { margin-bottom: 0; }
+.assistant-bubble:empty { display: none; }
+
+.message-assistant {
+  padding: 0;
+}
+
+.activity-log {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.activity-log summary {
+  width: fit-content;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.activity-log summary:hover {
+  color: var(--text);
+  background: transparent;
+}
+
+.activity-count {
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.activity-indicator {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes activity-pulse {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
+.activity-log .tool-result { min-width: 0; }
+.activity-log .tool-result summary {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.activity-log .tool-error { color: var(--focus); }
+.activity-log .tool-result pre {
+  margin: 6px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #07080b;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.activity-log ol {
+  max-height: clamp(180px, 35vh, 420px);
+  overflow: auto;
+  list-style: none;
+  padding: 4px 10px;
+  margin: 6px 0 0 10px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.activity-log li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.activity-log time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}

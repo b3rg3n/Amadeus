@@ -1,0 +1,16 @@
+.chat-mode-description {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+select, .model-trigger {
+  height: 34px;
+  min-height: 34px;
+  min-width: 0;
+  border-radius: 9px;
+  padding-block: 0;
+  align-items: center;
+  font-size: var(--text-body);
+  line-height: 20px;
+}

@@ -1,0 +1,75 @@
+.settings-dialog {
+  width: min(760px, calc(100% - 32px));
+}
+
+.settings-header, .settings-provider-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-header {
+  justify-content: space-between;
+}
+
+.settings-header h2,
+.settings-header h3 {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+
+.limit-settings { display: grid; gap: 12px; }
+.limit-field, .limit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.limit-settings small { color: var(--muted); font-size: var(--text-sm); }
+.limit-settings .limit-field input { width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.settings-api-card p, .settings-api-card code {
+  overflow-wrap: anywhere;
+}
+
+.settings-api-card p {
+  color: var(--muted);
+}
+
+.settings-api-connections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+
+.settings-api-connections :is(.compatible-fields, p, h3, input[type='password']) {
+  margin: 0;
+}
+
+.settings-api-connections p { font-size: var(--text-sm); }
+
+.api-key-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 108px 86px;
+  align-items: center;
+  gap: 8px;
+}
+
+.api-key-row input { min-width: 0; height: 36px; }
+
+@container (max-width: 510px) {
+  .api-key-row { grid-template-columns: 1fr 1fr; }
+  .api-key-row :is(h3, input) { grid-column: 1 / -1; }
+}
+
+.settings-provider-controls {
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.settings-provider-controls select {
+  flex: 1 1 160px;
+  min-width: 0;
+}

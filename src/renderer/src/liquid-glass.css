@@ -1,0 +1,218 @@
+/* ============================================================
+   Liquid Glass — 3-plane sheer system translucency
+   ============================================================ */
+
+.app-shell[data-interface-style='liquid-glass'] {
+  --text: #f5f7fa;
+  --muted: #b0bacb;
+  --border: rgb(255 255 255 / 11%);
+  --border-strong: rgb(255 255 255 / 20%);
+  --panel: #11141c;
+  --sidebar-fill: color-mix(in srgb, #0e121a calc(24% + var(--surface-opacity) * 0.42), transparent);
+  --workspace-fill: color-mix(in srgb, #080a10 calc(28% + var(--surface-opacity) * 0.36), transparent);
+  --header-glass: color-mix(in srgb, #0e121a calc(40% + var(--surface-opacity) * 0.32), transparent);
+  --panel-fill: var(--sidebar-fill);
+  --background-fill: var(--workspace-fill);
+  --hover-fill: rgb(255 255 255 / 8%);
+  --active-fill: rgb(255 255 255 / 11%);
+  --glass-highlight: linear-gradient(160deg, rgb(255 255 255 / 10%) 0%, rgb(255 255 255 / 2%) 38%, transparent 66%, rgb(255 255 255 / 3%) 100%);
+  --glass-shadow: inset 0 0.5px 0 rgb(255 255 255 / 26%), inset 0 -0.5px 0 rgb(0 0 0 / 22%), 0 16px 40px rgb(0 0 0 / 34%);
+  --dialog-scrim: rgb(5 7 11 / 48%);
+  background-color: #090b10;
+  background-image:
+    radial-gradient(ellipse 85% 55% at 24% -12%, rgb(200 214 238 / 12%), transparent 62%),
+    radial-gradient(ellipse 65% 50% at 88% 105%, rgb(160 176 204 / 9%), transparent 60%);
+}
+
+/* Crystal-sheer system translucency on Windows 11 Acrylic and macOS Vibrancy */
+.app-shell[data-interface-style='liquid-glass']:is([data-window-material='acrylic'], [data-window-material='vibrancy']) {
+  background: transparent !important;
+  background-image: none !important;
+  --sidebar-fill: color-mix(in srgb, #0b0e14 calc(6% + (var(--surface-opacity) - 20%) * 0.28), transparent);
+  --workspace-fill: color-mix(in srgb, #06080d calc(10% + (var(--surface-opacity) - 20%) * 0.28), transparent);
+  --header-glass: color-mix(in srgb, #0c0f16 calc(28% + (var(--surface-opacity) - 20%) * 0.38), transparent);
+  --panel-fill: var(--sidebar-fill);
+  --background-fill: var(--workspace-fill);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .sidebar {
+  border-right: 1px solid var(--border);
+  background-color: var(--sidebar-fill);
+  background-image: var(--glass-highlight);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace {
+  background-color: var(--workspace-fill);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .feed-region {
+  grid-row: 1 / -1;
+  grid-column: 1;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace[data-empty] .feed-region {
+  grid-row: 3;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .message-feed {
+  padding-top: calc(var(--workspace-header-h, 48px) + 20px);
+  padding-bottom: calc(var(--workspace-composer-h, 128px) + 20px);
+  scroll-padding-top: calc(var(--workspace-header-h, 48px) + 20px);
+  scroll-padding-bottom: calc(var(--workspace-composer-h, 128px) + 20px);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgb(0 0 0 / 16%) calc(var(--workspace-header-h, 48px) * 0.55),
+    rgb(0 0 0 / 50%) calc(var(--workspace-header-h, 48px) - 2px),
+    #000 var(--workspace-header-h, 48px),
+    #000 calc(100% - 32px),
+    transparent calc(100% - 12px),
+    transparent 100%
+  );
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace[data-empty] .message-feed {
+  padding-top: 0;
+  padding-bottom: 18px;
+  mask-image: none;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace-header {
+  position: relative;
+  grid-row: 1;
+  grid-column: 1;
+  z-index: 2;
+  align-self: start;
+  margin: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--header-glass);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent);
+  backdrop-filter: blur(36px) saturate(185%);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  transform: translateZ(0);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace[data-empty] .workspace-header {
+  border-bottom-color: transparent;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace[data-empty] .workspace-header::before {
+  opacity: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .composer-dock {
+  grid-row: 3;
+  grid-column: 1;
+  z-index: 2;
+  align-self: end;
+  padding: 0 20px 14px;
+  pointer-events: none;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .workspace[data-empty] .composer-dock {
+  grid-row: 4;
+  padding-block: 0;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .composer-dock > * {
+  pointer-events: auto;
+}
+
+/* Keep the changing textarea and image content outside the backdrop-filter
+   render surface. Only the glass background needs to sample the backdrop. */
+.app-shell[data-interface-style='liquid-glass'] .composer {
+  position: relative;
+  z-index: 0;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: var(--glass-shadow);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .composer:focus-within {
+  border-color: rgb(255 255 255 / 30%);
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 30%),
+    0 18px 44px rgb(0 0 0 / 42%);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .composer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  --fill: var(--composer-opacity, 65%);
+  background:
+    linear-gradient(155deg, rgb(255 255 255 / calc(var(--fill) * 0.12)), transparent 52%),
+    color-mix(in srgb, #10141e calc(var(--fill) * 0.65), transparent);
+  backdrop-filter: blur(calc(16px + 18px * var(--composer-alpha, 0.65))) saturate(calc(135% + var(--fill) * 0.55));
+  pointer-events: none;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .jump-to-end {
+  left: 50%;
+  right: auto;
+  bottom: calc(var(--workspace-composer-h, 128px) + 12px);
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, #121620 72%, transparent);
+  background-image: var(--glass-highlight);
+  backdrop-filter: blur(22px) saturate(175%);
+  border-color: var(--border-strong);
+  box-shadow: var(--glass-shadow);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .modal-dialog {
+  border-radius: 20px;
+  border: 1px solid var(--border-strong);
+  background-color: color-mix(in srgb, var(--dialog-fill) 84%, transparent);
+  background-image: var(--glass-highlight);
+  backdrop-filter: blur(34px) saturate(180%);
+  box-shadow: var(--glass-shadow);
+}
+
+.app-shell[data-interface-style='liquid-glass'] :is(#project-list, .session-actions, .model-options, .composer-tune-popover, .composer-skills-popover, .subagents-popover) {
+  border-radius: 14px;
+  border-color: var(--border-strong);
+  background-color: color-mix(in srgb, var(--menu-fill) 82%, transparent);
+  background-image: var(--glass-highlight);
+  backdrop-filter: blur(28px) saturate(175%);
+  box-shadow: var(--glass-shadow);
+}
+
+@supports (appearance: base-select) {
+  .app-shell[data-interface-style='liquid-glass'] select::picker(select) {
+    border-radius: 14px;
+    border-color: var(--border-strong);
+    background-color: color-mix(in srgb, var(--menu-fill) 82%, transparent);
+    background-image: var(--glass-highlight);
+    backdrop-filter: blur(28px) saturate(175%);
+    box-shadow: var(--glass-shadow);
+  }
+}
+
+.app-shell[data-interface-style='liquid-glass'] .message-user {
+  border: 0;
+  background-color: color-mix(in srgb, rgb(255 255 255 / 11%) var(--user-opacity, 75%), transparent);
+  background-image: none;
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 16%);
+}
+
+.app-shell[data-interface-style='liquid-glass'] .code-block {
+  background: rgb(5 7 11 / 62%);
+  border-color: rgb(255 255 255 / 10%);
+}

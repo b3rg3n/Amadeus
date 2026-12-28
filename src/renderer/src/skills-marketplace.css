@@ -1,0 +1,295 @@
+/* Skills marketplace */
+.skills-marketplace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.skills-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.skills-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skills-top-actions button {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--text-sm);
+}
+
+.skills-toolbar {
+  margin-top: 4px;
+}
+
+.skills-toolbar input.connection-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 9px 12px;
+  color: inherit;
+  background: var(--control-fill);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+}
+
+.skills-filters {
+  margin-top: 0;
+}
+
+.skills-filters button {
+  margin: 0;
+  padding: 5px 12px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+}
+
+.skills-filters button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-1));
+}
+
+.skills-inline-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 3%);
+}
+
+.skills-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.skills-inline-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.skills-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--control-fill);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.skills-warning-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skills-warning-list li {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgb(255 255 255 / 4%);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.skills-warning-list li[data-level='warning'] {
+  border-color: color-mix(in srgb, #f59e0b 55%, transparent);
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+}
+
+.skills-safe-note {
+  color: #6ee7b7;
+  font-size: var(--text-sm);
+}
+
+.skills-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.skill-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 2.5%);
+  overflow-wrap: anywhere;
+  transition: border-color var(--control-motion) var(--ease-out), background-color var(--control-motion) var(--ease-out);
+}
+
+.skill-card:hover {
+  border-color: var(--border-strong);
+}
+
+.skill-card[data-enabled] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+
+.skill-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.skill-vendor-badge {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font: 600 12px var(--font-sans);
+  color: #fff;
+  background: #3f4756;
+}
+
+.skill-vendor-badge[data-vendor='anthropic'] { background: #9c4a30; }
+.skill-vendor-badge[data-vendor='openai'] { background: #1e7a5f; }
+.skill-vendor-badge[data-vendor='gemini'] { background: #2c5cc5; }
+.skill-vendor-badge[data-vendor='custom'] { background: #4a5568; }
+.skill-vendor-badge[data-vendor='project'] { background: #52497a; }
+
+.skill-card-title-group {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.skill-card-title-group h4 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.skill-id-code {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.skill-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.skill-card-actions button,
+.skills-inline-actions button {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--text-sm);
+}
+
+.skill-primary-button {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-1));
+  color: var(--text);
+}
+
+.skill-primary-button:enabled:hover {
+  background: color-mix(in srgb, var(--accent) 32%, var(--surface-1));
+}
+
+.settings-dialog[open] label.skill-toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text);
+  padding-inline: 4px;
+}
+
+.skill-card-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.skill-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skill-meta-pill {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-meta-pill[data-vendor='anthropic'] { color: #f3b59f; border-color: color-mix(in srgb, #d97757 40%, transparent); }
+.skill-meta-pill[data-vendor='openai'] { color: #7ee2c0; border-color: color-mix(in srgb, #10a37f 45%, transparent); }
+.skill-meta-pill[data-vendor='gemini'] { color: #a8c7fa; border-color: color-mix(in srgb, #4d86f5 40%, transparent); }
+
+.skill-preview-details {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.skill-preview-details > summary {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.skill-detail-content {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.skill-refs-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.skill-refs-note a {
+  color: var(--focus);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.skill-refs-note a:hover {
+  color: var(--text);
+}
+
+.skill-markdown-body {
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgb(0 0 0 / 22%);
+  font-size: var(--text-sm);
+}

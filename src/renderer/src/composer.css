@@ -1,0 +1,240 @@
+/* ============================================================
+   Minimalist Composer + Tune Popover
+   ============================================================ */
+
+.composer-dock {
+  position: relative;
+  min-width: 0;
+  max-height: 65dvh;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 24px 16px;
+}
+
+.jump-to-end {
+  position: absolute;
+  left: 50%;
+  right: auto;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 1;
+  border-radius: 999px;
+  padding: 5px 14px;
+  min-height: 30px;
+  font-size: var(--text-sm);
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 38%);
+}
+
+.composer-banner {
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto 8px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-1);
+  font-size: var(--text-sm);
+  color: var(--text);
+  max-height: 20vh;
+  overflow: auto;
+}
+
+.app-shell[data-interface-style='liquid-glass'] .composer-banner {
+  background: color-mix(in srgb, #10141e 76%, transparent);
+  border-color: var(--border-strong);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+
+.composer-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer-banner-text p {
+  margin-top: 4px;
+  color: var(--focus);
+}
+
+.composer-banner-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer-banner-actions button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: var(--text-sm);
+}
+
+.composer {
+  anchor-name: --composer-anchor;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-1) var(--composer-opacity, 100%), transparent);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 28%);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  transition: border-color var(--control-motion) var(--ease-out), box-shadow var(--control-motion) var(--ease-out);
+}
+
+.composer:focus-within {
+  border-color: rgb(255 255 255 / 26%);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 38%);
+}
+
+.composer-body { min-height: 0; overflow: auto; }
+.composer-hints { min-height: 0; overflow: auto; max-height: 12dvh; flex-shrink: 2; }
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  max-height: min(35dvh, 420px);
+  padding: 2px 2px 4px;
+  line-height: 1.5;
+  field-sizing: content;
+  overflow-y: auto;
+  resize: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.composer textarea:focus-visible {
+  outline: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--muted);
+}
+
+.composer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  flex: none;
+}
+
+.mode-segmented {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 30px;
+  min-height: 30px;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 4%);
+}
+
+.mode-segmented button {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.mode-segmented button:enabled:hover {
+  color: var(--text);
+  background: rgb(255 255 255 / 6%);
+}
+
+.mode-segmented button[aria-pressed='true'] {
+  color: var(--text);
+  background: rgb(255 255 255 / 12%);
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 14%);
+}
+
+.composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.composer-no-provider {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.composer-controls .model-picker {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+}
+
+.composer-controls .model-picker:has(.model-picker-controls > .model-star) {
+  max-width: 256px;
+}
+
+.composer-controls .model-trigger {
+  height: 30px;
+  min-height: 30px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.composer-controls .model-trigger:enabled:hover,
+.composer-controls .model-trigger:focus-visible {
+  background-color: var(--hover-fill);
+}
+
+.composer-tune-trigger {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.composer-tune-trigger:enabled:hover {
+  color: var(--text);
+  background-color: var(--hover-fill);
+}
+
+.composer-tune-trigger[data-active]::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}

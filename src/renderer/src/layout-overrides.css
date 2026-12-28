@@ -1,0 +1,103 @@
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 580px) {
+  .workspace-header, .message-feed, .composer-dock {
+    padding-inline: 12px;
+  }
+
+  .app-shell[data-interface-style='liquid-glass'] .composer-dock {
+    padding-inline: 12px;
+  }
+
+  .composer-toolbar {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 1199px) {
+  .app-shell { --sidebar-width: clamp(212px, 21vw, 244px); }
+}
+
+@media (max-width: 759px) {
+  .app-content > .sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 4;
+    width: min(280px, 85%);
+    margin: 0;
+    background-color: var(--panel);
+    box-shadow: 12px 0 36px rgb(0 0 0 / 52%);
+  }
+  .app-shell[data-interface-style='liquid-glass'] .app-content > .sidebar {
+    border-radius: 0 20px 20px 0;
+    background-color: color-mix(in srgb, #10131b 92%, transparent);
+    backdrop-filter: blur(30px) saturate(175%);
+  }
+  .app-shell[data-platform='mac'] .workspace-header {
+    padding-left: 84px;
+  }
+  .sidebar-close {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 18px;
+    color: var(--muted);
+    border-radius: 7px;
+  }
+  .sidebar-close:enabled:hover {
+    color: var(--text);
+    background: var(--hover-fill);
+  }
+}
+
+@media (max-height: 600px) {
+  .sidebar { gap: 8px; padding-block: 10px; }
+  .composer-dock { padding-block: 6px 8px; }
+  .composer textarea { min-height: 26px; max-height: 22dvh; }
+  .composer .attachment-list { max-height: 18dvh; }
+}
+
+@media (max-height: 520px) {
+  .workspace[data-empty] {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .workspace[data-empty] .feed-region,
+  .app-shell[data-interface-style='liquid-glass'] .workspace[data-empty] .feed-region {
+    grid-row: 2;
+  }
+  .workspace[data-empty] .composer-dock,
+  .app-shell[data-interface-style='liquid-glass'] .workspace[data-empty] .composer-dock {
+    grid-row: 3;
+    padding-block: 6px 10px;
+  }
+  .workspace[data-empty] .message-feed {
+    overflow: auto;
+    padding: 16px 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --control-motion: 0ms;
+    --panel-motion: 0ms;
+  }
+
+  .message, .activity-indicator {
+    animation: none;
+  }
+
+  .send-button:enabled:hover {
+    transform: none;
+  }
+}
