@@ -49,7 +49,19 @@ app.once('browser-window-created', (_, win) => {
         first.click();
         await wait(() => input.value === 'Draft 1');
         (await find('.settings-icon-button:enabled')).click();
-        (await wait(()=>document.querySelector('#settings-tab-advanced'))).click();
+        const shell = await find('.app-shell');
+        const original = shell.dataset.interfaceStyle;
+        (await find('.interface-style-options button[aria-pressed="false"]')).click();
+        await wait(() => shell.dataset.interfaceStyle !== original);
+        (await button('Отмена')).click();
+        await wait(() => shell.dataset.interfaceStyle === original && !document.querySelector('.settings-shell'));
+        (await find('.settings-icon-button:enabled')).click();
+        for (const id of ['api', 'skills', 'dictation', 'search', 'advanced']) {
+          (await find('#settings-tab-' + id + ':enabled')).click();
+          await find('#settings-tab-' + id + '[aria-selected="true"]');
+          await find('#settings-panel-' + id + ':not([hidden])');
+          if (id === 'api') await find('.settings-api-connections');
+        }
         (await button('Показать диагностику')).click();
         const copy = await button('Скопировать диагностику');
         const text = copy.closest('fieldset').querySelector('pre').textContent;

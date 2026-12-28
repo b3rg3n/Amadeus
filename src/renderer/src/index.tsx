@@ -1,30 +1,20 @@
-import { UpdateButton } from './update-button';
-import { Diagnostics } from './diagnostics';
+import { useSettings } from './use-settings';
+import { useSkills } from './use-skills';
+import { useProvider } from './use-provider';
+import { useAppearance } from './use-appearance';
+import { useChatSync } from './use-chat-sync';
 import { CompareChat } from './compare-chat';
-import { CloudProviders } from './cloud-providers';
-import { uploadModels } from './model-sync';
 import type { AccountState } from '../../shared/account';
 import { AccountSettings } from './account-settings';
 import { useTransfers } from './chat-transfer';
 import { useCloudIndex } from './use-cloud-index';
 import { visibleSessions } from './feed-cache';
-import { SearchSettings } from './search-settings';
-import { readSearchPreferences } from '../../shared/search-settings';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { cloudAppearance, DEFAULT_SETTINGS, getWindowMaterial, HEX_ACCENT_PATTERN, updateGeneration, type Settings } from '../../shared/settings';
-import { getAccentForeground } from './appearance';
-import { ChatBackup } from './chat-backup';
-import { AdvancedSettings } from './advanced-settings';
 import { useWallpaper } from './wallpaper';
-import { AppearanceSettings } from './appearance-settings';
-import { ConnectionList, ConnectionSettings } from './connection-settings';
-import { restoreConnection, type ConnectionProfile } from '../../shared/connections';
 import { WorkspaceHeader } from './workspace-header';
-import { useChatModel } from './use-chat-model';
 import { Dialog, DialogLayer } from './dialog';
-import { SettingsWriter } from './settings-writer';
-import { applyModelPreferences, readFavorites } from './model-default';
+import { SettingsDialog, useSettingsNavigation } from './settings-dialog';
 import { ProjectDialog } from './project-dialog';
 import { SessionDialog } from './session-dialog';
 import { SessionFeed } from './session-feed';
@@ -32,9 +22,6 @@ import { useWorkspace } from './use-workspace';
 import { draftKey, draftPrefix, useTextDrafts } from './text-drafts';
 import { useAttachments } from './use-attachments';
 import { useDictation } from './use-dictation';
-import { DictationPanel } from './dictation-settings';
-import { SkillsMarketplace } from './skills-marketplace';
-import type { SkillsSnapshot } from '../../shared/skills';
 import { useWorkspaceLayout } from './use-workspace-layout';
 import { Workspace } from './workspace';
 import { Sidebar, byDate } from './sidebar';
@@ -42,35 +29,12 @@ import { Composer } from './composer';
 import './styles.css';
 import './preferences.css';
 
-const settingsTabs = [
-  { id: 'appearance', label: 'Внешний вид' },
-  { id: 'api', label: 'API и модели' },
-  { id: 'skills', label: 'Скиллы' },
-  { id: 'dictation', label: 'Диктовка' },
-  { id: 'search', label: 'Веб-поиск' },
-  { id: 'advanced', label: 'Дополнительно' },
-] as const;
-
-function settingsTabIcon(id: (typeof settingsTabs)[number]['id']) {
-  const props = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
-  if (id === 'appearance') return <svg {...props}><circle cx="12" cy="12" r="9" /><path d="M12 3v18M12 7a5 5 0 0 1 0 10" /></svg>;
-  if (id === 'api') return <svg {...props}><path d="M15 7a4 4 0 0 1 4 4c0 2.5-2 4-4 4H9l-4 4v-4a4 4 0 0 1 4-4" /><circle cx="11" cy="7" r="2" /><path d="m13 5 2-2m0 4 2-2" /></svg>;
-  if (id === 'skills') return <svg {...props}><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z" /><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></svg>;
-  if (id === 'dictation') return <svg {...props}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6" /></svg>;
-  if (id === 'search') return <svg {...props}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
-  return <svg {...props}><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4" /></svg>;
-}
-
 function App() {
   const [dialogLayer, setDialogLayer] = useState<HTMLDivElement | null>(null);
   const [nativeDialogOpen, setNativeDialogOpen] = useState(false);
   const [versionLabel, setVersionLabel] = useState('Загрузка версии…');
-  const [settings, setSettings] = useState<Settings>();
-  const [writer] = useState(() => new SettingsWriter());
-  function persistSettings(next: Settings) {
-    return writer.save(settings, next, value => window.amadeus.saveSettings(value));
-  }
-  const [preview, setPreview] = useState<Settings>(DEFAULT_SETTINGS);
+  const state = useSettings();
+  const { settings, saving, loadFailed, searchSettings, saveSettings } = state;
   const [accountView, setAccountView] = useState<'profile'>();
   const [account, setAccount] = useState<AccountState>();
   const [systemName, setSystemName] = useState('Вы');
@@ -85,20 +49,6 @@ function App() {
   useEffect(() => {
     void window.amadeus.account({ action: 'me' }).then(setAccount).catch(() => {});
   }, []);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<(typeof settingsTabs)[number]['id']>('appearance');
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [systemBackgroundAvailable, setSystemBackgroundAvailable] = useState(false);
-  const [macVibrancyAvailable, setMacVibrancyAvailable] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [connectionBusy, setConnectionBusy] = useState(false);
-  const [connections, setConnections] = useState<ConnectionProfile[]>([]);
-  const [provider, setProvider] = useState('');
-  const [providerSwitching, setProviderSwitching] = useState(true);
-  const [providerError, setProviderError] = useState('');
-  const [skillsSnapshot, setSkillsSnapshot] = useState<SkillsSnapshot | null>(null);
-  const [skillsLoading, setSkillsLoading] = useState(false);
-  const [skillsError, setSkillsError] = useState('');
   const [projectAction, setProjectAction] = useState<{ id: string; action: 'memory' | 'hide' }>();
   const [sessionAction, setSessionAction] = useState<{ action: 'rename' | 'delete'; id: string; cloud?: import('./session-dialog').CloudTitle }>();
   const history = useWorkspace();
@@ -138,87 +88,20 @@ function App() {
   const attachments = useAttachments(session ? draftKey(session.id, activeOwner) : undefined);
   const dictation = useDictation();
   const messageInput = useRef<HTMLTextAreaElement>(null);
-  const activeProfile = connections.find(row => row.slot === provider);
-  const providerId = activeProfile?.id ?? '';
+  const api = useProvider({ session, owner: account?.sync?.owner, settings, updatePreferences: history.updatePreferences });
+  const { connections, connectionBusy, providerSwitching, activeProfile, providerId, backgroundId, model } = api;
+  const { modelId } = model;
   const preferences = session?.preferences?.[providerId];
-  const backgroundId = settings?.backgroundModels?.[providerId] ?? '';
-  const model = useChatModel({ activeProfile, session, owner: account?.sync?.owner, backgroundId, updatePreferences: history.updatePreferences });
-  const { modelCatalog, setCatalog, setModelRefresh, catalog, modelId, optionsKey, refreshDefault } = model;
-
-  async function selectBackgroundModel(id: string) {
-    if (!settings || !providerId || apiDisabled) return;
-    const backgroundModels = { ...settings.backgroundModels };
-    if (id) backgroundModels[providerId] = id;
-    else delete backgroundModels[providerId];
-    setSaving(true);
-    setProviderError('');
-    try {
-      const saved = await persistSettings({ ...settings, backgroundModels });
-      setSettings(saved);
-      const stars = readFavorites(providerId);
-      void uploadModels(account?.sync?.owner, providerId, { favorites: stars, backgroundModel: backgroundId || null },
-        { favorites: stars, backgroundModel: saved.backgroundModels?.[providerId] ?? null });
-      setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
-    } catch {
-      setProviderError('Не удалось сохранить вспомогательную модель.');
-    } finally {
-      setSaving(false);
-    }
-  }
-  const [searchSettings, setSearchSettings] = useState(() => readSearchPreferences(localStorage));
   const lastTurn = session?.turns.at(-1);
   const savedMode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined);
   const mode = !project?.path || savedMode === 'web' || savedMode === 'commands' ? 'chat' : savedMode ?? 'agent';
   const draft = session ? drafts.read(session.id) : '';
-  const attempted = useRef(''), titleAttempt = useRef('');
-  const remoteSession = cloud.linked(session);
-  useEffect(() => {
-    if (!session || !remoteSession || !cloudOwner || sessionAction || history.busy || history.runningId ||
-        draft || attachments.files.length || attachments.loading || dictation.phase !== 'idle' || cloud.failed) return;
-    const status = cloud.status(session);
-    if (cloud.blocked(session)) return;
-    const { expectedTitle, revision, id } = remoteSession;
-    const baseline = `agreed-title:${cloudOwner}:${session.id}:${id}`;
-    const key = `${baseline}:${revision}`;
-    if (expectedTitle === session.title) {
-      if (localStorage.getItem(baseline) !== expectedTitle) localStorage.setItem(baseline, expectedTitle);
-    } else if (localStorage.getItem(baseline) === session.title && titleAttempt.current !== key) {
-      titleAttempt.current = key;
-      void history.renameSession(session.id, expectedTitle);
-      return;
-    }
-    const head = status?.head ?? (!status?.waiting && !status?.error && remoteSession.lastRunId === session.turns.at(-1)?.runId &&
-      (session.appliedFeed?.owner !== cloudOwner || session.appliedFeed.revision !== revision)
-      ? { id, revision, syncKey: session.syncKey ?? session.id } : undefined);
-    if (head && attempted.current !== key) {
-      attempted.current = key;
-      void history.pull(cloudOwner, head, session);
-    }
-  }, [cloudOwner, session, remoteSession?.revision, sessionAction, history.busy, history.runningId,
-    draft, attachments.files.length, attachments.loading, dictation.phase, cloud.failed, cloud.checked]);
+  const reloadCloud = useChatSync({ cloudOwner, session, sessionAction: !!sessionAction, draft, cloud, history, attachments, dictation });
+  const skills = useSkills(state, project?.id);
+  const navigation = useSettingsNavigation(state, skills.refreshSkills);
+  const { openSettings, openSkillsMarketplace } = navigation;
   const settingsBusy = saving || connectionBusy || providerSwitching;
   const apiDisabled = settingsBusy || Boolean(history.runningId);
-
-  async function selectProvider(row: ConnectionProfile) {
-    if (!row.id || row.unavailable) return;
-    const next = row.slot;
-    setProviderError('');
-    setProviderSwitching(true);
-    try {
-      await window.amadeus.setBillingProvider(row.billing ? row.id : null);
-      setCatalog(undefined);
-      setProvider(next);
-      try {
-        localStorage.setItem('amadeus.activeProvider', next);
-      } catch {
-        setProviderError('Не удалось запомнить активное подключение.');
-      }
-    } catch {
-      setProviderError('Не удалось переключить провайдера.');
-    } finally {
-      setProviderSwitching(false);
-    }
-  }
 
   const targetSession = projectSessions.find(item => item.id === sessionAction?.id);
 
@@ -228,44 +111,6 @@ function App() {
     setSessionAction({ action, id, cloud: cloud.linked(projectSessions.find(s => s.id === id)) });
   }
 
-  async function refreshSkills() {
-    setSkillsLoading(true);
-    setSkillsError('');
-    try {
-      setSkillsSnapshot(await window.amadeus.skillsList());
-    } catch {
-      setSkillsError('Не удалось загрузить список скиллов.');
-    } finally {
-      setSkillsLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void refreshSkills();
-  }, [project?.id, settings?.projectRulesEnabled]);
-
-  async function toggleProjectRules(enabled: boolean) {
-    if (!settings) return;
-    setSaving(true);
-    setSkillsError('');
-    try {
-      const saved = await persistSettings({ ...settings, projectRulesEnabled: enabled });
-      setSettings(saved);
-      setPreview((current) => ({ ...current, projectRulesEnabled: saved.projectRulesEnabled }));
-    } catch {
-      setSkillsError('Не удалось сохранить настройку правил проекта.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function openSkillsMarketplace() {
-    setPreview(settings ?? DEFAULT_SETTINGS);
-    setSettingsTab('skills');
-    setSettingsOpen(true);
-    void refreshSkills();
-  }
-
   useEffect(() => {
     void window.amadeus.getVersion().then(
       (version) => setVersionLabel(`Версия ${version}`),
@@ -273,192 +118,11 @@ function App() {
     );
   }, []);
 
-  useEffect(() => {
-    void window.amadeus.loadSettings().then(setSettings, () => setLoadFailed(true));
-    let cancelled = false;
-    void window.amadeus.connections().then(async rows => {
-      if (cancelled) return;
-      setConnections(rows);
-      const saved = localStorage.getItem('amadeus.activeProvider');
-      const row = restoreConnection(rows, saved);
-      if (!row || row.unavailable) throw new Error();
-      await selectProvider(row);
-    }).catch(() => setProviderError('Не удалось восстановить подключение API.'))
-      .finally(() => {
-        if (cancelled) return;
-        setProviderSwitching(false);
-      });
-    void window.amadeus.supportsSystemBackground().then(setSystemBackgroundAvailable, () => {});
-    void window.amadeus.supportsMacVibrancy?.().then(setMacVibrancyAvailable, () => {});
-    return () => { cancelled = true; };
-  }, []);
-
   useEffect(() => window.amadeus.onNativeDialog(setNativeDialogOpen), []);
 
-  function openSettings() {
-    if (saving) return;
-    setPreview(settings ?? DEFAULT_SETTINGS);
-    setSettingsTab(loadFailed ? 'api' : 'appearance');
-    setSettingsOpen(true);
-  }
-
-  function hasAppearanceChanges(saved: Settings, draft: Settings): boolean {
-    return saved.accent !== draft.accent
-      || saved.interfaceStyle !== draft.interfaceStyle
-      || saved.windowBackground !== draft.windowBackground
-      || saved.surfaceOpacity !== draft.surfaceOpacity
-      || saved.wallpaperDim !== draft.wallpaperDim
-      || saved.wallpaperBlur !== draft.wallpaperBlur
-      || saved.discordRpcEnabled !== draft.discordRpcEnabled
-      || JSON.stringify(saved.messageOpacity) !== JSON.stringify(draft.messageOpacity);
-  }
-
-  function cancelSettings() {
-    if (settingsBusy) return;
-    if (dictation.owner === 'test' && dictation.phase !== 'idle') void dictation.cancel();
-    setSettingsOpen(false);
-  }
-
-  function closeSettings() {
-    if (settingsBusy) return;
-    if (dictation.owner === 'test' && dictation.phase !== 'idle') void dictation.cancel();
-    if (settings && hasAppearanceChanges(settings, preview) && HEX_ACCENT_PATTERN.test(preview.accent)) {
-      void saveAppearance(preview);
-      return;
-    }
-    setSettingsOpen(false);
-  }
-
-  function changeSettingsTab(tab: typeof settingsTab) {
-    if (tab !== 'dictation' && dictation.owner === 'test' && dictation.phase !== 'idle') void dictation.cancel();
-    setSettingsTab(tab);
-  }
-
-  const owner = account?.signedIn ? account.sync?.owner : undefined;
-  const [appearanceNotice, setAppearanceNotice] = useState('');
-  const appearanceRequest = useRef(0);
-  const loadedOwner = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    loadedOwner.current = undefined;
-    setAppearanceNotice('');
-    return () => { appearanceRequest.current++; };
-  }, [owner]);
-
-  useEffect(() => {
-    if (!owner || !settings || settingsOpen || loadedOwner.current === owner) return;
-    const token = ++appearanceRequest.current;
-    void (async () => {
-      try {
-        const result = await window.amadeus.account({ action: 'appearance', owner });
-        if (appearanceRequest.current !== token) return;
-        loadedOwner.current = owner;
-        if (result.sync?.owner !== owner || result.appearance === undefined) throw Error();
-        if (result.appearance && JSON.stringify(result.appearance) !== JSON.stringify(cloudAppearance.parse(settings))) {
-          const saved = await persistSettings({ ...settings, ...result.appearance });
-          setSettings(saved);
-        }
-      } catch {
-        if (appearanceRequest.current === token) {
-          loadedOwner.current = owner;
-          setAppearanceNotice('Не удалось загрузить оформление из облака. Используются настройки устройства.');
-        }
-      }
-    })();
-    return () => { appearanceRequest.current++; };
-  }, [owner, settings, settingsOpen]);
-
-  async function saveAppearance(next: Settings) {
-    const token = ++appearanceRequest.current;
-    loadedOwner.current = owner;
-    setSaving(true);
-    try {
-      const base = settings ?? DEFAULT_SETTINGS;
-      const saved = await persistSettings({
-        ...base,
-        accent: next.accent,
-        interfaceStyle: next.interfaceStyle,
-        windowBackground: next.windowBackground,
-        surfaceOpacity: next.surfaceOpacity,
-        wallpaperDim: next.wallpaperDim,
-        wallpaperBlur: next.wallpaperBlur,
-        messageOpacity: next.messageOpacity,
-        discordRpcEnabled: next.discordRpcEnabled,
-      });
-      setSettings(saved);
-      if (owner && token === appearanceRequest.current) {
-        const value = cloudAppearance.parse(saved);
-        const result = await window.amadeus.account({ action: 'appearance', owner, value }).catch(() => undefined);
-        if (token !== appearanceRequest.current) return;
-        if (result?.sync?.owner !== owner || !result.appearance) {
-          setAppearanceNotice('Сохранено только на устройстве. Для повторной отправки нажми «Сохранить» ещё раз.');
-          return;
-        }
-      }
-      setAppearanceNotice('');
-      setSettingsOpen(false);
-    } finally { setSaving(false); }
-  }
-
-  async function saveSettings(next: Settings) {
-    setSaving(true);
-    try {
-      setSettings(await persistSettings({ ...next, dictation: settings?.dictation ?? DEFAULT_SETTINGS.dictation }));
-      setSettingsOpen(false);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveDictationSettings() {
-    if (!settings) return;
-    setSaving(true);
-    try {
-      setSettings(await persistSettings({ ...settings, dictation: preview.dictation }));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const appearance = settingsOpen ? preview : settings ?? DEFAULT_SETTINGS;
-  const windowMaterial = getWindowMaterial(appearance, systemBackgroundAvailable);
-  const macGlassActive = macVibrancyAvailable && appearance.interfaceStyle === 'liquid-glass';
-  const effectiveMaterial = macGlassActive ? 'vibrancy' : windowMaterial;
-  useEffect(() => {
-    if (!settings) return;
-    void window.amadeus.previewWindowBackground?.({
-      interfaceStyle: appearance.interfaceStyle,
-      windowBackground: appearance.windowBackground,
-    }).catch(() => {});
-  }, [settings, appearance.interfaceStyle, appearance.windowBackground, systemBackgroundAvailable, macVibrancyAvailable]);
+  const theme = useAppearance(state, activeOwner);
+  const { appearance, effectiveMaterial, macVibrancyAvailable, systemBackgroundAvailable, appearanceStyle } = theme;
   const layout = useWorkspaceLayout(appearance.interfaceStyle);
-  const appearanceStyle = {
-    '--accent': appearance.accent,
-    '--accent-foreground': getAccentForeground(appearance.accent),
-    '--surface-opacity': `${appearance.surfaceOpacity}%`,
-    '--wallpaper-shade': `rgb(8 9 16 / ${appearance.wallpaperDim}%)`,
-    '--wallpaper-blur': `${appearance.wallpaperBlur}px`,
-    '--composer-alpha': appearance.messageOpacity[appearance.interfaceStyle].composer / 100,
-    '--composer-opacity': `${appearance.messageOpacity[appearance.interfaceStyle].composer}%`,
-    '--user-opacity': `${appearance.messageOpacity[appearance.interfaceStyle].user}%`,
-    '--assistant-opacity': `${appearance.messageOpacity[appearance.interfaceStyle].assistant}%`,
-  } as CSSProperties;
-
-  const renderLocal = (row: ConnectionProfile) => <ConnectionSettings key={`${row.slot}:${row.id}:${row.name}:${row.baseURL}`}
-    row={row} disabled={apiDisabled} setBusy={setConnectionBusy} onSaved={async (next, removed) => {
-      if (next.fields === 'openai') {
-        setConnections(await window.amadeus.connections());
-        if (!next.id && provider === next.slot) {
-          setCatalog(undefined);
-          setProvider('');
-          localStorage.removeItem('amadeus.activeProvider');
-          return;
-        }
-      } else setConnections(rows => rows.map(item => item.slot === next.slot ? next : item));
-      if (provider === next.slot) {
-        setCatalog(undefined);
-        setModelRefresh(value => value + 1);
-      } else if (!removed && next.activateOnSave) await selectProvider(next);
-    }} />;
 
   return (
     <div
@@ -476,7 +140,7 @@ function App() {
           layout={layout} data={data} history={history} project={project} session={session}
           projectSessions={projectSessions} archived={archived} cloudOwner={cloudOwner} cloud={cloud} transfer={transfer}
           linkedChats={links && links.owner === cloudOwner && links.id === binding ? links.chats : undefined}
-          reloadCloud={() => { attempted.current = ''; cloud.reload(); }}
+          reloadCloud={reloadCloud}
           setProjectAction={setProjectAction} compare={compare} openSessionDialog={openSessionDialog}
           sessionDialogOpen={!!sessionAction} openAccount={() => setAccountView('profile')} accountUser={accountUser}
           loadFailed={loadFailed} settingsDisabled={!settings && !loadFailed} openSettings={openSettings} versionLabel={versionLabel}
@@ -494,8 +158,7 @@ function App() {
             attachments={attachments} drafts={drafts} dictation={dictation} draft={draft} project={project} session={session}
             activeOwner={activeOwner} smartOwner={smartOwner} openMemory={id => setProjectAction({ id, action: 'memory' })}
             mode={mode} activeProfile={activeProfile} providerSwitching={providerSwitching} model={model}
-            skillsSnapshot={skillsSnapshot}
-            setSkillsSnapshot={setSkillsSnapshot} setSkillsError={setSkillsError} toggleProjectRules={toggleProjectRules}
+            skills={skills}
             openSkillsMarketplace={openSkillsMarketplace} searchSettings={searchSettings} settings={settings}
             apiDisabled={apiDisabled} saveSettings={saveSettings}
           />
@@ -551,132 +214,9 @@ function App() {
         </>}
       </Dialog>
 
-      <Dialog id="settings-dialog" className="settings-dialog" labelledBy="settings-title" open={settingsOpen} onCancel={closeSettings}>
-        {settingsOpen && <div className="settings-shell">
-          <aside className="settings-nav">
-            <h2 id="settings-title">Настройки</h2>
-            <div className="settings-tabs" role="tablist" aria-label="Разделы настроек" aria-orientation="vertical" onKeyDown={(event) => {
-              const index = settingsTabs.findIndex(({ id }) => id === settingsTab);
-              const next = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
-                : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (index + settingsTabs.length - 1) % settingsTabs.length
-                : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (index + 1) % settingsTabs.length : -1;
-              if (next < 0 || settingsBusy) return;
-              event.preventDefault();
-              const id = settingsTabs[next].id;
-              changeSettingsTab(id);
-              event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${id}`)?.focus();
-            }}>
-              {settingsTabs.map(({ id, label }) => <button type="button" key={id} role="tab" id={`settings-tab-${id}`}
-                aria-controls={`settings-panel-${id}`} aria-selected={settingsTab === id} tabIndex={settingsTab === id ? 0 : -1}
-                disabled={settingsBusy} onClick={() => changeSettingsTab(id)}>
-                {settingsTabIcon(id)}<span>{label}</span>
-              </button>)}
-            </div>
-          </aside>
-          <div className="settings-main">
-            <header className="settings-header">
-              <h3>{settingsTabs.find(t => t.id === settingsTab)?.label}</h3>
-              <button type="button" aria-label="Закрыть настройки" disabled={settingsBusy} onClick={closeSettings}>×</button>
-            </header>
-            <div className="settings-content">
-              <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={settingsTab !== 'appearance'}>
-                {wallpaper.controls}
-                {appearanceNotice && <p role="alert">{appearanceNotice}</p>}
-                {settings ? <AppearanceSettings preview={preview} saving={saving} systemBackgroundAvailable={systemBackgroundAvailable}
-                  macVibrancyAvailable={macVibrancyAvailable} onPreview={setPreview} onSave={saveAppearance} onClose={cancelSettings} />
-                  : <p role="alert">Не удалось загрузить настройки внешнего вида.</p>}
-              </section>
-              <section id="settings-panel-advanced" role="tabpanel" aria-labelledby="settings-tab-advanced" hidden={settingsTab !== 'advanced'}>
-                <UpdateButton label={versionLabel} settings />
-                <Diagnostics />
-                <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
-                {settings ? <AdvancedSettings aiTitles={settings.aiTitles} subagentsEnabled={settings.subagentsEnabled} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
-                  target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
-                    options: settings.generation?.[optionsKey], reasoning: model.selectedModel?.capabilities.reasoning } : undefined}
-                  save={(limits, sharedHistory, fullHistory, aiTitles, subagentsEnabled, options) => saveSettings({ ...settings, aiTitles, subagentsEnabled, limits, sharedHistory, fullHistory,
-                    generation: options ? updateGeneration(settings.generation, optionsKey, options) : settings.generation })} /> : 'Настройки недоступны'}
-              </section>
-              <section id="settings-panel-search" role="tabpanel" aria-labelledby="settings-tab-search" hidden={settingsTab !== 'search'}>
-                <SearchSettings rows={connections} value={searchSettings} change={setSearchSettings} disabled={apiDisabled} />
-              </section>
-              <section id="settings-panel-skills" role="tabpanel" aria-labelledby="settings-tab-skills" hidden={settingsTab !== 'skills'}>
-                <SkillsMarketplace
-                  snapshot={skillsSnapshot}
-                  loading={skillsLoading}
-                  error={skillsError}
-                  projectRulesEnabled={settings?.projectRulesEnabled ?? true}
-                  onToggleProjectRules={toggleProjectRules}
-                  onSnapshot={setSkillsSnapshot}
-                  onRefresh={refreshSkills}
-                />
-              </section>
-              <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={settingsTab !== 'api'}>
-                <div className="settings-api-card">
-                  <h3>Активное подключение</h3>
-                  <div className="settings-provider-controls">
-                    <select aria-label="Провайдер API" value={providerId} disabled={apiDisabled} onChange={(event) => {
-                      const id = event.currentTarget.value;
-                      const row = connections.find(item => item.id === id);
-                      if (row) void selectProvider(row);
-                    }}>
-                      {!activeProfile && <option value="" disabled>Выберите подключение</option>}
-                      {connections.map(row => row.id && <option key={row.slot} value={row.id} disabled={row.unavailable}>{row.name}</option>)}
-                    </select>
-                    <button type="button" disabled={!modelCatalog || apiDisabled} onClick={() => {
-                      setCatalog(undefined);
-                      setModelRefresh((revision) => revision + 1);
-                    }}>Обновить модели</button>
-                  </div>
-                  <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
-                    : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.models.length}`
-                    : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>
-                  {settingsTab === 'api' && activeProfile && settings && <>
-                    <label className="pref-field">Модель для названий чатов
-                      <select value={backgroundId} disabled={apiDisabled || (!catalog.length && !backgroundId)}
-                        onChange={event => void selectBackgroundModel(event.currentTarget.value)}>
-                        <option value="">Использовать текущую модель</option>
-                        {backgroundId && !catalog.some(item => item.id === backgroundId) &&
-                          <option disabled value={backgroundId}>{backgroundId} — нет в списке</option>}
-                        {catalog.map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
-                      </select>
-                    </label>
-                    <p>Названия новых сессий создаются отдельным запросом в этом подключении. Если модель недоступна, останется название из первого сообщения.</p>
-                  </>}
-                  {providerError && <p role="alert">{providerError}</p>}
-                </div>
-                {settingsTab === 'api' && <div className="settings-api-connections">
-                  {account?.sync ? <CloudProviders renderLocal={renderLocal} key={account.sync.owner} owner={account.sync.owner} rows={connections} disabled={apiDisabled || !settings}
-                    backgrounds={settings?.backgroundModels ?? {}}
-                    onApply={async (id, stars, background) => {
-                      if (!settings || apiDisabled) throw new Error();
-                      const backgroundModels = { ...settings.backgroundModels };
-                      if (background) backgroundModels[id] = background;
-                      else delete backgroundModels[id];
-                      setSaving(true);
-                      try {
-                        await applyModelPreferences(id, stars, async () => {
-                          const saved = await persistSettings({ ...settings, backgroundModels });
-                          setSettings(saved);
-                          setPreview(current => ({ ...current, backgroundModels: saved.backgroundModels }));
-                        });
-                      } finally { refreshDefault(n => n + 1); setSaving(false); }
-                    }}
-                    onRestored={async slot => {
-                      setConnections(await window.amadeus.connections());
-                      if (provider === slot) { setCatalog(undefined); setModelRefresh(value => value + 1); }
-                    }} /> : <ConnectionList rows={connections} renderLocal={renderLocal} />}
-                </div>}
-              </section>
-              {settings ? <DictationPanel visible={settingsOpen && settingsTab === 'dictation'} value={preview.dictation} saved={settings.dictation}
-                saving={saving} onChange={(dictation) => setPreview((current) => ({ ...current, dictation }))}
-                onSave={saveDictationSettings} dictation={dictation} />
-                : <section id="settings-panel-dictation" role="tabpanel" aria-labelledby="settings-tab-dictation" hidden={settingsTab !== 'dictation'}>
-                  <p role="alert">Не удалось загрузить настройки диктовки.</p>
-                </section>}
-            </div>
-          </div>
-        </div>}
-      </Dialog>
+      <SettingsDialog state={state} navigation={navigation} theme={theme} wallpaper={wallpaper}
+        api={api} owner={account?.sync?.owner} skills={skills} dictation={dictation} history={history}
+        settingsBusy={settingsBusy} apiDisabled={apiDisabled} versionLabel={versionLabel} />
       </DialogLayer.Provider>
     </div>
   );

@@ -20,7 +20,7 @@ import { draftKey, useTextDrafts } from './text-drafts';
 import { AttachmentList } from './attachment-list';
 import { DictationStatistics } from './dictation-settings';
 import { ComposerSkillsPopover, PinnedSkillChips, SkillSlashMenu } from './composer-skills';
-import type { SkillsSnapshot } from '../../shared/skills';
+import type { useSkills } from './use-skills';
 
 interface ComposerProps {
   composerDockRef: RefObject<HTMLElement | null>;
@@ -39,10 +39,7 @@ interface ComposerProps {
   activeProfile?: ConnectionProfile;
   providerSwitching: boolean;
   model: ReturnType<typeof useChatModel>;
-  skillsSnapshot: SkillsSnapshot | null;
-  setSkillsSnapshot(snapshot: SkillsSnapshot): void;
-  setSkillsError(error: string): void;
-  toggleProjectRules(enabled: boolean): Promise<void>;
+  skills: ReturnType<typeof useSkills>;
   openSkillsMarketplace(): void;
   searchSettings: SearchPreferences;
   settings?: Settings;
@@ -53,8 +50,8 @@ interface ComposerProps {
 export function Composer({
   composerDockRef, messageInput, history, attachments, drafts, dictation, draft, project, session,
   activeOwner, smartOwner, openMemory, mode, activeProfile, providerSwitching, model,
-  skillsSnapshot, setSkillsSnapshot, setSkillsError,
-  toggleProjectRules, openSkillsMarketplace, searchSettings, settings, apiDisabled, saveSettings
+  skills: { skillsSnapshot, setSkillsSnapshot, setSkillsError, toggleProjectRules },
+  openSkillsMarketplace, searchSettings, settings, apiDisabled, saveSettings
 }: ComposerProps) {
   const { modelRefresh, modelId, selectedModel, favorites, changeFavorite, setCatalog, optionsKey } = model;
   const [generationError, setGenerationError] = useState(false);
