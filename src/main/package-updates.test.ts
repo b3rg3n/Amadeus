@@ -26,6 +26,34 @@ it('isolates package architectures and skips drafts, incomplete releases and RC 
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('downloads only the matching pacman asset and verifies its own checksum', async () => {
+  expect(packageTarget('linux', 'x64')).toBe(linux);
+  expect(packageTarget('linux', 'x64', true)).toBe('pacman');
+  const root = await mkdtemp(join(tmpdir(), 'amadeus-arch-'));
+  try {
+    const name = 'amadeus-1.8.1-1-x86_64.pkg.tar.zst';
+    const entry = { ...release('1.8.1'), tag_name: 'v1.8.1' };
+    entry.assets.push({ name });
+    expect(selectPackage([entry], 'pacman', 'stable')).toBeUndefined();
+    entry.assets.push({ name: 'SHA256SUMS-arch.txt' });
+    const digest = createHash('sha256').update('arch').digest('hex');
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.github.com/')) return Response.json([release('1.9.0'), entry]);
+      if (url.endsWith('/SHA256SUMS-arch.txt')) return new Response(`${digest}  ${name}\n`);
+      expect(url.endsWith('/' + name)).toBe(true);
+      return new Response('arch');
+    }));
+    const ota = packageUpdates('pacman', '1.8.0', root, vi.fn(), 'stable', vi.fn());
+    await ota.check();
+    await ota.download();
+    expect(ota.filename()).toBe(name);
+    const open = vi.fn();
+    await ota.install(open);
+    expect(open).toHaveBeenCalledWith(join(root, name));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 it.each(['valid', 'corrupt', 'replaced', 'channel'])('checks downloaded package: %s', async mode => {
   const root = await mkdtemp(join(tmpdir(), 'amadeus-test-'));
   try {

@@ -8,15 +8,19 @@ import { compareWindowsVersions as compare, githubReleases } from './windows-fee
 import { reason } from './updates';
 
 type Channel = 'stable' | 'rc';
-type Target = 'macOS-arm64.dmg' | 'macOS-x64.dmg' | 'linux-amd64.deb';
-export function packageTarget(platform: string, arch: string): Target | undefined {
+type Target = 'macOS-arm64.dmg' | 'macOS-x64.dmg' | 'linux-amd64.deb' | 'pacman';
+export function packageTarget(platform: string, arch: string, pacman = false): Target | undefined {
   if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64')) return `macOS-${arch}.dmg`;
-  if (platform === 'linux' && arch === 'x64') return 'linux-amd64.deb';
+  if (platform === 'linux' && arch === 'x64') return pacman ? 'pacman' : 'linux-amd64.deb';
+}
+
+function checksumFile(target: Target) {
+  return target === 'pacman' ? 'SHA256SUMS-arch.txt' : 'SHA256SUMS.txt';
 }
 
 export function selectPackage(list: Awaited<ReturnType<typeof githubReleases>>, target: Target, channel: Channel) {
   let best: { version: string; name: string; url: string } | undefined;
-  const prefix = target.endsWith('.deb') ? 'linux-v' : 'macos-v';
+  const prefix = target.startsWith('macOS') ? 'macos-v' : 'linux-v';
   for (const release of list) {
     const { draft, prerelease, tag_name: tag, assets } = release;
     if (draft || (prerelease && channel !== 'rc')) continue;
@@ -24,8 +28,10 @@ export function selectPackage(list: Awaited<ReturnType<typeof githubReleases>>, 
     if (!tag.startsWith(start) || (prerelease && start === 'v')) continue;
     const version = tag.slice(start.length);
     if (!/^\d+\.\d+\.\d+(-rc[1-9]\d*)?$/.test(version) || version.includes('-rc') !== prerelease) continue;
-    const name = `Amadeus-${version}-${target}`;
-    if (![name, 'SHA256SUMS.txt'].every(file => assets.some(a => a.name === file))) continue;
+    const name = target === 'pacman'
+      ? `amadeus-${version.replace('-rc', 'rc')}-1-x86_64.pkg.tar.zst`
+      : `Amadeus-${version}-${target}`;
+    if (![name, checksumFile(target)].every(file => assets.some(a => a.name === file))) continue;
     if (!best || compare(version, best.version) > 0)
       best = { version, name, url: `https://github.com/b3rg3n/Amadeus/releases/download/${tag}/` };
   }
@@ -56,6 +62,7 @@ export function packageUpdates(target: Target, installed: string, root: string,
   }
   return {
     current: () => state,
+    filename: () => selected?.name,
     channel: () => channel,
     async change(next: Channel) {
       if (channel === next || ['checking', 'downloading'].includes(state.phase)) return;
@@ -82,7 +89,7 @@ export function packageUpdates(target: Target, installed: string, root: string,
       const partial = path + '.part';
       set({ phase: 'downloading', version });
       try {
-        const sums = await (await get(url + 'SHA256SUMS.txt', 15000)).text();
+        const sums = await (await get(url + checksumFile(target), 15000)).text();
         const lines = sums.split(/\r?\n/).filter(line => line.slice(64) === '  ' + name);
         if (lines.length !== 1 || !/^[a-f0-9]{64}$/.test(lines[0].slice(0, 64))) throw Error('Invalid checksum');
         digest = lines[0].slice(0, 64);

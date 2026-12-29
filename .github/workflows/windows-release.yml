@@ -1,4 +1,4 @@
-name: Windows release
+name: Desktop release
 on:
   push:
     tags: ['v*', 'windows-v*-rc*']
@@ -62,12 +62,29 @@ jobs:
               .head_sha == $sha and .head_repository.full_name == $repo and
               .path == ".github/workflows/windows-release.yml" and .conclusion == "success" and
               (.event == "workflow_dispatch" or .event == "push")' || {
-                echo '::error::Expected a successful Windows build of the tagged commit'; exit 1;
+                echo '::error::Expected a successful desktop build of the tagged commit'; exit 1;
               }
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+  linux:
+    needs: prepare
+    if: inputs.mode != 'publish-existing' && !startsWith(github.ref, 'refs/tags/windows-v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/linux-rc.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+  macos:
+    needs: prepare
+    if: inputs.mode != 'publish-existing' && !startsWith(github.ref, 'refs/tags/windows-v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/macos-rc.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
   build:
+    name: Windows x64
     needs: prepare
     if: inputs.mode != 'publish-existing'
     runs-on: windows-2022
@@ -162,10 +179,11 @@ jobs:
           done
           echo '::error::Release created but public Windows OTA verification failed'; exit 1
   release:
-    needs: [prepare, build]
+    needs: [prepare, build, linux, macos]
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' &&
-      (needs.build.result == 'success' || (inputs.mode == 'publish-existing' && needs.build.result == 'skipped'))
+      ((needs.build.result == 'success' && needs.linux.result == 'success' && needs.macos.result == 'success') ||
+       (inputs.mode == 'publish-existing' && needs.build.result == 'skipped' && needs.linux.result == 'skipped' && needs.macos.result == 'skipped'))
     runs-on: ubuntu-latest
     concurrency: release-${{ needs.prepare.outputs.tag }}
     permissions:
@@ -177,7 +195,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-x64
+          pattern: '{windows-x64,Linux-amd64,Arch-x86_64,macOS-arm64}'
+          merge-multiple: true
           github-token: ${{ github.token }}
           run-id: ${{ inputs.mode == 'publish-existing' && inputs.run_id || github.run_id }}
           path: bundle
@@ -200,5 +219,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha) == "$SHA" ]] || exit 1
-          exe="bundle/Amadeus-Setup-${TAG#v}-x64.exe"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Amadeus $TAG" "$exe" "$exe.blockmap" bundle/latest.yml
+          cd bundle
+          version=${TAG#v}
+          exe="Amadeus-Setup-$version-x64.exe"
+          deb="Amadeus-$version-linux-amd64.deb"
+          arch="amadeus-$version-1-x86_64.pkg.tar.zst"
+          dmg="Amadeus-$version-macOS-arm64.dmg"
+          for file in "$deb" "$arch" "$dmg"; do test -s "$file"; done
+          sha256sum "$deb" | cmp - SHA256SUMS.txt
+          sha256sum "$arch" | cmp - SHA256SUMS-arch.txt
+          # Debian and macOS clients select their own line from the same manifest.
+          sha256sum "$dmg" >> SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Amadeus $TAG" \
+            "$exe" "$exe.blockmap" latest.yml "$deb" "$arch" "$dmg" SHA256SUMS.txt SHA256SUMS-arch.txt

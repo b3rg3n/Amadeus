@@ -3,24 +3,32 @@ on:
   push:
     tags: ['linux-v*']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   build:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - name: Check release tag
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && !inputs.source_sha
         run: |
           version=$(node -p 'require("./package.json").version')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]
@@ -38,6 +46,27 @@ jobs:
           dpkg-deb -x "$deb" "$RUNNER_TEMP/verify"
           test -s "$RUNNER_TEMP/verify/opt/Amadeus/resources/app.asar"
           sha256sum "$deb" > SHA256SUMS.txt
+      - name: Package Arch from the same unpacked Electron build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools zstd
+          bash scripts/package-arch.sh
+          cd dist
+          sha256sum -c SHA256SUMS-arch.txt
+          pkg=(amadeus-*-x86_64.pkg.tar.zst)
+          bsdtar -tf "${pkg[0]}" > "$RUNNER_TEMP/arch-files"
+          for file in .PKGINFO .MTREE opt/Amadeus/resources/{app.asar,pacman} usr/bin/amadeus; do
+            grep -Fx "$file" "$RUNNER_TEMP/arch-files"
+          done
+          test ! -e "$RUNNER_TEMP/verify/opt/Amadeus/resources/pacman"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arch-x86_64
+          path: |
+            dist/*.pkg.tar.zst
+            dist/SHA256SUMS-arch.txt
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
           name: Linux-amd64
@@ -48,7 +77,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && !inputs.source_sha
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -56,7 +85,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Linux-amd64
+          merge-multiple: true
       - name: Publish Linux release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,9 +93,10 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#linux-v}
           sha256sum -c SHA256SUMS.txt
+          sha256sum -c SHA256SUMS-arch.txt
           flags=()
           if [[ $version == *-rc* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --latest=false \
             --title "Amadeus $version — Linux" \
-            --notes 'Сборка для Ubuntu x64. Терминал агента — Bash. Обновления через системный установщик DEB. Без локальной диктовки Whisper.' \
-            "Amadeus-$version-linux-amd64.deb" SHA256SUMS.txt
+            --notes 'Сборка для Ubuntu x64 и Arch Linux x86_64. Терминал агента — Bash. Обновления через DEB или pacman -U. Без локальной диктовки Whisper.' \
+            "Amadeus-$version-linux-amd64.deb" SHA256SUMS.txt *.pkg.tar.zst SHA256SUMS-arch.txt

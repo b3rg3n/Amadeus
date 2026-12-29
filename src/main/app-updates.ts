@@ -19,7 +19,8 @@ export async function registerUpdates(
     catch { return 'stable'; }
   }
   const { packageTarget, packageUpdates } = await import('./package-updates');
-  const target = app.isPackaged && packageTarget(process.platform, process.arch);
+  const pacman = process.platform === 'linux' && existsSync(join(process.resourcesPath, 'pacman'));
+  const target = app.isPackaged && packageTarget(process.platform, process.arch, pacman);
   const notify = (state: import('../shared/amadeus').UpdateState) => {
     if (canSendEvent()) webContents.send('amadeus:update-state', state);
   };
@@ -47,15 +48,16 @@ export async function registerUpdates(
         if (packages && !busy) {
           const mac = process.platform === 'darwin';
           const result = await withNativeDialog(() => dialog.showMessageBox(window, {
-            message: `Открыть ${mac ? 'DMG' : 'DEB'} Amadeus ${packages.current().version} и выйти?`,
-            detail: mac ? 'После выхода перетащи Amadeus в «Программы» с заменой. Сборка без подписи Developer ID.'
+            message: `Открыть ${mac ? 'DMG' : pacman ? 'папку с пакетом pacman' : 'DEB'} Amadeus ${packages.current().version} и выйти?`,
+            detail: pacman ? `В папке Загрузки → Amadeus открой терминал и выполни:\n\nsudo pacman -U ./${packages.filename()}\n\nПосле установки запусти Amadeus снова.`
+              : mac ? 'После выхода перетащи Amadeus в «Программы» с заменой. Сборка без подписи Developer ID.'
               : 'Подтверди обновление в системном установщике. Если он не откроется, пакет лежит в Загрузки → Amadeus. После установки запусти приложение снова.',
             buttons: ['Позже', 'Открыть и выйти'], defaultId: 0, cancelId: 0,
           }));
           if (result.response === 1 && !isQuitting() && !chatBusy()) {
             const opened = await packages.install(async path => {
               if (isQuitting() || chatBusy()) throw Error('Busy');
-              if (await shell.openPath(path)) shell.showItemInFolder(path);
+              if (pacman || await shell.openPath(path)) shell.showItemInFolder(path);
             });
             if (opened && !isQuitting() && !chatBusy()) app.quit();
           }
