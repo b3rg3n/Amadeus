@@ -15,6 +15,7 @@ const labels = {
 type ModelTarget = { key: string; name: string; options?: GenerationOptions; reasoning?: boolean };
 
 function GenerationFields({ target }: { target: ModelTarget }) {
+  const [wholeResponse, setWholeResponse] = useState(!!target.options?.wholeResponse);
   const [temperature, setTemperature] = useState(String(target.options?.temperature ?? ''));
   const [effort, setEffort] = useState<string>(target.options?.reasoning_effort ?? '');
   return <>
@@ -29,7 +30,9 @@ function GenerationFields({ target }: { target: ModelTarget }) {
       </select>
     </label>
     <small>{target.reasoning === false ? 'По данным каталога, модель не поддерживает рассуждения. ' : ''}Высокий уровень может увеличить время и стоимость ответа. Некоторые модели не принимают эти параметры вместе или по отдельности.</small>
-    <button type="button" onClick={() => { setTemperature(''); setEffort(''); }}>Сбросить параметры модели</button>
+    <label><input type="checkbox" name="wholeResponse" checked={wholeResponse} onChange={e => setWholeResponse(e.target.checked)} /> Получать ответ целиком</label>
+    <small>Попробуйте, если вместо букв появляются символы �. Текст появится после завершения генерации.</small>
+    <button type="button" onClick={() => { setTemperature(''); setEffort(''); setWholeResponse(false); }}>Сбросить параметры модели</button>
   </>;
 }
 
@@ -55,6 +58,7 @@ export function AdvancedSettings({ aiTitles, subagentsEnabled, full, shared, val
     const form = new FormData(event.currentTarget);
     const temperature = form.get('temperature');
     const options = generationSchema.safeParse({
+      wholeResponse: form.has('wholeResponse') || undefined,
       temperature: temperature ? Number(temperature) : undefined,
       reasoning_effort: form.get('reasoning_effort') || undefined,
     });

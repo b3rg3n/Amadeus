@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS = {
 } as const;
 
 export const generationSchema = z.object({
+  wholeResponse: z.boolean().optional(),
   temperature: z.number().min(0).max(2).optional(),
   reasoning_effort: z.enum(['low', 'medium', 'high']).optional(),
 }).strict();
@@ -42,7 +43,7 @@ export function generationKey(providerId: string, modelId: string) {
 
 export function updateGeneration(current: Settings['generation'], key: string, options: GenerationOptions) {
   const next = { ...current };
-  if (options.temperature === undefined && !options.reasoning_effort) delete next[key];
+  if (options.temperature === undefined && !options.reasoning_effort && !options.wholeResponse) delete next[key];
   else next[key] = options;
   return Object.keys(next).length ? next : undefined;
 }

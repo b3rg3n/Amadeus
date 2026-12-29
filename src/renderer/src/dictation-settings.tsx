@@ -164,6 +164,9 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
           onChange={(event) => onChange({ ...value, terms: event.currentTarget.value })} /></label>
         <p>Подсказка помогает модели распознать термины. Whisper учитывает ограниченное число токенов; прописанные слова не подставляются автоматически.</p>
       </details>
+      <label>Фильтр слов и фраз<textarea rows={3} maxLength={1000} value={value.ignoredPhrases}
+        onChange={(event) => onChange({ ...value, ignoredPhrases: event.currentTarget.value })} /></label>
+      <p>По одной фразе на строку. Удаляем из диктовки целые слова без учёта регистра. Чтобы отключить фильтр, очистите поле.</p>
       <div className="dictation-actions">
         <button type="button" className="accent-button" disabled={saving || testBusy || !dirty || (value.model !== saved.model && !modelReady)} onClick={() => {
           setError('');

@@ -36,6 +36,7 @@ export const dictationSettingsSchema = z.object({
   language: z.enum(['auto', 'ru', 'en', 'uk', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'tr', 'ja', 'ko', 'zh']).default('ru'),
   threads: z.number().int().min(1).max(64).nullable().default(null),
   prompt: contextText.default(''),
+  ignoredPhrases: contextText.default('Дима Торжок'),
   terms: contextText.default("Amadeus, Electron, TypeScript, JavaScript, React, .NET, C#, ASP.NET Core, GitHub, OpenCode, Claude, OpenAI, GPT, Qwen, LM Studio, PlusVibeAPI, whisper.cpp, Vulkan, Ryzen, Radeon, API, SDK, PowerShell, Kotlin, Android, Ren'Py, Skitetsky"),
   statistics: z.boolean().default(false),
   beamSize: z.number().int().min(1).max(8).default(5),

@@ -43,6 +43,21 @@ export function toCompletionMessage(message: ChatMessage): ChatCompletionMessage
   return { role, content: parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts };
 }
 
+// Reuse the same tool validation, usage accounting and finish handling for both transports.
+function completionChunk(data: import('openai/resources/chat/completions').ChatCompletion) {
+  const choices = data.choices.map(({ index, message, finish_reason }) => ({
+    index, finish_reason,
+    delta: {
+      content: message.content,
+      tool_calls: message.tool_calls?.map((call, position) => {
+        if (call.type !== 'function') throw new Error('Некорректный вызов инструмента');
+        return { ...call, index: position };
+      }),
+    },
+  }));
+  return { ...data, choices };
+}
+
 export async function* streamOpenAIChat(
   apiKey: string | null,
   request: ModelRequest,
@@ -55,20 +70,26 @@ export async function* streamOpenAIChat(
   const { modelId, messages, sessionId, runId } = request;
   const systemPrompt = [request.accountPrompt, request.skillsPrompt, request.subagentPrompt].filter((part) => Boolean(part?.trim())).join('\n\n');
   const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest);
-  const { data: stream, response } = await client.chat.completions.create({
-    ...request.options,
+  const { wholeResponse, ...options } = request.options ?? {};
+  const { stream_options, ...search } = round?.serverSearch?.configure(round.tools, round.searchLimits) ?? {};
+  const body: import('openai/resources/chat/completions').ChatCompletionCreateParamsNonStreaming = {
+    ...options,
     model: modelId,
     messages: [
       ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
       ...(round?.messages ?? messages.map(toCompletionMessage)),
     ],
-    stream: true, stream_options: { include_usage: true },
     ...(round && { tools: round.tools, tool_choice: 'auto' }),
-    ...(round?.serverSearch?.configure(round.tools, round.searchLimits)),
-  }, { signal }).withResponse();
+    ...search,
+  };
+  const { data: stream, response } = wholeResponse
+    ? await client.chat.completions.create({ ...body, stream: false }, { signal }).withResponse()
+      .then(({ data, response }) => ({ data: [completionChunk(data)], response }))
+    : await client.chat.completions.create({ ...body, stream: true, stream_options: stream_options ?? { include_usage: true } }, { signal }).withResponse();
   const warning = request.adapter?.warning?.(response.headers);
   if (warning) yield { type: 'toolWarning', text: warning };
 
+  let warnedEncoding = false;
   let finishReason: string | null = null;
   let content = '';
   const calls = new Map<number, ChatCompletionMessageFunctionToolCall>();
@@ -78,6 +99,10 @@ export async function* streamOpenAIChat(
     if (notice) yield { type: 'toolWarning', text: notice };
     const choice = chunk.choices?.find((item) => item.index === 0);
     if (typeof choice?.delta?.content === 'string' && choice.delta.content) {
+      if (!wholeResponse && !warnedEncoding && choice.delta.content.includes('\uFFFD')) {
+        warnedEncoding = true;
+        yield { type: 'toolWarning', text: 'В ответе есть символ �. Если текст повреждён, включите «Получать ответ целиком» в дополнительных настройках модели.' };
+      }
       if (round) content += choice.delta.content;
       yield { sessionId, runId, type: 'text', text: choice.delta.content };
     }

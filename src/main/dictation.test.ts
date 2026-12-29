@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dictationSettingsSchema, modelIdSchema, whisperModels } from '../shared/dictation';
-import { dictationTimings, selectGpu, whisperArguments, withCpuFallback } from './dictation';
+import { dictationTimings, filterDictation, selectGpu, whisperArguments, withCpuFallback } from './dictation';
+
+it('фильтрует фразы Whisper, не затрагивая части слов и ручной словарь', () => {
+  const { ignoredPhrases } = dictationSettingsSchema.parse({ terms: 'C++' });
+  expect(filterDictation('ДИМА, Торжок!', ignoredPhrases)).toBe('');
+  expect(filterDictation('Привет! Дима   Торжок. Как дела?', ignoredPhrases)).toBe('Привет! Как дела?');
+  expect(filterDictation('Вадима Торжок Дима Торжокский', ignoredPhrases)).toBe('Вадима Торжок Дима Торжокский');
+  expect(filterDictation('C++ тест. Пример', 'тест\nC++')).toBe('Пример');
+  expect(filterDictation('Дима Торжок', '')).toBe('Дима Торжок');
+});
 
 const settings = dictationSettingsSchema.parse({});
 const gpu1 = { id: 0, name: 'Integrated', memoryBytes: 1024 ** 3 };

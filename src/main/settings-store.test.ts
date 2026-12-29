@@ -20,6 +20,17 @@ describe('Хранилище настроек', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  it('сохраняет старые настройки диктовки и позволяет отключить новый фильтр', async () => {
+    const old = { terms: 'Amadeus', model: 'large-v3', keepLoaded: true };
+    await writeFile(filePath, JSON.stringify({ dictation: old }));
+    const settings = await store.load();
+    expect(settings.dictation).toMatchObject({ ...old, ignoredPhrases: 'Дима Торжок' });
+    settings.dictation.ignoredPhrases = '';
+    settings.generation = { example: { wholeResponse: true } };
+    await store.save(settings);
+    expect(await store.load()).toMatchObject({ dictation: { ...old, ignoredPhrases: '' }, generation: settings.generation });
+  });
+
   it('возвращает настройки по умолчанию при первом запуске', async () => {
     await expect(store.load()).resolves.toEqual(DEFAULT_SETTINGS);
     expect(await readdir(directory)).toEqual([]);

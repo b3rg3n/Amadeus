@@ -38,3 +38,26 @@ it.each([false, true])('не передаёт тело ошибки в собы�
 });
 
 const fixtureConnection = { baseURL: fixtureProfile.baseURL, generation: plusVibeGeneration, key: 'private-key' };
+
+it.each([false, true])('сохраняет кириллицу при разрыве каждого байта, ответ целиком: %s', async wholeResponse => {
+  const content = 'В канализацию попадают стиральные порошки 🧼';
+  const choice = { index: 0, finish_reason: 'stop', [wholeResponse ? 'message' : 'delta']: { content } };
+  const json = JSON.stringify({ choices: [choice], usage: { prompt_tokens: 2, completion_tokens: 7 } });
+  const bytes = new TextEncoder().encode(wholeResponse ? json : `data: ${json}\n\ndata: [DONE]\n\n`);
+  const fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+      controller.close();
+    },
+  }), { headers: { 'content-type': wholeResponse ? 'application/json' : 'text/event-stream' } }));
+  const events = [];
+  for await (const event of streamOpenAIChat(null, {
+    sessionId: 'a', runId: 'b', modelId: 'example', messages: [{ role: 'user', content: 'test' }], options: { wholeResponse },
+  }, new AbortController().signal, fetchRequest, fixtureProfile.baseURL)) events.push(event);
+  expect(events).toMatchObject([{ type: 'text', text: content }, { type: 'usage', outputTokens: 7 }]);
+  expect(fetchRequest).toHaveBeenCalledOnce();
+  const body = JSON.parse(String(fetchRequest.mock.calls[0][1]?.body));
+  expect(body.stream).toBe(!wholeResponse);
+  expect(body).not.toHaveProperty('wholeResponse');
+  if (wholeResponse) expect(body).not.toHaveProperty('stream_options');
+});

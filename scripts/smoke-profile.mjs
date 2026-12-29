@@ -73,6 +73,13 @@ app.once('browser-window-created', (_, win) => {
           await find('#settings-tab-' + id + '[aria-selected="true"]');
           await find('#settings-panel-' + id + ':not([hidden])');
           if (id === 'api') await find('.settings-api-connections');
+          if (id === 'dictation') {
+            const filter = await wait(() => Array.from(document.querySelectorAll('#settings-panel-dictation textarea')).find(t => t.value === 'Дима Торжок'));
+            setValue.call(filter, 'Слово'.repeat(200));
+            filter.dispatchEvent(new Event('input', { bubbles: true }));
+            await button('Сохранить настройки диктовки');
+            if (!filter.offsetWidth || filter.getBoundingClientRect().right > innerWidth) throw Error('Filter layout');
+          }
         }
         (await button('Показать диагностику')).click();
         const copy = await button('Скопировать диагностику');

@@ -15,6 +15,17 @@ export function selectGpu(settings: DictationSettings, gpus: DictationGpu[]) {
   return [...gpus].sort((a, b) => b.memoryBytes - a.memoryBytes || a.id - b.id)[0];
 }
 
+export function filterDictation(text: string, ignored: string) {
+  const phrases = ignored.split('\n').map(line => line.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  if (!phrases.length) return text;
+  const patterns = phrases.map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/(?<=[\p{L}\p{N}])\s+(?=[\p{L}\p{N}])/gu, '[\\s,–—-]+'));
+  const match = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${patterns.join('|')})(?![\\p{L}\\p{M}\\p{N}_])[.,!?…:;]*[ \\t]*`, 'giu');
+  const filtered = text.replace(match, '');
+  if (filtered === text) return text;
+  return /[\p{L}\p{N}\p{S}]/u.test(filtered) ? filtered.trim() : '';
+}
+
 function initialPrompt(settings: DictationSettings) {
   return [settings.prompt, settings.terms].map((text) => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
 }
@@ -206,7 +217,8 @@ export class Dictation {
     this.activeModel = settings.model;
     this.pending = this.run(audio, settings, controller.signal);
     try {
-      return await this.pending;
+      const result = await this.pending;
+      return { ...result, text: filterDictation(result.text, settings.ignoredPhrases) };
     } finally {
       this.pending = undefined;
       this.controller = undefined;
