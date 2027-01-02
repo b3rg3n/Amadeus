@@ -39,7 +39,7 @@ export function WorkspaceHeader({ teams, layout, session, project, history, agen
         {project?.path && !visibleSidebar && <span className="header-project" title={project.path}>{project.name}</span>}
       </div>
       <div className="header-actions">
-        <SubagentsIndicator teams={teams} items={session && history.subagentsSessionId === session.id ? history.subagents : []} />
+        <SubagentsIndicator sessionId={session?.id} teams={teams} items={session && history.subagentsSessionId === session.id ? history.subagents : []} />
         {project?.path && <GitPanel key={project.id} id={project.id} commit={agent} locked={history.busy || !!history.runningId} />}
         {billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
       </div>

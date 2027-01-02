@@ -115,6 +115,32 @@ interface SubagentSessionRecord {
 
 const subagentSessions = new WeakMap<RunIdentity, Map<string, SubagentSessionRecord>>();
 
+const subagentControllers = new WeakMap<RunIdentity, Map<string, AbortController>>();
+
+export function stopSubagent(parent: RunIdentity, id: string): boolean {
+  const controller = subagentControllers.get(parent)?.get(id);
+  if (!controller) return false;
+  controller.abort();
+  return true;
+}
+
+function rememberController(parent: RunIdentity, id: string, controller: AbortController): Map<string, AbortController> {
+  let controllers = subagentControllers.get(parent);
+  if (!controllers) {
+    controllers = new Map();
+    subagentControllers.set(parent, controllers);
+  }
+  controllers.set(id, controller);
+  return controllers;
+}
+
+function forgetController(parent: RunIdentity, id: string, controllers: Map<string, AbortController>): void {
+  controllers.delete(id);
+  if (controllers.size === 0 && subagentControllers.get(parent) === controllers) {
+    subagentControllers.delete(parent);
+  }
+}
+
 function clipSessionText(text: string, max: number): string {
   const trimmed = text.trim();
   if (trimmed.length <= max) return trimmed;
@@ -331,9 +357,27 @@ export async function executeSubagent(
   publish('running');
   deps.activity(deps.parentIds, `Субагент [${input.role}] «${input.title}» · запуск (${chosenModel})`);
 
+  const cancelledResult = (): Record<string, unknown> => ({
+    cancelled: true,
+    error: 'Субагент остановлен',
+    session_id: childSessionId,
+    role: input.role,
+    title: input.title,
+    model: chosenModel,
+    rounds,
+    toolCalls,
+    usage: { inputTokens, outputTokens },
+  });
+
+  const controllers = rememberController(deps.parentIds, childIds.runId, childController);
   try {
     await complete(childCtx, deps.stream, route ? route.key : deps.key, childRequest, route?.baseURL ?? deps.baseURL, childLimits);
     parentSignal.throwIfAborted();
+    if (childController.signal.aborted && !parentSignal.aborted) {
+      currentStep = 'Остановлен';
+      publish('cancelled', { finishedAt: new Date().toISOString() });
+      return cancelledResult();
+    }
     const { summary, truncated } = truncateSummary(answer.trim() ? answer : `[Субагент завершил работу без текстового ответа: раундов ${rounds}/${childLimits.modelRequests}, вызовов инструментов ${toolCalls}/${childLimits.toolCalls}]`);
     if (!answer.trim()) throw new Error(summary);
     rememberSession(deps.parentIds, childSessionId, {
@@ -361,7 +405,17 @@ export async function executeSubagent(
       ...(truncated ? { truncated: true } : {}),
     };
   } catch (error) {
-    if (parentSignal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+    if (parentSignal.aborted) {
+      currentStep = 'Остановлен';
+      publish('cancelled', { finishedAt: new Date().toISOString() });
+      throw error;
+    }
+    if (childController.signal.aborted) {
+      currentStep = 'Остановлен';
+      publish('cancelled', { finishedAt: new Date().toISOString() });
+      return cancelledResult();
+    }
+    if (error instanceof Error && error.name === 'AbortError') {
       currentStep = 'Остановлен';
       publish('cancelled', { finishedAt: new Date().toISOString() });
       throw error;
@@ -392,6 +446,7 @@ export async function executeSubagent(
     };
   } finally {
     parentSignal.removeEventListener('abort', onParentAbort);
+    forgetController(deps.parentIds, childIds.runId, controllers);
   }
 }
 

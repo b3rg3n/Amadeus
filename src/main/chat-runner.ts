@@ -13,7 +13,7 @@ import { webFetch } from './web-fetch';
 import { runProjectCommand, runSystemCommand } from './system-command';
 import { complete } from './agent/completion-loop';
 import { EditReview } from './agent/edit-review';
-import { executeSubagent, SUBAGENT_SYSTEM_HINT } from './agent/subagent';
+import { executeSubagent, stopSubagent, SUBAGENT_SYSTEM_HINT } from './agent/subagent';
 import type { ActiveRun } from './agent/types';
 
 type ChatConnection = {
@@ -74,7 +74,11 @@ export class ChatRunner {
 
   stop(ids: RunIdentity): void {
     const run = this.active;
-    if (run?.ids.sessionId !== ids.sessionId || run.ids.runId !== ids.runId) return;
+    if (!run || run.ids.sessionId !== ids.sessionId) return;
+    if (run.ids.runId !== ids.runId) {
+      stopSubagent(run.ids, ids.runId);
+      return;
+    }
 
     this.active = undefined;
     run.controller.abort();

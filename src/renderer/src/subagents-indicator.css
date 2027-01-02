@@ -168,6 +168,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+.subagent-stop-button {
+  justify-self: start;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  line-height: 1;
+}
+
+.subagent-stop-button:enabled:hover {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--border));
+  background: var(--hover-fill);
+  color: var(--text);
+}
+
+.subagent-stop-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .subagent-model {
   color: var(--text);
   opacity: 0.82;

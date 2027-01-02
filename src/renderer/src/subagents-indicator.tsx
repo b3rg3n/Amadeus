@@ -22,7 +22,7 @@ function formatTokens(input: number, output: number): string {
   return total >= 1000 ? `${(total / 1000).toFixed(1)}k ток.` : `${total} ток.`;
 }
 
-export function SubagentsIndicator({ items, teams }: { teams?: React.ReactNode; items: SubagentUpdate[] }) {
+export function SubagentsIndicator({ items, teams, sessionId }: { teams?: React.ReactNode; items: SubagentUpdate[]; sessionId?: string }) {
   const runningCount = items.filter((item) => item.status === 'running').length;
   const badgeCount = runningCount > 0 ? runningCount : items.length;
   const label = runningCount > 0
@@ -80,6 +80,15 @@ export function SubagentsIndicator({ items, teams }: { teams?: React.ReactNode; 
                   <span>Инструментов: {item.toolCalls}</span>
                   {tokens && <span>{tokens}</span>}
                 </div>
+                {item.status === 'running' && sessionId && (
+                  <button
+                    type="button"
+                    className="subagent-stop-button"
+                    onClick={() => { void window.amadeus.stopChat({ sessionId, runId: item.id }); }}
+                  >
+                    Остановить
+                  </button>
+                )}
                 {(item.summary || item.error) && item.status !== 'running' && (
                   <details className="subagent-details">
                     <summary>{item.error ? 'Текст ошибки' : 'Краткий итог'}</summary>
