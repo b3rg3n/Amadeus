@@ -3,7 +3,7 @@ import { GO_CHAT } from './opencode-endpoint';
 import { projectShell } from './system-command';
 import { devEnvironment } from './dev-environment';
 import { selectSearch } from './providers/search';
-import { withFacts } from './fact-memory';
+import { factAnalysisMessage, withFacts } from './fact-memory';
 import {
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
@@ -167,13 +167,13 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
         const { sessionId, runId } = storedRequest;
         const selectedBackground = settings().backgroundModels?.[providerId];
         const limits = settings().limits;
-        const memory = mode === 'chat' ? account.startSuggestion() : undefined;
+        const message = factAnalysisMessage(go, mode, request.data.prompt);
+        const memory = message === undefined ? undefined : account.startSuggestion();
         async function analyze(key: string | null) {
-          if (!memory?.current()) return;
+          if (message === undefined || !memory?.current()) return;
           const model = await backgroundModel(selectedBackground);
           if (!model || lifecycle.quitting || generation !== lifecycle.generation || !memory.current()) return;
           checkBackground();
-          const message = storedRequest.messages.at(-1)?.content ?? '';
           const item = await suggestFact(message, memory.context, model, key, connection.baseURL, limits.backgroundSeconds, signal).finally(refreshCharges);
           checkBackground();
           if (item && memory.current() && generation === lifecycle.generation && canSendEvent()) {

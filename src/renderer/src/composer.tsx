@@ -129,7 +129,7 @@ export function Composer({
           <button type="button" aria-label="Скрыть предложение" onClick={() => { dismiss(lastAgent.runId); localStorage.setItem(`summary-skip:${project.id}:${lastAgent.runId}`, '1'); }}>×</button>
         </div>
       </div>}
-      {smartOwner && <MemoryCards key={smartOwner} owner={smartOwner} sessionId={mode === 'chat' ? session?.id : undefined} />}
+      {smartOwner && <MemoryCards key={smartOwner} owner={smartOwner} sessionId={mode === 'chat' || mode === 'agent' ? session?.id : undefined} />}
       <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
         {session && slashMatches.length > 0 && (
           <SkillSlashMenu

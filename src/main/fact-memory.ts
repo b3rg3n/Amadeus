@@ -1,6 +1,11 @@
 import type { ChatRequest } from '../shared/chat';
 import type { ChatMode } from '../shared/chat-mode';
 
+export function factAnalysisMessage(go: boolean, mode: ChatMode, prompt: string): string | undefined {
+  if (go || (mode !== 'chat' && mode !== 'agent') || !prompt.trim()) return undefined;
+  return prompt;
+}
+
 export function factContext(facts: Record<string, string>) {
   const entries = Object.entries(facts).filter(([, value]) => value.trim());
   if (!entries.length) return '';
