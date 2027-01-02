@@ -37,6 +37,31 @@ function makeRunner(fetchRequest: typeof fetch) {
 }
 
 describe('subagents', () => {
+  it('uses backup once and resumes with the same model', async () => {
+    const signal = new AbortController().signal;
+    const input = { role: 'general', title: 'X', prompt: 'Go' };
+    const models: string[] = [];
+    const deps: Parameters<typeof executeSubagent>[0] = {
+      parentIds: { sessionId: randomUUID(), runId: randomUUID() },
+      modelId: 'main', key: 'k', baseURL: fixtureConnection.baseURL,
+      searchLimits: { queries: 5, results: 5 }, search: false,
+      edits: new EditReview(() => {}, () => {}, (_ids, _n, fn) => fn(signal)),
+      team: { assignments: { general: { provider: 'p', model: 'a', fallbackModel: 'b' } }, resolve: async () => fixtureConnection },
+      emit: () => {}, activity: () => {},
+      stream: (key, req, sig, _, url, round) => {
+        models.push(req.modelId);
+        if (req.modelId === 'a') throw new Error('HTTP 503');
+        return streamOpenAIChat(key, req, sig, async () => sse({ delta: { content: 'OK' }, finish_reason: 'stop' }), url, round);
+      },
+    };
+    const result = await executeSubagent(deps, input, signal);
+    expect(result).toMatchObject({ ok: true, model: 'b', session_id: expect.any(String) });
+    const resumed = await executeSubagent(deps, { ...input, session_id: result.session_id }, signal);
+    expect(resumed.ok).toBe(true);
+    expect(models).toEqual(['a', 'b', 'b']);
+    const failed = await executeSubagent({ ...deps, stream: () => { throw new Error(''); } }, input, signal);
+    expect(failed.error).toMatch(/\S/);
+  });
   it('runs multiple subagents concurrently in one round and preserves tool_call_id order', async () => {
     let activeChildren = 0;
     let maxConcurrent = 0;

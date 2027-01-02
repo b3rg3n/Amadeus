@@ -59,6 +59,7 @@ const target = z.object({
   model: z.string().trim().min(1).max(1024),
   maxRounds: z.number().int().min(1).max(40).optional(),
   maxTools: z.number().int().min(1).max(80).optional(),
+  fallbackModel: z.string().trim().min(1).max(1024).optional(),
 });
 const assignments = z.partialRecord(z.enum(roles), target);
 export type Assignments = z.infer<typeof assignments>;

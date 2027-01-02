@@ -179,7 +179,9 @@ export async function executeSubagent(
 
   parentSignal.throwIfAborted();
 
-  const target = deps.team?.assignments[input.role];
+  const assigned = deps.team?.assignments[input.role];
+    const saved = input.session_id ? subagentSessions.get(deps.parentIds)?.get(input.session_id) : undefined;
+    const target = assigned?.fallbackModel && saved?.model === assigned.fallbackModel && saved.role === input.role && saved.provider === assigned.provider ? { ...assigned, model: saved.model } : assigned;
   const writable = input.role === 'coder' || input.role === 'executor';
   if (writable && (!target || !deps.projectTools)) return { error: 'Назначьте модель этой роли в режиме агента.' };
   const route = target && deps.team ? await deps.team.resolve(target.provider, target.model) : undefined;
@@ -419,6 +421,24 @@ export async function executeSubagent(
       currentStep = 'Остановлен';
       publish('cancelled', { finishedAt: new Date().toISOString() });
       throw error;
+    }
+    if (deps.team && target?.fallbackModel && target.fallbackModel !== target.model && !input.session_id && !toolCalls && !answer && error instanceof Error && /\b(429|502|503|504)\b/.test(error.message)) {
+      publish('error', { finishedAt: new Date().toISOString(), error: 'Переход на резервную модель' });
+      return executeSubagent(
+        {
+          ...deps,
+          team: {
+            ...deps.team,
+            resolve: deps.team.resolve.bind(deps.team),
+            assignments: {
+              ...deps.team.assignments,
+              [input.role]: { ...target, model: target.fallbackModel, fallbackModel: undefined },
+            },
+          },
+        },
+        rawInput,
+        parentSignal,
+      );
     }
     const rawMessage = error instanceof Error ? error.message.trim() : '';
     const message = rawMessage || `Ошибка выполнения субагента без описания: раундов ${rounds}/${childLimits.modelRequests}, вызовов инструментов ${toolCalls}/${childLimits.toolCalls}.`;

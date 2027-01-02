@@ -151,7 +151,7 @@ export function TeamPicker({ settings, connections, disabled, save, manage }: Pr
 
   function change(role: TeamRole, provider: string, model: string) {
     const next = { ...draft };
-    if (provider) next[role] = { ...next[role], provider, model };
+    if (provider) next[role] = { ...next[role], provider, model, fallbackModel: next[role]?.provider === provider ? next[role]?.fallbackModel : undefined };
     else delete next[role];
     setDraft(next);
     if (!manage) setSelected(custom);
@@ -209,7 +209,7 @@ export function TeamPicker({ settings, connections, disabled, save, manage }: Pr
             <span>{item.model || 'Загрузить модели'}</span>
             <span className="team-picker-arrow" aria-hidden="true" />
           </button>)}
-        {item && <details className="team-role-options"><summary>Лимиты</summary>{(['maxRounds', 'maxTools'] as const).map(k => <label key={k}>{k === 'maxRounds' ? 'Раунды' : 'Инструменты'}<input type="number" min={1} max={k === 'maxRounds' ? 40 : 80} value={item[k] ?? ''} placeholder={k === 'maxRounds' ? '12' : '24'} onChange={e => { setDraft({ ...draft, [role]: { ...item, [k]: e.target.value ? Math.min(k === 'maxRounds' ? 40 : 80, Math.max(1, Math.floor(Number(e.target.value)))) : undefined } }); if (!manage) setSelected(custom); }} /></label>)}</details>}
+        {item && <details className="team-role-options"><summary>Лимиты и резерв</summary><label>Резерв у того же провайдера<input type="text" placeholder="ID модели" maxLength={1024} value={item.fallbackModel ?? ''} onChange={e=>{setDraft({...draft,[role]:{...item,fallbackModel:e.target.value.trim() || undefined}});if(!manage)setSelected(custom);}} /></label>{(['maxRounds', 'maxTools'] as const).map(k => <label key={k}>{k === 'maxRounds' ? 'Раунды' : 'Инструменты'}<input type="number" min={1} max={k === 'maxRounds' ? 40 : 80} value={item[k] ?? ''} placeholder={k === 'maxRounds' ? '12' : '24'} onChange={e => { setDraft({ ...draft, [role]: { ...item, [k]: e.target.value ? Math.min(k === 'maxRounds' ? 40 : 80, Math.max(1, Math.floor(Number(e.target.value)))) : undefined } }); if (!manage) setSelected(custom); }} /></label>)}</details>}
       </div>;
     })}
     {loading && <small>Загрузка моделей…</small>}
