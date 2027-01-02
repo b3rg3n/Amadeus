@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   sharedHistory: false,
   limits: DEFAULT_LIMITS,
   discordRpcEnabled: false,
+  chatWidth: 'adaptive',
   accent: '#E4002B',
   wallpaperDim: 60,
   wallpaperBlur: 0,
@@ -27,7 +28,6 @@ export const DEFAULT_SETTINGS = {
   surfaceOpacity: MAX_SURFACE_OPACITY,
   windowBackground: 'solid',
   interfaceStyle: 'classic',
-  chatWidth: 'adaptive',
   dictation: dictationSettingsSchema.parse({}),
 } as const;
 
