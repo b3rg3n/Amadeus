@@ -1,7 +1,8 @@
+import { GO_CHAT, GO_CLIENT } from './opencode-endpoint';
 import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import type { ProviderError } from '../shared/provider-errors';
 
-export function createOpenAIClient(baseURL: string, apiKey: string | null, timeout: number, fetchRequest = globalThis.fetch) {
+export function createOpenAIClient(baseURL: string, apiKey: string | null, timeout: number, fetchRequest = globalThis.fetch, sessionId?: string) {
   const origin = new URL(baseURL).origin;
   return new OpenAI({
     apiKey: apiKey ?? 'unused',
@@ -17,6 +18,11 @@ export function createOpenAIClient(baseURL: string, apiKey: string | null, timeo
       if (url.origin !== origin) throw new Error('Адрес запроса не совпадает с профилем');
       // Only this profile's credentials may leave the process, including when SDK environment defaults are set.
       const headers = new Headers({ Accept: 'application/json' });
+      if (baseURL === GO_CHAT) {
+        headers.set('User-Agent', GO_CLIENT);
+        if (sessionId) headers.set('x-opencode-session', sessionId);
+        else if (options?.body) throw new Error('OpenCode Go requires a coding session');
+      }
       if (options?.body) headers.set('Content-Type', 'application/json');
       if (apiKey !== null) headers.set('Authorization', `Bearer ${apiKey}`);
       return fetchRequest(input, { ...options, headers, redirect: 'error' });

@@ -1,3 +1,4 @@
+import { GO_CHAT } from './opencode-endpoint';
 import { projectShell } from './system-command';
 import { devEnvironment } from './dev-environment';
 import { selectSearch } from './providers/search';
@@ -98,6 +99,8 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
       if (mode === 'commands' && process.platform !== 'win32') throw new Error('Команды доступны в Windows.');
       const { modelId } = request.data;
       const { provider, connection, model, assertCurrent, backgroundModel } = await providers.prepare(providerId, modelId);
+      const go = connection.baseURL === GO_CHAT;
+      if (go && mode !== 'agent' && mode !== 'plan') throw new Error('OpenCode Go: выберите режим «Агент» или «План».');
       const local = Boolean(provider.local);
       const unsupported = model?.capabilities.tools === false;
       const plainChat = mode === 'chat' && (unsupported || (provider.generic === true && model?.capabilities.tools !== true));
@@ -202,6 +205,7 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
           };
           chat.start(modelRequest, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
+              if (go) return;
               void nameSession(key).catch(notifyHistoryError);
               void analyze(key).catch(() => {});
             }, plainChat, skillsContext.reader);

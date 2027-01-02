@@ -1,10 +1,11 @@
 export type BillingMetric = 'balance' | 'spendToday' | 'spendMonth' | 'requestsToday'
-  | 'available' | 'reserved' | 'spent' | 'spendWeek' | 'spendTotal' | 'limit' | 'remaining';
+  | 'available' | 'reserved' | 'spent' | 'spendWeek' | 'spendTotal' | 'limit' | 'remaining' | 'rolling' | 'weekly' | 'monthly';
 
 export interface BillingReading {
   value: number;
   updatedAt: number;
   stale: boolean;
+  resetsAt?: number;
 }
 
 export interface BillingSnapshot {
@@ -15,7 +16,7 @@ export interface BillingSnapshot {
 export interface BillingDisplay {
   name: string;
   currency: string;
-  header: 'balance' | 'available';
+  header: 'balance' | 'available' | 'rolling';
   description: string;
   rows: [BillingMetric, string][];
 }

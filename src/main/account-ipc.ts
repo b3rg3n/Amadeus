@@ -1,3 +1,4 @@
+import { GO_CHAT } from './opencode-endpoint';
 import { app, dialog } from 'electron';
 import type { Settings } from '../shared/settings';
 import type { Lifecycle } from './app-lifecycle';
@@ -74,6 +75,7 @@ export function registerAccountIpc(handle: Handle, main: MainWindow, options: Ac
       return providers.prepare(providerId, modelId).then(async run => {
         const model = await run.backgroundModel(settings().backgroundModels?.[providerId]);
         const { key, baseURL } = run.connection;
+        if (baseURL === GO_CHAT) throw new Error('Для анализа памяти выберите другой сервис.');
         const check = () => {
           run.assertCurrent();
           if (model !== target || owner !== account.projectOwner() || lifecycle.quitting || generation !== lifecycle.generation)
@@ -94,6 +96,7 @@ export function registerAccountIpc(handle: Handle, main: MainWindow, options: Ac
     return providers.prepare(providerId, modelId).then(async run => {
       const model = await run.backgroundModel(settings().backgroundModels?.[providerId]);
       const { key, baseURL } = run.connection;
+      if (baseURL === GO_CHAT) throw new Error('Для анализа памяти выберите другой сервис.');
       run.assertCurrent();
       if (model !== target || key === undefined || !memory.current() || lifecycle.quitting || generation !== lifecycle.generation)
         throw new Error('Проверь модель и режим памяти');

@@ -37,6 +37,59 @@ it('shows available USD separately from account credits and accepts zero without
   await expect(load({ ...body, unit: 'rub' })).rejects.toThrow();
 });
 import { extraConnections } from './extra';
+import { streamOpenAIChat } from '../openai-chat';
+
+it('keeps Go keys isolated, filters non-chat models and reports usage separately', async () => {
+  const load = await fixture();
+  const go = load()[3];
+  await go.write({ slot: go.slot, key: 'go-key' });
+  const connection = await load()[3].provider.connect();
+  expect(connection.key).toBe('go-key');
+  expect(JSON.stringify(await go.row())).not.toContain('go-key');
+  const meter = { percent: 30, status: 'ok', resetsAt: '2026-11-21T15:00:00.000Z' };
+  const fetcher: typeof fetch = async (url, options) => {
+    expect(new Headers(options?.headers).get('Authorization')).toBe('Bearer go-key');
+    expect(options?.redirect).toBe('error');
+    if (String(url) === 'https://opencode.ai/inference/go/v1/usage') {
+      return Response.json({ usage: { rolling: meter, weekly: meter, monthly: meter } });
+    }
+    expect(String(url)).toBe('https://opencode.ai/inference/go/v1/models');
+    return Response.json({ data: [{ id: 'embedding', type: 'embedding' }, { id: 'code', type: 'chat',
+      capabilities: { tools: { supported: true } }, limit: { context: 90000 } }] });
+  };
+  vi.stubGlobal('fetch', fetcher);
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  expect(await go.provider.listModels(connection)).toMatchObject({ ok: true,
+    models: [{ id: 'code', contextWindow: 90000, capabilities: { tools: true } }] });
+  const result = await go.provider.billing!.load('go-key', new AbortController().signal, fetcher, { status: 'unavailable', readings: {} });
+  expect(result.readings.rolling).toMatchObject({ value: 0.3, resetsAt: Date.parse(meter.resetsAt) });
+  expect(result.readings.balance).toBeUndefined();
+  await go.write({ slot: go.slot, key: null });
+  expect((await load()[3].provider.connect()).key).toBeUndefined();
+});
+
+it('streams tool calls with a stable per-chat session only for Go', async () => {
+  const go = (await fixture())()[3];
+  const { baseURL } = await go.provider.connect();
+  const headers: Headers[] = [];
+  const fetcher: typeof fetch = async (url, options) => {
+    headers.push(new Headers(options?.headers));
+    if (headers.length < 4) expect(String(url)).toBe('https://opencode.ai/inference/go/openai/v1/chat/completions');
+    const call = { index: 0, type: 'function', id: 'c', function: { name: 'list_files', arguments: '{}' } };
+    const chunk = { choices: [{ index: 0, delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  for (const sessionId of ['chat-a', 'chat-a', 'chat-b', 'other']) {
+    const stream = streamOpenAIChat('fixture', { sessionId, runId: 'run', modelId: 'code', messages: [] },
+      new AbortController().signal, fetcher, sessionId === 'other' ? 'https://example.org/v1' : baseURL,
+      { messages: [], tools: [{ type: 'function', function: { name: 'list_files' } }] });
+    const events = [];
+    for await (const event of stream) events.push(event);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'toolCalls' }));
+  }
+  expect(headers.map(h => h.get('x-opencode-session'))).toEqual(['chat-a', 'chat-a', 'chat-b', null]);
+  expect(headers[0].get('User-Agent')).toMatch(/^Amadeus\//);
+});
 import { createOpenAIClient } from '../openai-client';
 
 async function fixture() {

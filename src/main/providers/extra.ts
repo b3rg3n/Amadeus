@@ -1,3 +1,4 @@
+import { openCodeGo } from './opencode-go';
 import { join } from 'node:path';
 import type { ConnectionChange, ConnectionProfile } from '../../shared/connections';
 import { saveCompatibleSchema } from '../../shared/compatible-provider';
@@ -84,5 +85,5 @@ function refuseless(directory: string, encryption: KeyEncryption): ExtraConnecti
 }
 
 export function extraConnections(directory: string, encryption: KeyEncryption) {
-  return [refuseless(directory, encryption), zai(directory, encryption, false), zai(directory, encryption, true)];
+  return [refuseless(directory, encryption), zai(directory, encryption, false), zai(directory, encryption, true), openCodeGo(directory, encryption)];
 }

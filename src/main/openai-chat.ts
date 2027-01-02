@@ -69,7 +69,7 @@ export async function* streamOpenAIChat(
 ): AsyncGenerator<StreamEvent> {
   const { modelId, messages, sessionId, runId } = request;
   const systemPrompt = [request.accountPrompt, request.skillsPrompt, request.subagentPrompt].filter((part) => Boolean(part?.trim())).join('\n\n');
-  const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest);
+  const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest, sessionId);
   const { wholeResponse, ...options } = request.options ?? {};
   const { stream_options, ...search } = round?.serverSearch?.configure(round.tools, round.searchLimits) ?? {};
   const body: import('openai/resources/chat/completions').ChatCompletionCreateParamsNonStreaming = {
