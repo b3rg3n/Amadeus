@@ -708,6 +708,22 @@ it.each([['length', 'output-limit'], ['content_filter', 'content-filter']] as co
     expect(fetchRequest).toHaveBeenCalledOnce();
   });
 
+it('passes only requested local attachment fragments to the next agent round', async () => {
+  const http = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(stream({ finish_reason: 'tool_calls', delta: { tool_calls: [
+      { index: 0, id: 'read', type: 'function', function: { name: 'read_attachment', arguments: '{}' } },
+    ] } }))
+    .mockResolvedValueOnce(stream({ delta: { content: 'Готово' }, finish_reason: 'stop' }));
+  const { input, events, runner } = fixture(http);
+  const readLocal = vi.fn(async () => ({ text: 'selected-fragment', truncated: false }));
+  runner.start({ ...input, readLocal }, fixtureConnection, 'agent', new ProjectTools('fixture'));
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'));
+  expect(readLocal).toHaveBeenCalledOnce();
+  expect(String(http.mock.calls[0][1]?.body)).toContain('read_attachment');
+  expect(String(http.mock.calls[1][1]?.body)).toContain('selected-fragment');
+  expect(JSON.stringify(events)).not.toContain('selected-fragment');
+});
+
 it('передаёт accountPrompt + skillsPrompt, выполняет read_skill и дедуплицирует повторное чтение', async () => {
   const longText = 'S'.repeat(800);
   const callSkill = (id: string) => stream({ finish_reason: 'tool_calls', delta: { tool_calls: [

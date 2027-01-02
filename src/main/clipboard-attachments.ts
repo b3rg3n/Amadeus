@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { clipboard } from 'electron';
 import { attachmentSize, ATTACHMENT_SIZE_ERROR, decodeAttachment, MAX_ATTACHMENT_BYTES, type AttachmentBatch } from '../shared/attachment';
 
-export async function readClipboardAttachments(): Promise<AttachmentBatch> {
+export async function readClipboardAttachments(offer?: (path: string) => Promise<AttachmentBatch>): Promise<AttachmentBatch> {
   const mime = 'text/uri-list';
   const items = await clipboard.read();
   const item = items.find(({ types }) => types.includes(mime));
@@ -27,6 +27,12 @@ export async function readClipboardAttachments(): Promise<AttachmentBatch> {
       try {
         const info = await file.stat();
         if (!info.isFile()) throw new Error('Можно прикрепить только файл.');
+        if (offer && info.size + 128 + Buffer.byteLength(name) > remaining) {
+          const local = await offer(path);
+          result.files.push(...local.files);
+          result.errors.push(...local.errors);
+          continue;
+        }
         if (info.size > MAX_ATTACHMENT_BYTES) throw new Error(ATTACHMENT_SIZE_ERROR);
         const buffer = Buffer.alloc(info.size + 1);
         let offset = 0;

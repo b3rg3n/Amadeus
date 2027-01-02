@@ -21,7 +21,7 @@ export function portable(s: Session, files: boolean): PortableChat | undefined {
   return { id: s.id, title: s.title, updatedAt: s.updatedAt, modelId: s.modelId, providerId: s.providerId,
     turns: s.turns.map(({ prompt, answer, modelId, providerId, status, attachments }) => ({
       prompt, answer, modelId, providerId, status,
-      attachments: files ? attachments?.filter(a => a.type !== 'cloud').map(({ name, type, content }) => ({ name, type, content })) : undefined,
+      attachments: files ? attachments?.filter(a => a.type !== 'cloud').filter(a => a.type !== 'text' || !a.localId).map(({ name, type, content }) => ({ name, type, content })) : undefined,
     })) };
 }
 

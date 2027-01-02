@@ -26,6 +26,8 @@ export const REFRESH_BILLING_CHANNEL = 'amadeus:refreshBilling';
 export const BILLING_CHANNEL = 'amadeus:billing';
 export const LIST_BILLING_HISTORY_CHANNEL = 'amadeus:listBillingHistory';
 export const START_CHAT_CHANNEL = 'amadeus:startChat';
+export const LOCAL_ATTACH = 'amadeus:localAttach';
+export const LOCAL_REVOKE = 'amadeus:localRevoke';
 export const PASTE_ATTACHMENTS_CHANNEL = 'amadeus:pasteAttachments';
 export const DICTATION_AVAILABLE_CHANNEL = 'amadeus:dictationAvailable';
 export const TRANSCRIBE_DICTATION_CHANNEL = 'amadeus:transcribeDictation';
@@ -87,6 +89,8 @@ export interface AmadeusApi {
   onBilling(listener: (billing: BillingUpdate) => void): () => void;
   listBillingHistory(revision: number, query: GenerationsQuery): Promise<GenerationsResult>;
   startChat(request: StartSessionChat): Promise<boolean>;
+  attachLocal(file: File): Promise<AttachmentBatch>;
+  revokeLocal(id: string): Promise<void>;
   pasteAttachments(): Promise<AttachmentBatch>;
   dictationAvailable(): Promise<boolean>;
   transcribeDictation(audio: ArrayBuffer, testSettings?: DictationSettings): Promise<DictationResult>;

@@ -99,13 +99,15 @@ export const AttachmentList = memo(function AttachmentList({ files, onRemove, on
             {err && <span role="alert">{err}</span>}
           </li>;
         }
+        const label = file.type === 'text' && file.localId
+          ? `Локальный файл · ${formatBytes(file.size ?? 0)} · ${file.name}${onRemove ? '' : ' · для нового запроса выберите заново'}` : file.name;
         const src = file.type.startsWith('image/') ? `data:${file.type};base64,${file.content}` : undefined;
         return <li key={attachmentKey(file)}>
           {src && <button type="button" className="attachment-thumbnail" aria-label={`Открыть изображение ${file.name}`}
             onClick={() => setPreview({ name: file.name, src })}>
             <img src={src} alt="" loading={onRemove ? 'eager' : 'lazy'} decoding="async" />
           </button>}
-          <span title={file.name}>{file.name}</span>
+          <span title={label}>{label}</span>
           {onRemove && <button type="button" aria-label={`Убрать ${file.name}`} onClick={() => onRemove(file)}>×</button>}
         </li>;
       })}

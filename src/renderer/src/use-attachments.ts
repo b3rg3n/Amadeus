@@ -5,17 +5,22 @@ import { attachmentSize, ATTACHMENT_SIZE_ERROR, decodeAttachment, MAX_ATTACHMENT
 
 const empty: Attachment[] = [];
 
-async function readFiles(files: File[]): Promise<AttachmentBatch> {
+async function readFiles(files: File[], remaining: number): Promise<AttachmentBatch> {
   const result: AttachmentBatch = { files: [], errors: [] };
   if (!files.length) result.errors.push('Перетащите файл, чтобы прикрепить его.');
-  let remaining = MAX_ATTACHMENT_BYTES;
+
   for (const file of files) {
     if (remaining === 0) {
       result.errors.push(ATTACHMENT_SIZE_ERROR);
       break;
     }
     try {
-      if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(ATTACHMENT_SIZE_ERROR);
+      if (file.size + 128 + new TextEncoder().encode(file.name).length > remaining) {
+        const local = await window.amadeus.attachLocal(file);
+        result.files.push(...local.files);
+        result.errors.push(...local.errors);
+        continue;
+      }
       const attachment = decodeAttachment(file.name, new Uint8Array(await file.arrayBuffer()), (bytes) => bytes.toBase64());
       const size = attachmentSize(attachment);
       if (size > remaining) throw new Error(ATTACHMENT_SIZE_ERROR);
@@ -47,7 +52,10 @@ export function useAttachments(sessionId?: string) {
     const existing = store.pending.get(key);
     if (existing) return existing;
     const task = readAttachments(key).then(files => {
-      if (store.pending.get(key) === task) store.drafts[key] = { files };
+      if (store.pending.get(key) !== task) return;
+      const restored = files.filter(file => file.type !== 'text' || !file.localId);
+      store.drafts[key] = { files: restored, error: restored.length !== files.length
+        ? 'После перезапуска выберите локальные файлы заново.' : undefined };
     }).catch(() => {
       if (store.pending.get(key) !== task) return;
       store.drafts[key] = { files: [], error: 'Не удалось восстановить вложения черновика.' };
@@ -80,7 +88,7 @@ export function useAttachments(sessionId?: string) {
 
   async function add(files?: File[]) {
     if (!sessionId || loading.has(sessionId)) return;
-    const read = files ? () => readFiles(files) : window.amadeus.pasteAttachments;
+    const read = files ? () => readFiles(files, MAX_ATTACHMENT_BYTES - store.drafts[sessionId].files.reduce((n, f) => n + attachmentSize(f), 0)) : window.amadeus.pasteAttachments;
     loading.add(sessionId);
     await restore(sessionId);
     if (!store.drafts[sessionId]) { loading.delete(sessionId); return; }
@@ -89,13 +97,14 @@ export function useAttachments(sessionId?: string) {
       const batch = await read();
       setDrafts((current) => {
         const value = current[sessionId];
-        if (!value) return current;
+        if (!value) { revoke(batch.files); return current; }
         const combined = [...value.files];
         const errors = [...batch.errors];
         let remaining = MAX_ATTACHMENT_BYTES - combined.reduce((size, file) => size + attachmentSize(file), 0);
         for (const file of batch.files) {
           const size = attachmentSize(file);
           if (size > remaining) {
+            revoke([file]);
             errors.push(`${file.name}: ${ATTACHMENT_SIZE_ERROR}`);
             continue;
           }
@@ -113,7 +122,12 @@ export function useAttachments(sessionId?: string) {
     }
   }
 
+  function revoke(files: Attachment[]) {
+    for (const file of files) if (file.type === 'text' && file.localId) void window.amadeus.revokeLocal(file.localId);
+  }
+
   function remove(files: Attachment[]) {
+    revoke(files);
     if (!sessionId || !files.length) return;
     setDrafts((current) => {
       const value = current[sessionId];
@@ -125,6 +139,7 @@ export function useAttachments(sessionId?: string) {
   function clear(prefix: string) {
     for (const key of store.pending.keys()) if (key.startsWith(prefix)) store.pending.delete(key);
     for (const key of Object.keys(store.drafts)) if (key.startsWith(prefix)) {
+      revoke(store.drafts[key].files);
       delete store.drafts[key];
       store.failed.delete(key);
     }

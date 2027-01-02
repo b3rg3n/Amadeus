@@ -2,11 +2,11 @@ import { devEnvironment } from './dev-environment';
 import { registerAccountIpc } from './account-ipc';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { app, clipboard, safeStorage, shell } from 'electron';
+import { app, clipboard, dialog, safeStorage, shell } from 'electron';
 import {
   GET_SYSTEM_NAME_CHANNEL,
   GET_VERSION_CHANNEL,
-  PASTE_ATTACHMENTS_CHANNEL,
+  LOCAL_ATTACH, LOCAL_REVOKE, PASTE_ATTACHMENTS_CHANNEL,
   WHISPER_STATUS_CHANNEL,
   WHISPER_PROGRESS_CHANNEL,
   COPY_TEXT_CHANNEL,
@@ -24,6 +24,8 @@ import {
 import { parseMessageLink } from '../shared/message-link';
 import { DEFAULT_SETTINGS, type Settings, settingsSchema } from '../shared/settings';
 import { readClipboardAttachments } from './clipboard-attachments';
+import { inspectLocal, grantLocal, revokeLocal } from './local-attachment';
+import type { AttachmentBatch } from '../shared/attachment';
 import { Dictation } from './dictation';
 import { WhisperModels } from './whisper-models';
 import { DiscordRpc } from './discord-rpc';
@@ -159,9 +161,23 @@ app.whenReady().then(async () => {
     if (typeof text !== 'string' || text.length > 8 * 1024 ** 2) throw new Error('Некорректный текст для копирования.');
     clipboard.writeText(text);
   });
+  async function offerLocal(path: unknown): Promise<AttachmentBatch> {
+    try {
+      if (!window.isFocused() || typeof path !== 'string' || !path) throw Error();
+      const entry = await inspectLocal(path);
+      const choice = await withNativeDialog(() => dialog.showMessageBox(window, {
+        type: 'question', buttons: ['Прикрепить локально', 'Отмена'], defaultId: 1, cancelId: 1,
+        message: 'Вложения превышают лимит 40 МиБ',
+        detail: `${path} (${(entry.size / 1048576).toFixed(1)} МиБ)\n\nФайл останется на устройстве. Модель сможет искать и читать текст по частям в рамках одного запроса. Все запрошенные фрагменты получит выбранный провайдер. После перезапуска файл нужно выбрать заново.`,
+      }));
+      return { files: choice.response === 0 ? [grantLocal(entry)] : [], errors: [] };
+    } catch { return { files: [], errors: ['Не удалось прикрепить локально. Выберите обычный текстовый файл UTF-8.'] }; }
+  }
+  handle(LOCAL_ATTACH, offerLocal);
+  handle(LOCAL_REVOKE, (id: unknown) => { if (typeof id === 'string') revokeLocal(id); });
   handle(PASTE_ATTACHMENTS_CHANNEL, () => {
     if (!window.isFocused()) throw new Error('Окно не активно');
-    return readClipboardAttachments();
+    return readClipboardAttachments(offerLocal);
   });
   handle(OPEN_MESSAGE_LINK_CHANNEL, async (input: unknown) => {
     const url = parseMessageLink(input);

@@ -17,7 +17,7 @@ const cloudMeta = {
   sha256: z.string().regex(/^[0-9A-F]{64}$/).optional(),
 };
 const attachmentSchema = z.discriminatedUnion('type', [
-  z.object({ name: attachmentName, type: z.literal('text'), content: z.string().max(MAX_ATTACHMENT_BYTES), ...cloudMeta }),
+  z.object({ name: attachmentName, type: z.literal('text'), localId: z.uuid().optional(), content: z.string().max(MAX_ATTACHMENT_BYTES), ...cloudMeta }),
   z.object({
     name: attachmentName,
     type: z.enum([...imageTypes, ...audioTypes, 'application/pdf', 'application/octet-stream']),

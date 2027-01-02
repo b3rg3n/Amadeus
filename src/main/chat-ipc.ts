@@ -1,3 +1,4 @@
+import { localReader } from './local-attachment';
 import { GO_CHAT } from './opencode-endpoint';
 import { projectShell } from './system-command';
 import { devEnvironment } from './dev-environment';
@@ -108,6 +109,10 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
         || (usesProjectTools(mode) && !allowsProjectTools(model, local))) {
         throw new Error('Поддержка инструментов для этой модели не подтверждена');
       }
+      const readLocal = await localReader(request.data.attachments ?? []);
+      if (readLocal && (plainChat || mode === 'commands' || request.data.computerUse)) {
+        throw Error('Для локального файла нужна модель с инструментами без Computer Use.');
+      }
       let projectMemory: import('../shared/workspace').Project['memory'];
       let projectTools: ProjectTools | undefined;
       const sessionProject = await workspace.projectForSession(request.data.sessionId).catch(() => undefined);
@@ -203,7 +208,7 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
             ].filter(Boolean).join('\n\n') || undefined,
             skillsPrompt: skillsContext.systemBlock || undefined,
           };
-          chat.start(modelRequest, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start({ ...modelRequest, readLocal }, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               if (go) return;
               void nameSession(key).catch(notifyHistoryError);

@@ -1,3 +1,4 @@
+import { localTool } from '../local-attachment';
 import { DEFAULT_LIMITS } from '../../shared/run-limits';
 import { usesProjectTools } from '../../shared/chat-mode';
 import { type ModelRequest, AgentLimitError, toCompletionMessage, type streamOpenAIChat } from '../openai-chat';
@@ -22,6 +23,8 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     : run.mode === 'chat' || run.mode === 'web' ? [webFetchTool]
     : run.mode === 'commands' ? [systemCommandTool]
     : usesProjectTools(run.mode) && run.projectTools ? projectToolDefinitions(run.mode) : undefined;
+  const readLocal = !run.isSubagent && !run.toolsOverride && tools ? request.readLocal : undefined;
+  if (readLocal) tools?.push(localTool);
   if (!run.toolsOverride) {
     if (tools && run.mode === 'agent') tools.push(webFetchTool);
     const webSearchTool = run.search && run.search.kind === 'external' ? searchTool(run.search.maxQueryLength) : undefined;
@@ -158,6 +161,8 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
             const response = await ctx.invokeTool(run.ids, name, s => session.execute(name, raw, s));
             content = JSON.stringify(response);
           }
+        } else if (readLocal && call.function.name === 'read_attachment') {
+          content = JSON.stringify(await ctx.invokeTool(run.ids, 'read_attachment', s => readLocal(call.function.arguments, s)));
         } else content = await executeTool(ctx, call);
         signal.throwIfAborted();
         const result = JSON.parse(content);

@@ -1,10 +1,10 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   GET_SYSTEM_NAME_CHANNEL,
   GET_VERSION_CHANNEL,
   CHAT_EVENT_CHANNEL,
   START_CHAT_CHANNEL,
-  PASTE_ATTACHMENTS_CHANNEL,
+  LOCAL_ATTACH, LOCAL_REVOKE, PASTE_ATTACHMENTS_CHANNEL,
   DICTATION_AVAILABLE_CHANNEL,
   TRANSCRIBE_DICTATION_CHANNEL,
   CANCEL_DICTATION_CHANNEL,
@@ -87,6 +87,8 @@ const amadeus: AmadeusApi = {
     return () => { ipcRenderer.removeListener(BILLING_CHANNEL, handler); };
   },
   startChat: (request) => ipcRenderer.invoke(START_CHAT_CHANNEL, request),
+  attachLocal: (file) => ipcRenderer.invoke(LOCAL_ATTACH, webUtils.getPathForFile(file)),
+  revokeLocal: (id) => ipcRenderer.invoke(LOCAL_REVOKE, id),
   pasteAttachments: () => ipcRenderer.invoke(PASTE_ATTACHMENTS_CHANNEL),
   dictationAvailable: () => ipcRenderer.invoke(DICTATION_AVAILABLE_CHANNEL),
   transcribeDictation: (audio, testSettings) => ipcRenderer.invoke(TRANSCRIBE_DICTATION_CHANNEL, audio, testSettings),

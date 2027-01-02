@@ -353,7 +353,8 @@ export class WorkspaceStore {
       const providerId = input.providerId ?? PLUSVIBE_PROFILE.id;
       for (const turn of requestHistory(session.turns, providerId, sharedHistory, fullHistory).history) {
         if (turn.answer) {
-          messages.push({ role: 'user', content: turn.prompt.trim() || turn.attachments?.length ? turn.prompt : '[Вложение недоступно]', attachments: turn.attachments }, { role: 'assistant', content: turn.answer });
+          const attachments = turn.attachments?.filter(file => file.type !== 'text' || !file.localId);
+          messages.push({ role: 'user', content: turn.prompt.trim() || attachments?.length ? turn.prompt : '[Вложение недоступно]', attachments }, { role: 'assistant', content: turn.answer });
         }
       }
       messages.push({ role: 'user', content: input.prompt, attachments: input.attachments });

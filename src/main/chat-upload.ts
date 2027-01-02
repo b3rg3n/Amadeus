@@ -27,7 +27,7 @@ export async function sendChat(local: Awaited<ReturnType<WorkspaceStore['exportC
   }
 
   const files = local.turns.flatMap(t => t.localAttachments ?? []);
-  const needsUpload = (file: Attachment) => file.type !== 'cloud' && mediaAllowed(file) && !(file.mediaOwner === owner && file.mediaId);
+  const needsUpload = (file: Attachment) => !(file.type === 'text' && file.localId) && file.type !== 'cloud' && mediaAllowed(file) && !(file.mediaOwner === owner && file.mediaId);
   const total = files.filter(needsUpload).length;
   let current = 0;
   const assignments: { mediaOwner: string; runId: string; index: number; mediaId: string; size: number; sha256: string }[] = [];
