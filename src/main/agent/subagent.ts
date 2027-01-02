@@ -333,8 +333,8 @@ export async function executeSubagent(
   const childLimits: RunLimits = {
     responseSeconds: parentLimits.responseSeconds,
     backgroundSeconds: parentLimits.backgroundSeconds,
-    modelRequests: Math.min(parentLimits.modelRequests, MAX_SUBAGENT_ROUNDS),
-    toolCalls: Math.min(parentLimits.toolCalls, MAX_SUBAGENT_TOOL_CALLS),
+    modelRequests: Math.min(parentLimits.modelRequests, target?.maxRounds ?? MAX_SUBAGENT_ROUNDS),
+    toolCalls: Math.min(parentLimits.toolCalls, target?.maxTools ?? MAX_SUBAGENT_TOOL_CALLS),
   };
 
   const userContent = input.context?.trim()

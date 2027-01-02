@@ -54,7 +54,12 @@ export const roleNames = {
 };
 export type TeamRole = keyof typeof roleNames;
 export const roles = Object.keys(roleNames) as TeamRole[];
-const target = z.object({ provider: z.string().min(1), model: z.string().trim().min(1).max(1024) });
+const target = z.object({
+  provider: z.string().min(1),
+  model: z.string().trim().min(1).max(1024),
+  maxRounds: z.number().int().min(1).max(40).optional(),
+  maxTools: z.number().int().min(1).max(80).optional(),
+});
 const assignments = z.partialRecord(z.enum(roles), target);
 export type Assignments = z.infer<typeof assignments>;
 const team = z.object({ name: z.string().trim().min(1).max(64), assignments });
