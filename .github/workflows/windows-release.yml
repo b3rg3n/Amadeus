@@ -56,6 +56,9 @@ jobs:
           [[ $GITHUB_REF_TYPE != tag || $sha == "$GITHUB_SHA" ]] || exit 1
           version=$(gh api "$api/contents/package.json?ref=$sha" --jq .content | base64 -d | jq -er .version)
           [[ $TAG == "v$version" ]] || { echo '::error::Tag and package.json differ'; exit 1; }
+          gh api "$api/contents/.github/releases/$TAG.md?ref=$sha" --jq '.size > 0' | grep -qx true || {
+            echo "::error::Missing release notes in .github/releases/$TAG.md"; exit 1;
+          }
           if [[ $MODE == publish-existing ]]; then
             [[ $RUN_ID =~ ^[1-9][0-9]*$ ]] || { echo '::error::Specify a numeric run ID'; exit 1; }
             gh api "$api/actions/runs/$RUN_ID" | jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
@@ -230,5 +233,8 @@ jobs:
           sha256sum "$arch" | cmp - SHA256SUMS-arch.txt
           # Debian and macOS clients select their own line from the same manifest.
           sha256sum "$dmg" >> SHA256SUMS.txt
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Amadeus $TAG" \
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/.github/releases/$TAG.md?ref=$SHA" > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo '::error::Empty release notes'; exit 1; }
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file notes.md --title "Amadeus $TAG" \
             "$exe" "$exe.blockmap" latest.yml "$deb" "$arch" "$dmg" SHA256SUMS.txt SHA256SUMS-arch.txt

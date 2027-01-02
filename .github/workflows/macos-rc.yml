@@ -1,7 +1,7 @@
 name: macOS release
 on:
   push:
-    tags: ['macos-v*']
+    tags: ['macos-v*-rc*']
   workflow_dispatch:
   workflow_call:
     inputs:

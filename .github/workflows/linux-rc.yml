@@ -1,7 +1,7 @@
 name: Linux release
 on:
   push:
-    tags: ['linux-v*']
+    tags: ['linux-v*-rc*']
   workflow_dispatch:
   workflow_call:
     inputs:
