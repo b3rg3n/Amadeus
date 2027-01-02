@@ -27,6 +27,8 @@ export const MAX_PARALLEL_SUBAGENTS = 4;
 export const subagentRoleSchema = z.enum(['research', 'explorer', 'reviewer', 'general', 'coder', 'executor']);
 export type SubagentRole = z.infer<typeof subagentRoleSchema>;
 
+export const NEW_SESSION_ID = '00000000-0000-0000-0000-000000000000';
+
 export const runSubagentSchema = z.strictObject({
   role: subagentRoleSchema.default('research'),
   title: z.string().trim().min(1).max(80),
@@ -173,6 +175,7 @@ export async function executeSubagent(
     return { error: 'Некорректные аргументы run_subagent.' };
   }
   const input = parsed.data;
+  if (input.session_id === NEW_SESSION_ID) delete input.session_id;
   if ((input.role === 'explorer' || input.role === 'reviewer') && !deps.projectTools) {
     return { error: 'Откройте папку проекта для субагента этой роли.' };
   }

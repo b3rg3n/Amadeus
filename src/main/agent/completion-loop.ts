@@ -9,7 +9,7 @@ import { webFetchTool } from '../web-fetch';
 import { searchTool } from '../web-search';
 import { projectShell, projectCommandTool, systemCommandTool } from '../system-command';
 import { readSkillTool } from '../skills-tool';
-import { MAX_PARALLEL_SUBAGENTS, runSubagentTool } from './subagent';
+import { MAX_PARALLEL_SUBAGENTS, NEW_SESSION_ID, runSubagentTool } from './subagent';
 import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { AgentContext } from './types';
 import { executeTool } from './tool-executor';
@@ -172,7 +172,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
               const args: unknown = JSON.parse(call.function.arguments);
               const parsed = args && typeof args === 'object' ? (args as { role?: unknown; session_id?: unknown }) : {};
               // Продолжение существующей сессии тоже пишущее: его нельзя вести параллельно с другими вызовами.
-              return parsed.role === 'coder' || parsed.role === 'executor' || parsed.session_id !== undefined;
+              return parsed.role === 'coder' || parsed.role === 'executor' || (parsed.session_id !== undefined && parsed.session_id !== NEW_SESSION_ID);
             } catch {
               return true;
             }

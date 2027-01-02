@@ -54,7 +54,10 @@ describe('subagents', () => {
         return streamOpenAIChat(key, req, sig, async () => sse({ delta: { content: 'OK' }, finish_reason: 'stop' }), url, round);
       },
     };
-    const result = await executeSubagent(deps, input, signal);
+    const unknown = await executeSubagent(deps, { ...input, session_id: randomUUID() }, signal);
+    expect(unknown.error).toContain('session_id');
+    const result = await executeSubagent(deps, { ...input, session_id: '00000000-0000-0000-0000-000000000000' }, signal);
+    expect(result.session_id).not.toBe('00000000-0000-0000-0000-000000000000');
     expect(result).toMatchObject({ ok: true, model: 'b', session_id: expect.any(String) });
     const resumed = await executeSubagent(deps, { ...input, session_id: result.session_id }, signal);
     expect(resumed.ok).toBe(true);
@@ -101,7 +104,7 @@ describe('subagents', () => {
           finish_reason: 'tool_calls',
           delta: {
             tool_calls: [
-              { index: 0, id: 'sub-1', type: 'function', function: { name: 'run_subagent', arguments: JSON.stringify({ role: 'explorer', title: 'Explore A', prompt: 'Task A' }) } },
+              { index: 0, id: 'sub-1', type: 'function', function: { name: 'run_subagent', arguments: JSON.stringify({ role: 'explorer', title: 'Explore A', prompt: 'Task A', session_id: '00000000-0000-0000-0000-000000000000' }) } },
               { index: 1, id: 'sub-2', type: 'function', function: { name: 'run_subagent', arguments: JSON.stringify({ role: 'research', title: 'Research B', prompt: 'Task B', model: 'fast' }) } },
               { index: 2, id: 'sub-3', type: 'function', function: { name: 'run_subagent', arguments: JSON.stringify({ role: 'reviewer', title: 'Review C', prompt: 'Task C' }) } },
             ],
