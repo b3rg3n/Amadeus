@@ -8,11 +8,7 @@
 }
 
 @container (max-width: 580px) {
-  .workspace-header, .message-feed, .composer-dock {
-    padding-inline: 12px;
-  }
-
-  .app-shell[data-interface-style='liquid-glass'] .composer-dock {
+  .workspace-header {
     padding-inline: 12px;
   }
 

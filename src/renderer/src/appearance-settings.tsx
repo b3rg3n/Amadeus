@@ -86,6 +86,14 @@ export function AppearanceSettings({
                 {label}
               </button>)}
             </div>
+            <h3 id="chat-width-label">Ширина чата на этом устройстве</h3>
+            <div className="interface-style-options" role="group" aria-labelledby="chat-width-label">
+              {([
+                ['adaptive', 'Адаптивная · вся ширина'], ['wide', 'Широкая · 90%'],
+                ['standard', 'Стандартная · 1240 px'], ['compact', 'Компактная · 900 px'],
+              ] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={preview.chatWidth === id}
+                onClick={() => onPreview({ ...preview, chatWidth: id })}>{label}</button>)}
+            </div>
             <label htmlFor="appearance-accent">Акцентный цвет (HEX)</label>
             <input
               id="appearance-accent"
@@ -211,7 +219,7 @@ export function AppearanceSettings({
             <button type="button" onClick={() => {
               setHex(DEFAULT_SETTINGS.accent);
               const { accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled } = DEFAULT_SETTINGS;
-              onPreview({ ...preview, accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled,
+              onPreview({ ...preview, chatWidth: DEFAULT_SETTINGS.chatWidth, accent, surfaceOpacity, windowBackground, interfaceStyle, discordRpcEnabled,
                 wallpaperDim: DEFAULT_SETTINGS.wallpaperDim, wallpaperBlur: DEFAULT_SETTINGS.wallpaperBlur,
                 messageOpacity: DEFAULT_SETTINGS.messageOpacity });
             }}>Сбросить</button>

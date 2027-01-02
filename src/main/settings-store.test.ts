@@ -25,10 +25,12 @@ describe('Хранилище настроек', () => {
     await writeFile(filePath, JSON.stringify({ dictation: old }));
     const settings = await store.load();
     expect(settings.dictation).toMatchObject({ ...old, ignoredPhrases: 'Дима Торжок' });
+    expect(settings.chatWidth).toBe('adaptive');
+    settings.chatWidth = 'wide';
     settings.dictation.ignoredPhrases = '';
     settings.generation = { example: { wholeResponse: true } };
     await store.save(settings);
-    expect(await store.load()).toMatchObject({ dictation: { ...old, ignoredPhrases: '' }, generation: settings.generation });
+    expect(await store.load()).toMatchObject({ dictation: { ...old, ignoredPhrases: '' }, generation: settings.generation, chatWidth: 'wide' });
   });
 
   it('возвращает настройки по умолчанию при первом запуске', async () => {

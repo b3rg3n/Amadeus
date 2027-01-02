@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS = {
   surfaceOpacity: MAX_SURFACE_OPACITY,
   windowBackground: 'solid',
   interfaceStyle: 'classic',
+  chatWidth: 'adaptive',
   dictation: dictationSettingsSchema.parse({}),
 } as const;
 
@@ -76,6 +77,7 @@ export const settingsSchema = z.object({
   sharedHistory: z.boolean().default(false),
   limits: runLimitsSchema.default(DEFAULT_LIMITS),
   discordRpcEnabled: z.boolean().default(DEFAULT_SETTINGS.discordRpcEnabled),
+  chatWidth: z.enum(['adaptive', 'compact', 'standard', 'wide']).default(DEFAULT_SETTINGS.chatWidth),
   accent: z.string().regex(HEX_ACCENT_PATTERN).default(DEFAULT_SETTINGS.accent),
   wallpaperDim: percent.default(60),
   wallpaperBlur: z.number().int().min(0).max(30).default(0),

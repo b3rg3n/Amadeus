@@ -83,6 +83,7 @@ export function SettingsDialog({
 
   function hasAppearanceChanges(saved: Settings, draft: Settings): boolean {
     return saved.accent !== draft.accent
+      || saved.chatWidth !== draft.chatWidth
       || saved.interfaceStyle !== draft.interfaceStyle
       || saved.windowBackground !== draft.windowBackground
       || saved.surfaceOpacity !== draft.surfaceOpacity

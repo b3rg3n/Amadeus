@@ -53,6 +53,7 @@ export function useAppearance(state: SettingsState, owner?: string) {
       const saved = await persistSettings({
         ...base,
         accent: next.accent,
+        chatWidth: next.chatWidth,
         interfaceStyle: next.interfaceStyle,
         windowBackground: next.windowBackground,
         surfaceOpacity: next.surfaceOpacity,
@@ -88,6 +89,7 @@ export function useAppearance(state: SettingsState, owner?: string) {
     }).catch(() => {});
   }, [settings, appearance.interfaceStyle, appearance.windowBackground, systemBackgroundAvailable, macVibrancyAvailable]);
   const appearanceStyle = {
+    '--content-width': { compact: '900px', standard: '1240px', wide: '90cqi', adaptive: '100%' }[appearance.chatWidth],
     '--accent': appearance.accent,
     '--accent-foreground': getAccentForeground(appearance.accent),
     '--surface-opacity': `${appearance.surfaceOpacity}%`,

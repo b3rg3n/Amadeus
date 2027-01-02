@@ -14,13 +14,13 @@
   overflow: auto;
   scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
-  padding: 24px 28px;
+  padding: 24px 0;
 }
 
 .feed-content, .composer {
   width: 100%;
   min-width: 0;
-  max-width: var(--content-width);
+  max-width: min(var(--content-width), 100cqi - 2 * var(--chat-gutter));
   margin-inline: auto;
 }
 

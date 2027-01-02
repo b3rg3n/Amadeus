@@ -76,7 +76,25 @@ function verifyTheme(withWallpaper) {
   }
 }
 window.check = async()=>{
-  for (const width of [1200, 360]) {
+  const dock = workspace.appendChild(document.createElement('footer'));
+  dock.className = 'composer-dock';
+  const composer = dock.appendChild(document.createElement('form'));
+  composer.className = 'composer';
+  for (const width of [1800, 1200, 360]) {
+    workspace.style.width = width + 'px';
+    for (const theme of ['classic', 'liquid-glass']) {
+      document.body.dataset.interfaceStyle = theme;
+      for (const mode of ['100%', '90cqi', '1240px', '900px']) {
+        workspace.style.setProperty('--content-width', mode);
+        const feed = workspace.querySelector('.feed-content').getBoundingClientRect();
+        const box = composer.getBoundingClientRect();
+        const cap = mode === '100%' ? width : mode === '90cqi' ? width * 0.9 : parseInt(mode);
+        const expected = Math.min(cap, width - 2 * Math.max(12, Math.min(24, width * 0.025)));
+        if (Math.abs(feed.width - expected) > 1 || Math.abs(feed.left - box.left) > 1 || Math.abs(box.width - expected) > 1)
+          throw Error([theme, width, mode, expected, feed.width, box.width, feed.left, box.left].join(' '));
+      }
+    }
+    workspace.style.removeProperty('--content-width');
     workspace.style.width = width + 'px';
     verifyBubbles();
     const message = workspace.querySelector('.message-user');
