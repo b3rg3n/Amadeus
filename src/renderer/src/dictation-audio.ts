@@ -1,9 +1,32 @@
 import { DICTATION_SAMPLE_RATE, DICTATION_SECONDS, WAV_HEADER_BYTES } from '../../shared/dictation';
 
-export async function recordingToWav(recording: Blob): Promise<ArrayBuffer> {
-  const context = new OfflineAudioContext(1, 1, DICTATION_SAMPLE_RATE);
-  const audio = await context.decodeAudioData(await recording.arrayBuffer());
-  return encodeWav(audio);
+// Lightweight VAD for our mono PCM16 WAVs. Analyse 20 ms frames, but keep
+// the entire original chunk (including quiet consonants) if speech is likely.
+export function hasSpeech(audio: ArrayBuffer) {
+  const samples = new Int16Array(audio, WAV_HEADER_BYTES);
+  const frame = DICTATION_SAMPLE_RATE / 50;
+  const levels: number[] = [];
+  for (let start = 0; start + frame <= samples.length; start += frame) {
+    let power = 0;
+    let crossings = 0;
+    for (let i = start; i < start + frame; i++) {
+      power += samples[i] ** 2;
+      if (i > start && (samples[i] < 0) !== (samples[i - 1] < 0)) crossings++;
+    }
+    // Exclude low hum and high-frequency noise from voiced frames.
+    levels.push(crossings >= 3 && crossings <= 110 ? Math.sqrt(power / frame) : 0);
+  }
+  const sorted = [...levels].sort((a, b) => a - b);
+  const floor = sorted[Math.floor(sorted.length * 0.15)] ?? 0;
+  const threshold = Math.max(80, floor * 1.6);
+  // At least four active frames in 120 ms; isolated clicks don't qualify.
+  let active = 0;
+  for (let i = 0; i < levels.length; i++) {
+    if (levels[i] >= threshold) active++;
+    if (i >= 6 && levels[i - 6] >= threshold) active--;
+    if (active >= 4) return true;
+  }
+  return false;
 }
 
 export function encodeWav(audio: Pick<AudioBuffer, 'length' | 'numberOfChannels' | 'getChannelData'>): ArrayBuffer {

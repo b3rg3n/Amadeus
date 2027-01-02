@@ -86,7 +86,7 @@ function App() {
   const archived = projectSessions.filter(s => cloud.removed(s)?.everywhere && s.id !== session?.id &&
     !drafts.read(s.id) && !s.turns.some(t => t.status !== 'done' || t.attachments?.length || t.activity?.length));
   const attachments = useAttachments(session ? draftKey(session.id, activeOwner) : undefined);
-  const dictation = useDictation();
+  const dictation = useDictation(settings?.dictation.vad);
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const api = useProvider({ session, owner: account?.sync?.owner, settings, updatePreferences: history.updatePreferences });
   const { connections, connectionBusy, providerSwitching, activeProfile, providerId, backgroundId, model } = api;

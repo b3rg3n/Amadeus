@@ -1,6 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dictationSettingsSchema, modelIdSchema, whisperModels } from '../shared/dictation';
-import { dictationTimings, filterDictation, selectGpu, whisperArguments, withCpuFallback } from './dictation';
+import { dictationTimings, filterDictation, formatSpeech, replaceDictation, selectGpu, whisperArguments, withCpuFallback } from './dictation';
+
+it('formats spoken line breaks and parentheses only for whole commands', () => {
+  expect(dictationSettingsSchema.parse({}).voiceFormatting).toBe(false);
+  expect(formatSpeech('Начало. Новая строка. Текст, новый абзац, ещё')).toBe('Начало.\nТекст\n\nещё');
+  expect(formatSpeech('Тест открыть скобку пример закрыть скобку.')).toBe('Тест (пример).');
+  expect(formatSpeech('Новый абзац')).toBe('\n\n');
+  expect(formatSpeech('Новый абзацик')).toBe('Новый абзацик');
+});
+
+it('сохраняет старые настройки без включения VAD и автозамен', () => {
+  const old = { terms: 'C#', ignoredPhrases: '' };
+  const saved = dictationSettingsSchema.parse(old);
+  expect(saved).toMatchObject({ ...old, vad: false, replacements: '' });
+  expect(dictationSettingsSchema.parse(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+});
+
+it('заменяет целые фразы за один проход, начиная с самой длинной', () => {
+  const rules = 'си = C\nси шарп = C#\nC# = другое\nамадеус = Amadeus';
+  expect(replaceDictation('СИ  Шарп, си! Амадеуса и Амадеус.', rules)).toBe('C#, C! Амадеуса и Amadeus.');
+});
+
+it('обрабатывает спецсимволы буквально и пропускает неполные правила', () => {
+  expect(replaceDictation('C++ тест', 'C++ = $&=1\nтест =\nтест\n = x')).toBe('$&=1 тест');
+});
 
 it('фильтрует фразы Whisper, не затрагивая части слов и ручной словарь', () => {
   const { ignoredPhrases } = dictationSettingsSchema.parse({ terms: 'C++' });
@@ -12,6 +36,21 @@ it('фильтрует фразы Whisper, не затрагивая части 
 });
 
 const settings = dictationSettingsSchema.parse({});
+
+it('убирает титры Whisper вместе с подписями, сохраняя речь вокруг них', () => {
+  const clean = (text: string) => filterDictation(text, settings.ignoredPhrases);
+  expect(clean('Торжок!')).toBe('');
+  expect(clean('Проверка. Торжок. Дальше.')).toBe('Проверка. Дальше.');
+  expect(clean('Субтитры сделал DimaTorzok')).toBe('');
+  expect(clean('Проверка. Субтитры создал Дима Торжок.')).toBe('Проверка.');
+  expect(clean('Редактор субтитров Д. Торжок')).toBe('');
+  expect(clean('Привет! Редактор субтитров А.Семкин Корректор А. Егорова. Как дела?')).toBe('Привет! Как дела?');
+  expect(clean('Редакторы субтитров.')).toBe('');
+  expect(clean('Едем в Торжок. Нужен редактор субтитров.')).toBe('Едем в Торжок. Нужен редактор субтитров.');
+  expect(filterDictation('Торжок. Редактор субтитров Д. Торжок', '')).toBe('Торжок. Редактор субтитров Д. Торжок');
+  expect(filterDictation('Торжок. Тест.', 'Тест')).toBe('Торжок.');
+});
+
 const gpu1 = { id: 0, name: 'Integrated', memoryBytes: 1024 ** 3 };
 const gpu2 = { id: 1, name: 'Discrete', memoryBytes: 12 * 1024 ** 3 };
 

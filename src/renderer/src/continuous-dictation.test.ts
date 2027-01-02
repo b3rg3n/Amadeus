@@ -26,3 +26,26 @@ it('выбирает паузу и сохраняет хвост при ручн
   expect(tail.getInt16(tail.byteLength - 2, true)).toBe(-32768);
   expect(buffer.flush()).toBeUndefined();
 });
+
+it('excludes paused samples from audio, timer and meter across splits', () => {
+  const buffer = new SpeechBuffer();
+  const voice = new Float32Array(rate).fill(0.25);
+  buffer.push(voice);
+  expect(buffer.status().level).toBeGreaterThan(0.5);
+  buffer.togglePause();
+  buffer.push(voice);
+  expect(buffer.status()).toEqual({ seconds: 1, paused: true, level: 0 });
+  buffer.togglePause();
+  buffer.push(voice);
+  expect(buffer.flush()?.byteLength).toBe(WAV_HEADER_BYTES + rate * 4);
+  buffer.push(voice);
+  expect(buffer.status().seconds).toBe(3);
+});
+
+it('keeps the test recording intact until the limit even with silence', () => {
+  const buffer = new SpeechBuffer(true);
+  const silence = new Float32Array(rate);
+  for (let i = 0; i < 59; i++) expect(buffer.push(silence)).toBeUndefined();
+  expect(buffer.push(new Float32Array(rate + 10))?.byteLength).toBe(WAV_HEADER_BYTES + rate * 120);
+  expect(buffer.flush()).toBeUndefined();
+});

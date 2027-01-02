@@ -14,6 +14,7 @@ import {
   UNLOAD_WHISPER_CHANNEL,
   DICTATION_SHUTDOWN_CHANNEL,
   LIST_WHISPER_MODELS_CHANNEL,
+  IMPORT_WHISPER_MODEL_CHANNEL,
   DOWNLOAD_WHISPER_MODEL_CHANNEL,
   CANCEL_WHISPER_DOWNLOAD_CHANNEL,
   DELETE_WHISPER_MODEL_CHANNEL,
@@ -104,6 +105,7 @@ const amadeus: AmadeusApi = {
     return () => ipcRenderer.removeListener(DICTATION_SHUTDOWN_CHANNEL, receive);
   },
   listWhisperModels: () => ipcRenderer.invoke(LIST_WHISPER_MODELS_CHANNEL),
+  importWhisperModel: (id) => ipcRenderer.invoke(IMPORT_WHISPER_MODEL_CHANNEL, id),
   downloadWhisperModel: (id) => ipcRenderer.invoke(DOWNLOAD_WHISPER_MODEL_CHANNEL, id),
   cancelWhisperDownload: () => ipcRenderer.invoke(CANCEL_WHISPER_DOWNLOAD_CHANNEL),
   deleteWhisperModel: (id) => ipcRenderer.invoke(DELETE_WHISPER_MODEL_CHANNEL, id),

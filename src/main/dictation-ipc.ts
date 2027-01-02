@@ -1,3 +1,4 @@
+import { dialog, type BrowserWindow } from 'electron';
 import {
   DICTATION_AVAILABLE_CHANNEL,
   TRANSCRIBE_DICTATION_CHANNEL,
@@ -7,6 +8,7 @@ import {
   GET_WHISPER_STATUS_CHANNEL,
   UNLOAD_WHISPER_CHANNEL,
   LIST_WHISPER_MODELS_CHANNEL,
+  IMPORT_WHISPER_MODEL_CHANNEL,
   DOWNLOAD_WHISPER_MODEL_CHANNEL,
   CANCEL_WHISPER_DOWNLOAD_CHANNEL,
   DELETE_WHISPER_MODEL_CHANNEL,
@@ -14,10 +16,11 @@ import {
 import { dictationSettingsSchema, modelIdSchema, type DictationSettings } from '../shared/dictation';
 import type { Dictation } from './dictation';
 import type { WhisperModels } from './whisper-models';
-import type { Handle } from './trusted-ipc';
+import type { Handle, WithNativeDialog } from './trusted-ipc';
 
 export function registerDictationIpc(
   handle: Handle, dictation: Dictation, whisperModels: WhisperModels,
+  window: BrowserWindow, withNativeDialog: WithNativeDialog,
   getSettings: () => DictationSettings, isQuitting: () => boolean,
 ) {
   handle(DICTATION_AVAILABLE_CHANNEL, () => {
@@ -43,6 +46,16 @@ export function registerDictationIpc(
   });
   handle(LIST_WHISPER_MODELS_CHANNEL, () => {
     return whisperModels.list();
+  });
+  handle(IMPORT_WHISPER_MODEL_CHANNEL, async (input: unknown) => {
+    const id = modelIdSchema.parse(input);
+    if (isQuitting()) return;
+    const result = await withNativeDialog(() => dialog.showOpenDialog(window, {
+      title: `Установить ggml-${id}.bin`, properties: ['openFile'],
+      filters: [{ name: 'Whisper.cpp (GGML)', extensions: ['bin'] }],
+    }));
+    if (result.canceled || !result.filePaths[0] || isQuitting()) return;
+    await whisperModels.start(id, result.filePaths[0]);
   });
   handle(DOWNLOAD_WHISPER_MODEL_CHANNEL, (id: unknown) => {
     if (isQuitting()) throw new Error('Приложение закрывается.');

@@ -151,7 +151,7 @@ app.whenReady().then(async () => {
     dictation, whisperModels, discord, chat, notifyHistoryError,
     closeBilling: providerIpc.close, finishShutdown: updates.finishShutdown,
   });
-  registerDictationIpc(handle, dictation, whisperModels, () => current.dictation, () => lifecycle.quitting);
+  registerDictationIpc(handle, dictation, whisperModels, window, withNativeDialog, () => current.dictation, () => lifecycle.quitting);
   handle(COPY_TEXT_CHANNEL, (text: unknown) => {
     if (typeof text !== 'string' || text.length > 8 * 1024 ** 2) throw new Error('Некорректный текст для копирования.');
     clipboard.writeText(text);

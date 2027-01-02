@@ -3,6 +3,7 @@ import type { Project, Session } from '../../shared/workspace';
 import type { SearchPreferences } from '../../shared/search-settings';
 import type { useWorkspace } from './use-workspace';
 import type { useAttachments } from './use-attachments';
+import { RecordingControls } from './recording-controls';
 import type { useDictation } from './use-dictation';
 import { useComposerSkills } from './use-composer-skills';
 import { updateGeneration, type Settings } from '../../shared/settings';
@@ -55,6 +56,7 @@ export function Composer({
 }: ComposerProps) {
   const { modelRefresh, modelId, selectedModel, favorites, changeFavorite, setCatalog, optionsKey } = model;
   const [generationError, setGenerationError] = useState(false);
+  const recording = session && settings?.dictation.enabled && drafts.recording(session.id);
   const lastAgent = session?.turns.at(-1);
   const [dismissed, dismiss] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -184,10 +186,19 @@ export function Composer({
             if (!event.repeat) sendMessage();
           }}
         />
-        {session && drafts.transcript(session.id) && <details key={draftKey(session.id, activeOwner)} className="attachment-status">
+        {dictation.owner === 'composer' && dictation.phase === 'recording' && dictation.capture &&
+          <RecordingControls capture={dictation.capture} cancel={dictation.cancel} />}
+        {session && (recording || drafts.transcript(session.id)) && <details key={draftKey(session.id, activeOwner)} className="attachment-status">
           <summary>Последняя расшифровка</summary>
-          <textarea aria-label="Последняя расшифровка" readOnly rows={3} value={drafts.transcript(session.id)}
-            onFocus={event => event.currentTarget.select()} />
+          {drafts.transcript(session.id) && <textarea aria-label="Последняя расшифровка" readOnly rows={3} value={drafts.transcript(session.id)}
+            onFocus={event => event.currentTarget.select()} />}
+          {recording && <>
+            <button type="button" disabled={dictation.phase !== 'idle'}
+              onClick={() => void dictation.retry(recording.audio, text => drafts.retry(session.id, recording.token, text))}>
+              Распознать заново
+            </button>
+            {recording.expected !== draft && <span> Черновик изменён. Новый текст появится только здесь.</span>}
+          </>}
         </details>}
         {!!attachments.files.length && <AttachmentList files={attachments.files} onRemove={(file) => attachments.remove([file])} />}
         {attachments.loading && <p role="status" className="attachment-status">Читаем вложения…</p>}
@@ -316,7 +327,7 @@ export function Composer({
             onClick={() => {
               const token = Symbol();
               void dictation.toggle('composer', ({ text }) => {
-                if (!session || !text.trim()) return;
+                if (!session || !text) return;
                 const input = messageInput.current;
                 const editing = input && input === document.activeElement && input.dataset.sessionId === session.id;
                 const selection = editing ? [input.selectionStart, input.selectionEnd, input.selectionDirection] as const : null;
@@ -328,6 +339,10 @@ export function Composer({
                   input.focus();
                   input.setSelectionRange(input.value.length, input.value.length);
                 }
+              }, undefined, audio => {
+                if (session) drafts.capture(session.id, token, audio);
+              }, () => {
+                if (session) drafts.discard(session.id, token);
               });
             }}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">

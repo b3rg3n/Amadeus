@@ -1,6 +1,26 @@
 import { expect, it } from 'vitest';
 import { TextDrafts, draftKey } from './text-drafts';
 
+it('retries complete recordings without overwriting corrections or leaking across accounts', () => {
+  const drafts = fixture().open(), token = Symbol(), key = draftKey('a', 'alice');
+  drafts.edit('a', 'alice', () => 'Ввод');
+  for (const chunk of ['\n', 'текст (', 'пример', ')']) {
+    drafts.capture('a', 'alice', token, new ArrayBuffer(8));
+    drafts.appendSpeech('a', 'alice', token, chunk);
+  }
+  expect(drafts.read(key)).toBe('Ввод\nтекст (пример)');
+  expect(drafts.recording(key)?.audio).toHaveLength(4);
+  expect(drafts.recording(draftKey('a', 'bob'))).toBeUndefined();
+  drafts.retry('a', 'alice', token, 'замена');
+  expect(drafts.read(key)).toBe('Ввод замена');
+  drafts.edit('a', 'alice', () => 'правка');
+  drafts.retry('a', 'alice', token, 'другое');
+  expect(drafts.read(key)).toBe('правка');
+  expect(drafts.transcript(key)).toBe('другое');
+  drafts.sent('a', 'alice', 'правка');
+  expect(drafts.recording(key)).toBeUndefined();
+});
+
 it('appends delayed chunks after corrections and retains the unedited recording until send', () => {
   const { open } = fixture();
   const drafts = open(), token = Symbol(), key = draftKey('a', 'alice');
@@ -76,4 +96,16 @@ it('keeps typing available when storage fills up and removes obsolete text', () 
   expect(drafts.failed.has(draftKey('a'))).toBe(true);
   expect(drafts.read(draftKey('a'))).toBe('after');
   expect(storage.length).toBe(0);
+});
+
+it.each([false, true])('discards only unedited speech on cancellation (edited: %s)', edited => {
+  const drafts = fixture().open(), key = draftKey('a'), token = Symbol();
+  drafts.edit('a', undefined, () => 'prefix');
+  drafts.capture('a', undefined, token, new ArrayBuffer(8));
+  drafts.appendSpeech('a', undefined, token, 'speech');
+  if (edited) drafts.edit('a', undefined, () => 'edit');
+  drafts.discard('a', undefined, token);
+  expect(drafts.read(key)).toBe(edited ? 'edit' : 'prefix');
+  expect(drafts.recording(key)).toBeUndefined();
+  expect(drafts.transcript(key)).toBeUndefined();
 });

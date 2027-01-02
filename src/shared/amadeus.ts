@@ -36,6 +36,7 @@ export const GET_WHISPER_STATUS_CHANNEL = 'amadeus:getWhisperStatus';
 export const UNLOAD_WHISPER_CHANNEL = 'amadeus:unloadWhisper';
 export const DICTATION_SHUTDOWN_CHANNEL = 'amadeus:dictationShutdown';
 export const LIST_WHISPER_MODELS_CHANNEL = 'amadeus:listWhisperModels';
+export const IMPORT_WHISPER_MODEL_CHANNEL = 'amadeus:importWhisperModel';
 export const DOWNLOAD_WHISPER_MODEL_CHANNEL = 'amadeus:downloadWhisperModel';
 export const CANCEL_WHISPER_DOWNLOAD_CHANNEL = 'amadeus:cancelWhisperDownload';
 export const DELETE_WHISPER_MODEL_CHANNEL = 'amadeus:deleteWhisperModel';
@@ -96,6 +97,7 @@ export interface AmadeusApi {
   unloadWhisper(): Promise<void>;
   onDictationShutdown(listener: () => void): () => void;
   listWhisperModels(): Promise<Record<WhisperModelId, WhisperModelStatus>>;
+  importWhisperModel(id: WhisperModelId): Promise<void>;
   downloadWhisperModel(id: WhisperModelId): Promise<void>;
   cancelWhisperDownload(): Promise<void>;
   deleteWhisperModel(id: WhisperModelId): Promise<void>;

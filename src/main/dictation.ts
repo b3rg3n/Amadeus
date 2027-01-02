@@ -15,15 +15,60 @@ export function selectGpu(settings: DictationSettings, gpus: DictationGpu[]) {
   return [...gpus].sort((a, b) => b.memoryBytes - a.memoryBytes || a.id - b.id)[0];
 }
 
+// Старый пункт фильтра «Дима Торжок» включает и варианты титров Whisper.
+// Без имени убираем только отдельные реплики, а не упоминания города или профессии.
+const torzhok = String.raw`(?:(?:дим[аы]|дмитри[йя]|д\.)[\s,–—-]*торжок|dima\s*torzh?ok)`;
+const editor = String.raw`редактор(?:ы)?\s+субтитров`;
+const credits = [
+  String.raw`(?:субтитры\s+(?:сделал|создал|подготовил)|${editor})[\s:–—-]+${torzhok}`,
+  String.raw`(?:${editor}|корректор)[\s:–—-]+[а-яё]\.\s*[а-яё]{2,}`,
+  torzhok,
+  String.raw`(?<=^|[.!?…\n][ \t]*)(?:торжок|${editor})(?=[.!?…]|\s*$)`,
+];
+
 export function filterDictation(text: string, ignored: string) {
   const phrases = ignored.split('\n').map(line => line.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
   if (!phrases.length) return text;
   const patterns = phrases.map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     .replace(/(?<=[\p{L}\p{N}])\s+(?=[\p{L}\p{N}])/gu, '[\\s,–—-]+'));
+  if (phrases.some(phrase => phrase.toLowerCase() === 'дима торжок')) patterns.unshift(...credits);
   const match = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${patterns.join('|')})(?![\\p{L}\\p{M}\\p{N}_])[.,!?…:;]*[ \\t]*`, 'giu');
   const filtered = text.replace(match, '');
   if (filtered === text) return text;
   return /[\p{L}\p{N}\p{S}]/u.test(filtered) ? filtered.trim() : '';
+}
+
+export function formatSpeech(text: string) {
+  return text
+    .replace(/(?<![\p{L}\p{N}_])(новая\s+строка|новый\s+абзац|открыть\s+скобку|закрыть\s+скобку)(?![\p{L}\p{N}_])/giu,
+      (_, phrase: string) => {
+        switch (phrase.toLowerCase().split(/\s/)[0]) {
+          case 'новая': return '\n';
+          case 'новый': return '\n\n';
+          case 'открыть': return '(';
+          default: return ')';
+        }
+      })
+    .replace(/,?[ \t]*(\n+)[.,:;]?[ \t]*/g, '$1')
+    .replace(/\([.,:]?[ \t]*/g, '(')
+    .replace(/,?[ \t]+\)/g, ')');
+}
+
+export function replaceDictation(text: string, rules: string) {
+  const normalize = (phrase: string) => phrase.toLowerCase().replace(/\s+/gu, ' ');
+  const dictionary = new Map<string, string>();
+  for (const line of rules.split('\n')) {
+    const separator = line.indexOf('=');
+    if (separator < 1) continue;
+    const phrase = normalize(line.slice(0, separator).trim());
+    const replacement = line.slice(separator + 1).trim();
+    if (phrase && replacement) dictionary.set(phrase, replacement);
+  }
+  if (!dictionary.size) return text;
+  const patterns = [...dictionary.keys()].sort((a, b) => b.length - a.length)
+    .map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll(' ', '\\s+'));
+  const match = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${patterns.join('|')})(?![\\p{L}\\p{M}\\p{N}_])`, 'giu');
+  return text.replace(match, phrase => dictionary.get(normalize(phrase)) ?? phrase);
 }
 
 function initialPrompt(settings: DictationSettings) {
@@ -218,7 +263,9 @@ export class Dictation {
     this.pending = this.run(audio, settings, controller.signal);
     try {
       const result = await this.pending;
-      return { ...result, text: filterDictation(result.text, settings.ignoredPhrases) };
+      const filtered = filterDictation(result.text, settings.ignoredPhrases);
+      const text = replaceDictation(filtered, settings.replacements);
+      return { ...result, text: settings.voiceFormatting ? formatSpeech(text) : text };
     } finally {
       this.pending = undefined;
       this.controller = undefined;

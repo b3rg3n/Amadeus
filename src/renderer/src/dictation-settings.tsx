@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { BASE_MODEL, modelIdSchema, whisperModels, type DictationHardware, type DictationResult,
   type DictationSettings, type ModelDownload, type WhisperModelId, type WhisperModelStatus, type WhisperRuntimeStatus } from '../../shared/dictation';
+import { RecordingControls } from './recording-controls';
 import type { useDictation } from './use-dictation';
 
+type ModelAction = 'download' | 'import' | 'delete';
 const languages: Record<DictationSettings['language'], string> = {
   auto: 'Автоматически', ru: 'Русский', en: 'Английский', uk: 'Украинский', de: 'Немецкий', fr: 'Французский',
   es: 'Испанский', it: 'Итальянский', pt: 'Португальский', pl: 'Польский', tr: 'Турецкий', ja: 'Японский', ko: 'Корейский', zh: 'Китайский',
@@ -33,8 +35,9 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
 }) {
   const [hardware, setHardware] = useState<DictationHardware>();
   const [installed, setInstalled] = useState<Record<WhisperModelId, WhisperModelStatus>>();
-  const [operation, setOperation] = useState<{ id: WhisperModelId; download: boolean }>();
+  const [operation, setOperation] = useState<{ id: WhisperModelId; action: ModelAction }>();
   const [progress, setProgress] = useState<ModelDownload>();
+  const [modelError, setModelError] = useState<{ id: WhisperModelId; message: string }>();
   const [error, setError] = useState('');
   const [testAudio, setTestAudio] = useState<ArrayBuffer>();
   const [runtime, setRuntime] = useState<WhisperRuntimeStatus>();
@@ -73,15 +76,18 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
     setError(message && /^[А-ЯЁ]/.test(message) ? message : 'Не удалось выполнить операцию. Проверьте сеть и попробуйте ещё раз.');
   }
 
-  async function manage(id: WhisperModelId, download: boolean) {
-    setOperation({ id, download });
+  async function manage(id: WhisperModelId, action: ModelAction) {
+    setOperation({ id, action });
+    setModelError(undefined);
     setProgress(undefined);
     setError('');
     try {
-      if (download) await window.amadeus.downloadWhisperModel(id);
+      if (action === 'import') await window.amadeus.importWhisperModel(id);
+      else if (action === 'download') await window.amadeus.downloadWhisperModel(id);
       else await window.amadeus.deleteWhisperModel(id);
     } catch (error) {
-      showError(error);
+      const message = error instanceof Error ? error.message.split('Error: ').at(-1) : undefined;
+      setModelError({ id, message: message && /^[А-ЯЁ]/.test(message) ? message : 'Не удалось выполнить операцию с моделью.' });
     } finally {
       try {
         setInstalled(await window.amadeus.listWhisperModels());
@@ -164,6 +170,16 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
           onChange={(event) => onChange({ ...value, terms: event.currentTarget.value })} /></label>
         <p>Подсказка помогает модели распознать термины. Whisper учитывает ограниченное число токенов; прописанные слова не подставляются автоматически.</p>
       </details>
+      <label className="dictation-check"><input type="checkbox" checked={value.vad}
+        onChange={(event) => onChange({ ...value, vad: event.currentTarget.checked })} />Пропускать записи без речи (VAD)</label>
+      <p>Перед запуском Whisper проверяем звук на признаки голоса. Если пропадают короткие или тихие фразы, отключите проверку.</p>
+      <label className="dictation-check"><input type="checkbox" checked={value.voiceFormatting}
+        onChange={(event) => onChange({ ...value, voiceFormatting: event.currentTarget.checked })} />Голосовые команды форматирования</label>
+      <p>«Новая строка», «новый абзац», «открыть скобку» и «закрыть скобку» заменяются на переносы и круглые скобки.</p>
+      <label>Автозамены после распознавания<textarea rows={4} maxLength={4000} value={value.replacements}
+        placeholder={'амадеус = Amadeus\nси шарп = C#\nэл эм студио = LM Studio'}
+        onChange={(event) => onChange({ ...value, replacements: event.currentTarget.value })} /></label>
+      <p>По одному правилу «фраза = замена» на строку. Регистр исходной фразы не важен. При совпадении нескольких правил выбираем самую длинную фразу.</p>
       <label>Фильтр слов и фраз<textarea rows={3} maxLength={1000} value={value.ignoredPhrases}
         onChange={(event) => onChange({ ...value, ignoredPhrases: event.currentTarget.value })} /></label>
       <p>По одной фразе на строку. Удаляем из диктовки целые слова без учёта регистра. Чтобы отключить фильтр, очистите поле.</p>
@@ -192,7 +208,8 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
         }}>Повторить на той же записи</button>
         {testBusy && <button type="button" onClick={() => void dictation.cancel()}>Отменить тест</button>}
       </div>
-      {testBusy && <p role="status">{dictation.phase === 'recording' ? 'Идёт запись…' : dictation.phase === 'starting' ? 'Подключаем микрофон…' : 'Whisper распознаёт запись…'}</p>}
+      {testBusy && dictation.phase === 'recording' && dictation.capture && <RecordingControls capture={dictation.capture} />}
+      {testBusy && dictation.phase !== 'recording' && <p role="status">{dictation.phase === 'starting' ? 'Подключаем микрофон…' : 'Whisper распознаёт запись…'}</p>}
       {dictation.owner === 'test' && dictation.error && <p role="alert">{dictation.error}</p>}
       {runs.map(({ text, stats }, index) => <div className="dictation-test-result" key={index}>
         <DictationStatistics stats={stats} /><p className="chat-text">{text || 'Речь не распознана.'}</p>
@@ -201,10 +218,11 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
     <details className="pref-group whisper-library">
       <summary>Модели Whisper · установка и удаление</summary>
       <p>Все модели многоязычные. Требования к памяти приблизительны.</p>
+      <p>Уже скачали модель из списка? Нажмите «Из файла» в её строке. Amadeus проверит файл whisper.cpp (.bin) и сохранит копию в библиотеке.</p>
       {installed && modelIdSchema.options.map((id) => {
         const model = whisperModels[id];
         const state = installed[id];
-        const downloading = operation?.id === id && operation.download;
+        const downloading = operation?.id === id && operation.action !== 'delete';
         const currentProgress = progress?.id === id ? progress : undefined;
         const percent = currentProgress ? Math.floor(100 * currentProgress.received / currentProgress.total) : 0;
         return <div className="dictation-model" key={id}>
@@ -212,10 +230,14 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
             <small>Качество: {model.quality.toLowerCase()} · Память: ≈ {model.memoryGiB} ГиБ</small></div>
           <div className="dictation-actions">
             {state === 'installed' && <button type="button" disabled={id === value.model} onClick={() => onChange({ ...value, model: id })}>{id === value.model ? 'Выбрана' : 'Выбрать'}</button>}
-            {id !== BASE_MODEL && state !== 'installed' && !downloading && <button type="button" disabled={Boolean(operation)} onClick={() => void manage(id, true)}>Скачать</button>}
-            {id !== BASE_MODEL && state !== 'missing' && <button type="button" disabled={Boolean(operation)} onClick={() => void manage(id, false)}>Удалить</button>}
+            {id !== BASE_MODEL && state !== 'installed' && !downloading && <>
+              <button type="button" disabled={Boolean(operation)} onClick={() => void manage(id, 'download')}>Скачать</button>
+              <button type="button" disabled={Boolean(operation)} onClick={() => void manage(id, 'import')}>Из файла</button>
+            </>}
+            {id !== BASE_MODEL && state !== 'missing' && <button type="button" disabled={Boolean(operation)} onClick={() => void manage(id, 'delete')}>Удалить</button>}
             {downloading && <button type="button" onClick={() => void window.amadeus.cancelWhisperDownload().catch(showError)}>Отменить загрузку</button>}
           </div>
+          {modelError?.id === id && <div role="alert">{modelError.message}</div>}
           {downloading && <div role="status"><progress aria-label={`Загрузка ${model.name}`} max={100} value={percent} />{' '}
             {percent}% · {size(currentProgress?.received ?? 0)} из {size(model.bytes)} · {size(currentProgress?.bytesPerSecond ?? 0)}/с</div>}
         </div>;

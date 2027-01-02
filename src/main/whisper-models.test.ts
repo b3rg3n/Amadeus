@@ -30,6 +30,33 @@ describe('Файлы модели Whisper', () => {
     expect(await models.list()).toMatchObject({ 'base-q5_1': 'installed', 'small-q5_1': 'installed', 'medium-q5_0': 'damaged', medium: 'missing' });
   });
 
+  it('проверяет локальный файл, устанавливает копию без сети и сохраняет оригинал', async () => {
+    const source = join(root, 'моя модель.bin');
+    const fetchModel = vi.fn();
+    const progress = vi.fn();
+    const models = new WhisperModels(bundled, user, progress, fetchModel);
+    const original = whisperModels.small;
+    const sha256 = createHash('sha256').update('model').digest('hex');
+    whisperModels.small = { ...original, bytes: 5, sha256 };
+    try {
+      await writeFile(source, 'bad');
+      await expect(models.start('small', source)).rejects.toThrow('ggml-small.bin');
+      await writeFile(source, 'other');
+      await expect(models.start('small', source)).rejects.toThrow('SHA-256');
+      expect(await readdir(user)).toEqual([]);
+      await writeFile(source, 'model');
+      await models.start('small', source);
+      expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'small', received: 5 }));
+      expect((await models.list()).small).toBe('installed');
+      expect(await verifyModel(join(user, 'ggml-small.bin'), whisperModels.small)).toBe(true);
+      await models.remove('small');
+      expect(await verifyModel(source, whisperModels.small)).toBe(true);
+      expect(fetchModel).not.toHaveBeenCalled();
+    } finally {
+      whisperModels.small = original;
+    }
+  });
+
   it('сверяет и размер, и SHA-256', async () => {
     const path = join(user, 'test.bin');
     const data = 'model';
