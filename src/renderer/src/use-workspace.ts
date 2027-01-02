@@ -162,6 +162,17 @@ export function useWorkspace() {
     }, 'Не удалось открыть чат.');
   }
 
+  function rollback(input: import('../../shared/account').Rollback) {
+    if (stream || subagents?.items.length) return;
+    return perform(async () => {
+      const result = await window.amadeus.account(input);
+      const saved = result.data?.imported;
+      if (!saved) return setError(result.message || 'Не удалось откатить обсуждение.');
+      updateSession(saved.id, () => saved);
+      setEditOutcome(undefined);
+    }, 'Не удалось откатить обсуждение.');
+  }
+
   function createSession() {
     if (!workspace) return;
     const { projectId } = workspace.selection;
@@ -275,5 +286,5 @@ export function useWorkspace() {
     }
   }, []);
 
-  return { workspace, busy, error, clearError: () => setError(''), historyError, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, subagents: subagents?.items ?? [], subagentsSessionId: subagents?.sessionId, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
+  return { workspace, busy, error, clearError: () => setError(''), historyError, rollback, pull, downloadAttachment, runningId: stream?.sessionId, stream, stopping, pendingEdit, editOutcome, subagents: subagents?.items ?? [], subagentsSessionId: subagents?.sessionId, decideEdit, load, select, openCopy, changeProject, openProject, createSession, updatePreferences, renameSession, deleteSession, send, stop };
 }

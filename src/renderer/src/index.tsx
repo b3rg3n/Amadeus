@@ -96,7 +96,9 @@ function App() {
   const savedMode = preferences?.mode ?? (lastTurn?.providerId === providerId ? lastTurn.mode : undefined);
   const mode = !project?.path || savedMode === 'web' || savedMode === 'commands' ? 'chat' : savedMode ?? 'agent';
   const draft = session ? drafts.read(session.id) : '';
-  const reloadCloud = useChatSync({ cloudOwner, session, sessionAction: !!sessionAction, draft, cloud, history, attachments, dictation });
+  const [rollback, setRollback] = useState<import('../../shared/account').Rollback>();
+  const rollbackBusy = history.busy || !!history.runningId || history.subagents.some(item => item.status === 'running');
+  const reloadCloud = useChatSync({ cloudOwner, session, sessionAction: !!sessionAction || !!rollback, draft, cloud, history, attachments, dictation });
   const skills = useSkills(state, project?.id);
   const navigation = useSettingsNavigation(state, skills.refreshSkills);
   const { openSettings, openSkillsMarketplace } = navigation;
@@ -151,6 +153,10 @@ function App() {
           <WorkspaceHeader layout={layout} session={session} project={project} history={history}
             agent={mode === 'agent'} billing={!!activeProfile?.billing} activeOwner={activeOwner} providerId={providerId} />
           <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream}
+            onRollback={!session || rollbackBusy ? undefined : (runId, side, count) => setRollback({
+              action: 'rollback', id: session.id, last: session.turns.at(-1)!.runId,
+              runId, side, count, remote: cloud.linked(session),
+            })}
             ready={Boolean(data)} pendingEdit={history.pendingEdit} editOutcome={history.editOutcome}
             onEditDecision={history.decideEdit} onDownloadAttachment={downloadForOwner} />
           <Composer
@@ -173,6 +179,22 @@ function App() {
           return head ? [{ id: head.id, title: s.title }] : [];
         })} project={actionProject} action={projectAction.action}
         busy={history.busy} error={history.error} save={history.changeProject} close={() => setProjectAction(undefined)} />}
+      {rollback && <Dialog id="rollback-dialog" labelledBy="rollback-title" open onCancel={() => setRollback(undefined)}>
+        <div className="session-dialog-form">
+          <h2 id="rollback-title">Откатить обсуждение?</h2>
+          <p>Выбранное сообщение останется. Последующих сообщений будет удалено: {rollback.count}.
+            {rollback.remote ? ' Откат затронет аккаунт и синхронизированные устройства.' : ' Откат только на этом устройстве.'}</p>
+          <p>Выполненные команды и изменения файлов не отменяются. Расходы и общая память сохранятся.</p>
+          <div className="appearance-actions">
+            <button onClick={() => setRollback(undefined)}>Отмена</button>
+            <button className="accent-button" disabled={rollbackBusy || rollback.id !== session?.id} onClick={async () => {
+              setRollback(undefined);
+              await history.rollback(rollback);
+              reloadCloud();
+            }}>Откатить</button>
+          </div>
+        </div>
+      </Dialog>}
       <SessionDialog
         action={sessionAction?.action}
         session={targetSession}

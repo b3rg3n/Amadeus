@@ -1,3 +1,4 @@
+import { followingMessages } from '../../shared/rollback';
 import { Avatar, feedPhoto } from './avatar';
 import { useMemo } from 'react';
 import kurisu from './kurisu.png?inline';
@@ -115,13 +116,22 @@ const TurnTimeline = memo(function TurnTimeline({ turn, reviewing, stream }: { s
   });
 });
 
-export const SessionFeed = memo(function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onEditDecision, onDownloadAttachment }: {
+export const SessionFeed = memo(function SessionFeed({ user, systemName, session, stream, ready, pendingEdit, editOutcome, onRollback, onEditDecision, onDownloadAttachment }: {
   user?: AccountState['user']; systemName: string;
   session?: Session; stream?: AnswerStream; ready: boolean; pendingEdit?: PendingEdit;
   editOutcome?: Extract<ChatEvent, { type: 'editOutcome' }>;
+  onRollback?: (runId: string, side: 'user' | 'assistant', count: number) => void;
   onEditDecision: (edit: PendingEdit, decision: EditDecision['decision']) => Promise<void>;
   onDownloadAttachment?: (sessionId: string, runId: string, mediaId: string) => Promise<string | undefined>;
 }) {
+  const counts = useMemo(() => followingMessages(session?.turns ?? []), [session?.turns]);
+  function rollbackButton(runId: string, side: 'user' | 'assistant') {
+    const count = counts.get(runId)?.[side];
+    if (!count || !onRollback) return null;
+    return <button type="button" className="turn-rollback" onClick={() => onRollback(runId, side, count)}>
+      Откатить до этого сообщения
+    </button>;
+  }
   const author = user ?? { name: systemName };
   const pixels = session?.turns.length ? user?.pixels : undefined;
   const photo = useMemo(() => feedPhoto(pixels), [pixels]);
@@ -155,9 +165,10 @@ export const SessionFeed = memo(function SessionFeed({ user, systemName, session
                     {!!turn.attachments?.length && <AttachmentList files={turn.attachments}
                       onDownload={onDownloadAttachment && session ? (mediaId) => onDownloadAttachment(session.id, turn.runId, mediaId) : undefined} />}
                   </div>
+                  {rollbackButton(turn.runId, 'user')}
                 </div>
               </article>
-              <article className="message turn-row message-assistant" aria-label="Amadeus">
+              {turn.status !== 'prompt' && <article className="message turn-row message-assistant" aria-label="Amadeus">
                 <div className="turn-avatar">
                   <img className="message-mark" src={kurisu} alt="" />
                 </div>
@@ -178,8 +189,9 @@ export const SessionFeed = memo(function SessionFeed({ user, systemName, session
                     {turn.mode === 'agent' && ' Перед повтором проверь журнал: часть действий могла выполниться.'}
                   </p> : turn.error && <p role="alert">{chatErrors[turn.error]}</p>}
                   </div>
+                  {rollbackButton(turn.runId, 'assistant')}
                 </div>
-              </article>
+              </article>}
             </div>
           ))}
         </div>

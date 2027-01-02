@@ -42,6 +42,38 @@ it.each(['offline', '503'])('allows retry after %s on a fresh profile without cr
   expect((await call(login)).signedIn).toBe(true);
 });
 
+it('rolls back a tracked chat only after revision acknowledgement and reconciles another device', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'account-'));
+  const store = new WorkspaceStore(dir, vi.fn());
+  const call = createAccount(true, store);
+  const owner = randomUUID(), id = randomUUID(), syncKey = randomUUID();
+  fetchApi.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: owner, name: 'A', email: 'a@example.org', isAdmin: false }));
+  await call({ action: 'login', email: 'a@example.org', password: 'test-password' });
+  const first = { runId: randomUUID(), prompt: 'Q', answer: 'A', providerId: 'plusvibe' };
+  const last = randomUUID();
+  const copy = { syncKey, title: 'Shared', revision: '3', turns: [first, { ...first, runId: last }] };
+  fetchApi.mockResolvedValueOnce(Response.json(copy));
+  const request = { op: 'pull', owner, id, syncKey, revision: '3' };
+  const chat = (await call({ action: 'data', request })).data!.imported!;
+  const other = new WorkspaceStore(join(dir, 'other'), vi.fn());
+  const device = await other.importChat(copy, { revision: '3' }, owner);
+  const input = { action: 'rollback', id: chat.id, last, runId: first.runId,
+    count: 2, side: 'assistant', remote: { owner, id, revision: '3' } };
+  fetchApi.mockResolvedValueOnce(Response.json(copy)).mockResolvedValueOnce(new Response(null, { status: 409 }));
+  expect((await call(input)).data).toBeUndefined();
+  expect((await store.exportChat(chat.id)).turns).toHaveLength(2);
+  fetchApi.mockResolvedValueOnce(Response.json(copy)).mockResolvedValueOnce(new Response(null, { status: 204, headers: { 'X-Chat-Revision': '4' } }));
+  const result = await call(input);
+  expect(result.sync?.tracked[chat.id]).toBe(first.runId);
+  expect(result.data?.imported?.appliedFeed?.revision).toBe('4');
+  expect(String(fetchApi.mock.calls.at(-1)?.[0])).toContain(`/rollback/3/${first.runId}/assistant`);
+  const pull = { localId: device.id, last, revision: '4' };
+  const short = { ...copy, revision: '4', turns: [first] };
+  await expect(other.importChat(short, pull, owner)).rejects.toThrow();
+  const updated = await other.importChat({ ...short, retiredHead: last }, pull, owner);
+  expect(updated.turns.map(t => t.runId)).toEqual([first.runId]);
+});
+
 it('pulls into one session, rejects an unexpected owner or sync key and resumes auto-upload', async () => {
   dir = mkdtempSync(join(tmpdir(), 'account-'));
   const store = new WorkspaceStore(dir, vi.fn());

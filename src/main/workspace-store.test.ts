@@ -7,6 +7,23 @@ import { LOCAL_PROJECT_ID, startSessionChatSchema } from '../shared/workspace';
 import { WorkspaceStore } from './workspace-store';
 import { decodeBackup, encodeBackup } from './chat-backup';
 
+it('keeps the selected question and files across restart, not the answer or later context', async () => {
+  const s = await completedChat();
+  const ids = { sessionId: s.id, runId: randomUUID() };
+  await store.beginChat({ ...ids, modelId: 'M', prompt: 'discard' });
+  const input = { action: 'rollback' as const, id: s.id,
+    last: ids.runId, runId: s.turns[0].runId, side: 'user' as const, count: 3 };
+  await expect(store.rollback(input)).rejects.toThrow();
+  await store.recordEvent({ ...ids, type: 'done' });
+  await expect(store.rollback({ ...input, count: 2 })).rejects.toThrow();
+  await store.rollback(input);
+  const restarted = new WorkspaceStore(root, checkpointError);
+  expect((await restarted.exportChat(s.id)).turns).toMatchObject([{ outcome: 'prompt', answer: '' }]);
+  const request = await restarted.beginChat({ sessionId: s.id, runId: randomUUID(), prompt: 'continue', modelId: 'M' });
+  expect(request.messages).toMatchObject([{ role: 'user', content: 'Вопрос', attachments: [{ content: 'file-data' }] },
+    { role: 'user', content: 'continue' }]);
+});
+
 async function completedChat() {
   const { id: sessionId } = await store.createSession(LOCAL_PROJECT_ID);
   const ids = { sessionId, runId: randomUUID() };

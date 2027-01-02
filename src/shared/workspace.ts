@@ -71,7 +71,7 @@ export const sessionSchema = z.object({
     usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
     cloudJournal: journalSchema.optional(),
     activity: z.array(chatActivitySchema).optional(),
-    status: z.enum(['running', 'done', 'cancelled', 'error', 'interrupted']),
+    status: z.enum(['prompt', 'running', 'done', 'cancelled', 'error', 'interrupted']),
     error: chatErrorSchema.optional(),
   })),
 });

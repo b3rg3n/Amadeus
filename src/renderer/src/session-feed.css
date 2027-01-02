@@ -222,6 +222,22 @@
   padding: 3px 0;
 }
 
+.chat-turn .turn-rollback {
+  max-width: 100%;
+  padding: 3px 6px;
+  font-size: var(--text-sm);
+  white-space: normal;
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+}
+
+@media (hover: hover) {
+  .turn-row:not(:hover):not(:focus-within) .turn-rollback {
+    opacity: 0;
+  }
+}
+
 .activity-log time {
   flex: none;
   font-variant-numeric: tabular-nums;

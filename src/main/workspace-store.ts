@@ -1,6 +1,10 @@
 import { restoreCandidate } from './chat-backup';
 import { summarizeAgent } from '../shared/agent-journal';
 import { requestHistory } from '../shared/history';
+import { followingMessages, questionOnly } from '../shared/rollback';
+import type { Rollback } from '../shared/account';
+import type { Snapshot } from '../shared/account-data';
+
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -13,7 +17,13 @@ import {
   type Project, type Selection, type Session, type StartSessionChat, type UpdatePreferences, type Workspace,
 } from '../shared/workspace';
 
-type Outcome = import('../shared/account-data').Snapshot['turns'][number]['outcome'];
+function matches(t: Session['turns'][number], other?: Snapshot['turns'][number]) {
+  return other && outcomeOf(t) === (other.outcome ?? undefined) && t.runId === other.runId && t.prompt === other.prompt &&
+    (outcomeOf(t) === 'empty' ? '' : t.answer) === other.answer && (t.providerId ?? PLUSVIBE_PROFILE.id) === other.providerId &&
+    t.modelId === (other.modelId ?? undefined);
+}
+
+type Outcome = Snapshot['turns'][number]['outcome'];
 function outcomeOf(turn: Session['turns'][number]): Outcome {
   if (turn.status === 'running') return 'pending';
   if (turn.status === 'done') return turn.answer.trim() ? undefined : 'empty';
@@ -25,7 +35,7 @@ function outcomeOf(turn: Session['turns'][number]): Outcome {
 }
 function restoreOutcome(value: Outcome) {
   if (!value || value === 'empty') return { status: 'done' };
-  if (value === 'cancelled' || value === 'interrupted') return { status: value };
+  if (value === 'prompt' || value === 'cancelled' || value === 'interrupted') return { status: value };
   if (value === 'pending') throw new Error('Generation pending');
   return { status: 'error', error: value === 'error' ? undefined : value };
 }
@@ -140,6 +150,29 @@ export class WorkspaceStore {
     return this.enqueue(() => this.getSession(id).turns.map(({ runId, prompt, answer }) => ({ runId, prompt, answer })));
   }
 
+  rollback(input: Rollback, copy?: Snapshot, commit?: () => Promise<string>) {
+    return this.enqueue(async () => {
+      const local = this.getSession(input.id);
+      const index = local.turns.findIndex(t => t.runId === input.runId);
+      const target = local.turns[index];
+      if (!target || local.turns.at(-1)?.runId !== input.last ||
+          local.turns.some(t => t.status === 'running') || this.unsaved.has(input.id) ||
+          (target.status === 'prompt' && input.side === 'assistant') ||
+          followingMessages(local.turns).get(input.runId)?.[input.side] !== input.count) throw new Error('History changed');
+      if (input.remote) {
+        if (!commit || !copy || copy.revision !== input.remote.revision || copy.syncKey !== (local.syncKey ?? local.id) ||
+            (local.cacheOwner && local.cacheOwner !== input.remote.owner) || local.turns.length !== copy.turns.length ||
+            local.turns.some((t, i) => !matches(t, copy.turns[i]))) throw new Error('Cloud mismatch');
+      } else if (local.cacheOwner || local.syncKey || local.appliedFeed) throw new Error('Cloud required');
+      const turns = local.turns.slice(0, index + 1);
+      if (input.side === 'user') turns[index] = questionOnly(target);
+      const next = sessionSchema.parse({ ...local, turns, updatedAt: new Date().toISOString() });
+      if (commit && input.remote) next.appliedFeed = { owner: input.remote.owner, revision: await commit() };
+      await this.saveSession(next);
+      return structuredClone(next);
+    });
+  }
+
   exportChat(id: string, expectedUpdate?: string) {
     return this.enqueue(() => {
       const session = this.getSession(id);
@@ -208,18 +241,27 @@ export class WorkspaceStore {
       if (pull?.localId) {
         const local = this.getSession(pull.localId);
         if (local.cacheOwner && local.cacheOwner !== cacheOwner) throw new Error("Account changed");
-        const done = local.turns;
-        if ((local.syncKey ?? local.id) !== copy.syncKey || !pull.last || done.at(-1)?.runId !== pull.last ||
-            local.turns.some(t => t.status === 'running') || done.some((t, i) => {
-              const other = copy.turns[i];
-              return !other || outcomeOf(t) !== (other.outcome ?? undefined) || t.runId !== other.runId || t.prompt !== other.prompt || t.answer !== other.answer ||
-                (t.providerId ?? PLUSVIBE_PROFILE.id) !== other.providerId || t.modelId !== (other.modelId ?? undefined);
-            })) throw new Error('History mismatch');
+        if ((local.syncKey ?? local.id) !== copy.syncKey || !pull.last || local.turns.at(-1)?.runId !== pull.last ||
+            local.turns.some(t => t.status === 'running')) throw new Error('History mismatch');
+        // A shorter/divergent snapshot alone is not proof of a rollback.
+        const done = local.turns.slice();
+        for (let i = 0; i < done.length; i++) {
+          const other = copy.turns[i];
+          if (matches(done[i], other)) continue;
+          if (!copy.revision || copy.revision !== pull.revision) throw new Error('Stale revision');
+          if (other?.outcome === 'prompt' && matches(questionOnly(done[i]), other)) {
+            done[i] = questionOnly(done[i]);
+            continue;
+          }
+          if (!i || copy.retiredHead !== pull.last) throw new Error('History mismatch');
+          done.length = i;
+          break;
+        }
         const extra = copy.turns.slice(done.length);
         // Reconcile remote placeholders without discarding downloaded or local files.
         const journals = new Map(copy.turns.map(t => [t.runId, t.journal]));
         const remoteFiles = new Map(copy.turns.map(t => [t.runId, toCloudAttachments(t.attachments) ?? []]));
-        const existing = local.turns.map(turn => {
+        const existing = done.map(turn => {
           const remote = remoteFiles.get(turn.runId);
           if (!remote) return turn;
           const kept = turn.attachments?.filter(a => a.type !== 'cloud') ?? [];
@@ -229,7 +271,7 @@ export class WorkspaceStore {
         });
         const ids = new Set(local.turns.map(t => t.runId));
         if (extra.some(t => ids.has(t.runId))) throw new Error('Duplicate run');
-        const merged = sessionSchema.parse({ ...local, appliedFeed, updatedAt: extra.length ? new Date().toISOString() : local.updatedAt, turns: [
+        const merged = sessionSchema.parse({ ...local, appliedFeed, updatedAt: extra.length || done.length !== local.turns.length || done.some((t, i) => t !== local.turns[i]) ? new Date().toISOString() : local.updatedAt, turns: [
           ...existing, ...extra.map(({ runId, prompt, answer, providerId, modelId, outcome, attachments, journal: cloudJournal }) => ({
           cloudJournal,
             runId, prompt, answer, providerId, modelId: modelId ?? undefined,
@@ -352,9 +394,10 @@ export class WorkspaceStore {
       const messages: ChatMessage[] = [];
       const providerId = input.providerId ?? PLUSVIBE_PROFILE.id;
       for (const turn of requestHistory(session.turns, providerId, sharedHistory, fullHistory).history) {
-        if (turn.answer) {
+        if (turn.answer || turn.status === 'prompt') {
           const attachments = turn.attachments?.filter(file => file.type !== 'text' || !file.localId);
-          messages.push({ role: 'user', content: turn.prompt.trim() || attachments?.length ? turn.prompt : '[Вложение недоступно]', attachments }, { role: 'assistant', content: turn.answer });
+          messages.push({ role: 'user', content: turn.prompt.trim() || attachments?.length ? turn.prompt : '[Вложение недоступно]', attachments });
+            if (turn.answer) messages.push({ role: 'assistant', content: turn.answer });
         }
       }
       messages.push({ role: 'user', content: input.prompt, attachments: input.attachments });

@@ -38,7 +38,7 @@ const avatarRoute = '/media/avatar';
 const pair = z.object({ access_token: z.string().min(1), refresh_token: z.string().length(43), expires_in: z.number() });
 
 export function createAccount(production = app.isPackaged || process.env.AMADEUS_API_ENV === 'production',
-  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds' | 'pullPrefix'>>,
+  workspace?: Pick<WorkspaceStore, 'exportChat' | 'importChat'> & Partial<Pick<WorkspaceStore, 'hydrateAttachment' | 'recordAttachmentIds' | 'pullPrefix' | 'rollback'>>,
   confirmCopy?: (service: CloudService, email: string, origin: string, replace?: { id: string; name: string }) => Promise<string | undefined>,
   restore?: (service: CloudService, email: string, key: string) => Promise<boolean>,
   onTransfer?: (update: import('../shared/account').ChatTransfer) => void) {
@@ -278,7 +278,7 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
         const digest = hash.digest('hex');
         const query = prefix.length ? `?offset=${prefix.length}&digest=${digest}` : '';
         if (owner !== input.owner || sync !== source) throw new Notice('Аккаунт изменился.');
-        const response = await authorized(`/sessions/${input.id}/snapshot${query}`);
+        const response = await authorized(`/sessions/${input.id}/snapshot${query}${last && prefix.length ? `&previous=${last}` : ''}`);
         let data: unknown = response;
         // Old servers and mismatched prefixes return an ordinary full snapshot.
         if (response && typeof response === 'object' && 'prefix' in response) {
@@ -469,6 +469,29 @@ export function createAccount(production = app.isPackaged || process.env.AMADEUS
     if (!parsed.success) return state('Проверь заполнение полей.');
     const { action, ...values } = parsed.data;
     try {
+      if (parsed.data.action === 'rollback') {
+        const request = parsed.data;
+        const { remote, id, runId, side } = request;
+        if (!workspace?.rollback) return state('Хранилище недоступно.');
+        const tracked = sync?.tracked[id];
+        if (sync?.blocked(id) || (tracked && !remote) || (existsSync(file) && !owner))
+          return state('Сначала синхронизируй чат и обнови список обсуждений.');
+        const source = sync;
+        if (remote && (!source?.enabled || remote.owner !== owner || tracked !== request.last))
+          return state('Проверь аккаунт и синхронизацию чата.');
+        const copy = remote && snapshot.parse(await authorized(`/sessions/${remote.id}/snapshot`));
+        try {
+          const imported = await workspace.rollback(request, copy, remote && copy && (async () => {
+            const path = `/sessions/sync/${copy.syncKey}/rollback/${remote.revision}/${runId}/${side}`;
+            return z.string().regex(/^[1-9]\d{0,18}$/).parse(await authorized(path, {}, 'PUT'));
+          }));
+          if (copy) source?.track(id, { turns: copy.turns.slice(0, imported.turns.length) });
+          return { ...state(), data: { imported } };
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 401) throw error;
+          return state('Откат не подтверждён. Обнови чат, проверь синхронизацию и версию Amadeus API.');
+        }
+      }
       if (action === 'forget') {
         forget();
         return state('Сессия удалена только с устройства.');

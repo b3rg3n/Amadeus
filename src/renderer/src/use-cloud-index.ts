@@ -124,7 +124,8 @@ export function useCloudIndex(owner: string | undefined, sessions: Session[], si
     if (s.turns.at(-1)?.status === 'running') return { waiting: true, generating: true, label: 'Ответ ещё формируется. Сверим историю после завершения.' };
     if (head.lastRunId && s.turns.at(-1)?.runId === head.lastRunId) return { label: 'Последний запуск совпадает с облаком.' };
     if (failed) return { error: true, label: 'Не удалось сверить историю с облаком. Проверь подключение.' };
-    if (s.turns.some(t => t.runId === head.lastRunId)) return { error: true, label: 'Локальная история новее, отправки в очереди нет. Нажми ⋯ → Сохранить в облаке.' };
+    if (s.turns.some(t => t.runId === head.lastRunId) && current.tracked[s.id] !== s.turns.at(-1)?.runId)
+      return { error: true, label: 'Локальная история новее, отправки в очереди нет. Нажми ⋯ → Сохранить в облаке.' };
     return { waiting: true, label: 'При открытии проверить продолжение в облаке', head };
   }
   const blocked = (s: Session) => !!current?.issues[s.id] || !!removed(s);

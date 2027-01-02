@@ -15,7 +15,14 @@ export const historyPreview = historyRequest.omit({ messages: true, historyScope
   action: z.literal('history-preview'), batches: z.array(historyRequest.shape.messages), reset: z.boolean().optional(),
 });
 export const wallpaper = z.string().max(800000).regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/);
+export const rollbackCommand = z.object({
+  action: z.literal('rollback'), id: z.uuid(), last: z.uuid(),
+  runId: z.uuid(), side: z.enum(['user', 'assistant']), count: z.int().positive(),
+  remote: z.object({ owner: z.uuid(), id: z.uuid(), revision: z.string().regex(/^[1-9]\d{0,18}$/) }).optional(),
+});
+export type Rollback = z.infer<typeof rollbackCommand>;
 export const command = z.discriminatedUnion('action', [
+  rollbackCommand,
   z.object({ action: z.literal('appearance'), owner: z.uuid(), value: cloudAppearance.optional() }),
   z.object({ action: z.literal('wallpaper'), owner: z.uuid(), jpeg: wallpaper.nullable().optional() }),
   historyRequest, historyPreview, summaryRequest, summaryPreview,

@@ -82,12 +82,13 @@ const write = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('providers'), body: provider }),
 ]);
 export const snapshot = z.object({
+  retiredHead: id.nullish(),
   revision: z.string().regex(/^[1-9]\d{0,18}$/).optional(), updatedAt: z.iso.datetime().optional(),
   syncKey: id, title: required(120),
   turns: z.array(z.object({
     runId: id, providerId: z.union([id, z.literal('plusvibe')]), modelId: z.string().max(1024).nullish(),
     prompt: z.string().max(524288), answer: z.string().max(524288),
-    outcome: z.enum(['pending','empty','interrupted','cancelled','error','balance','network','quota','timeout','rate-limited','context-limit','agent-limit']).nullish(),
+    outcome: z.enum(['prompt','pending','empty','interrupted','cancelled','error','balance','network','quota','timeout','rate-limited','context-limit','agent-limit']).nullish(),
     journal: journalSchema.optional(),
     attachments: z.array(syncAttachmentSchema).max(20).optional(),
   }).refine(t => !!t.outcome || !!t.answer.trim())).min(1).max(2000)

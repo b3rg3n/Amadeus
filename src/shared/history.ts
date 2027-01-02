@@ -49,5 +49,5 @@ export function turnProvider(turn: Turn) {
 
 export function historyTurns(turns: Turn[], providerId: string, shared = false) {
   return turns.filter(turn => (shared === true || turnProvider(turn) === providerId) &&
-    (turn.answer || turn.status === 'running'));
+    (turn.answer || turn.status === 'prompt' || turn.status === 'running'));
 }
