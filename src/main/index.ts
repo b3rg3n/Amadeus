@@ -44,7 +44,10 @@ import { registerChatIpc } from './chat-ipc';
 import { registerUpdates } from './app-updates';
 import { createLifecycle, registerLifecycle } from './app-lifecycle';
 
+import { includeSystemRoots } from './system-roots';
+
 if (!app.requestSingleInstanceLock()) app.exit(0);
+includeSystemRoots();
 
 app.whenReady().then(async () => {
   const settings = new SettingsStore(app.getPath('userData'));
