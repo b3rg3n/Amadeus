@@ -2,7 +2,7 @@
   width: min(760px, calc(100% - 32px));
 }
 
-.settings-header, .settings-provider-controls {
+.settings-header {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -62,14 +62,4 @@
 @container (max-width: 510px) {
   .api-key-row { grid-template-columns: 1fr 1fr; }
   .api-key-row :is(h3, input) { grid-column: 1 / -1; }
-}
-
-.settings-provider-controls {
-  flex-wrap: wrap;
-  margin: 8px 0;
-}
-
-.settings-provider-controls select {
-  flex: 1 1 160px;
-  min-width: 0;
 }

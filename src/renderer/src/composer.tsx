@@ -37,6 +37,9 @@ interface ComposerProps {
   smartOwner?: string;
   openMemory(id: string): void;
   mode: 'chat' | 'agent' | 'plan';
+  connections: ConnectionProfile[];
+  selectProvider(row: ConnectionProfile): Promise<void>;
+  providerError: string;
   activeProfile?: ConnectionProfile;
   providerSwitching: boolean;
   model: ReturnType<typeof useChatModel>;
@@ -50,7 +53,7 @@ interface ComposerProps {
 
 export function Composer({
   composerDockRef, messageInput, history, attachments, drafts, dictation, draft, project, session,
-  activeOwner, smartOwner, openMemory, mode, activeProfile, providerSwitching, model,
+  activeOwner, smartOwner, openMemory, mode, connections, selectProvider, providerError, activeProfile, providerSwitching, model,
   skills: { skillsSnapshot, setSkillsSnapshot, setSkillsError, toggleProjectRules },
   openSkillsMarketplace, searchSettings, settings, apiDisabled, saveSettings
 }: ComposerProps) {
@@ -223,8 +226,12 @@ export function Composer({
               title={projectModeUnavailable || undefined} onClick={() => switchMode('agent')}>Агент</button>}
           </div>
           <div className="composer-controls">
-          {activeProfile ? <ModelPicker
-            key={`${providerId}:${modelRefresh}`}
+          <ModelPicker
+            connections={connections}
+            selectProvider={selectProvider}
+            providerError={providerError}
+            switching={providerSwitching}
+            revision={modelRefresh}
             profile={activeProfile}
             selectedId={modelId}
             favorites={favorites}
@@ -233,8 +240,8 @@ export function Composer({
               if (session) history.updatePreferences(session.id, providerId, { modelId: id });
             }}
             onCatalogChange={setCatalog}
-            disabled={!providerId || !session || Boolean(history.runningId) || providerSwitching}
-          /> : <span className="composer-no-provider">{providerSwitching ? 'Загрузка API…' : 'Выберите подключение в настройках'}</span>}
+            disabled={!session || apiDisabled}
+          />
           <ComposerSkillsPopover
             snapshot={skillsSnapshot}
             pinnedIds={effectivePinnedSkills}

@@ -3,7 +3,20 @@
   min-width: 0;
 }
 
-.model-picker:has(.model-picker-controls > .model-star) { flex-basis: 252px; }
+.model-provider-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 4px;
+}
+.model-provider-row button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  height: 30px;
+}
+.model-provider-row select { text-overflow: ellipsis; }
+
 .model-picker-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

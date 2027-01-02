@@ -61,21 +61,7 @@ export function ApiSettings({ state, api, apiDisabled, owner, active }: ApiSetti
   return (
     <section id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" hidden={!active}>
       <div className="settings-api-card">
-        <h3>Активное подключение</h3>
-        <div className="settings-provider-controls">
-          <select aria-label="Провайдер API" value={providerId} disabled={apiDisabled} onChange={(event) => {
-            const id = event.currentTarget.value;
-            const row = connections.find(item => item.id === id);
-            if (row) void selectProvider(row);
-          }}>
-            {!activeProfile && <option value="" disabled>Выберите подключение</option>}
-            {connections.map(row => row.id && <option key={row.slot} value={row.id} disabled={row.unavailable}>{row.name}</option>)}
-          </select>
-          <button type="button" disabled={!modelCatalog || apiDisabled} onClick={() => {
-            setCatalog(undefined);
-            setModelRefresh((revision) => revision + 1);
-          }}>Обновить модели</button>
-        </div>
+        <h3>{activeProfile?.name ?? 'Выберите провайдера в меню модели чата'}</h3>
         <p role="status">{providerSwitching ? 'Переключаем провайдера…' : !modelCatalog ? 'Загружаем модели…'
           : modelCatalog.ok ? `Моделей в списке: ${modelCatalog.models.length}`
           : modelCatalog.reason === 'no-key' ? 'Добавьте API-ключ для загрузки моделей.' : 'Не удалось загрузить список моделей.'}</p>

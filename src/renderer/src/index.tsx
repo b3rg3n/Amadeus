@@ -165,7 +165,7 @@ function App() {
             composerDockRef={layout.composerDockRef} messageInput={messageInput} history={history}
             attachments={attachments} drafts={drafts} dictation={dictation} draft={draft} project={project} session={session}
             activeOwner={activeOwner} smartOwner={smartOwner} openMemory={id => setProjectAction({ id, action: 'memory' })}
-            mode={mode} activeProfile={activeProfile} providerSwitching={providerSwitching} model={model}
+            mode={mode} connections={connections} selectProvider={api.selectProvider} providerError={api.providerError} activeProfile={activeProfile} providerSwitching={providerSwitching} model={model}
             skills={skills}
             openSkillsMarketplace={openSkillsMarketplace} searchSettings={searchSettings} settings={settings}
             apiDisabled={apiDisabled} saveSettings={saveSettings}
