@@ -58,6 +58,10 @@ function completionChunk(data: import('openai/resources/chat/completions').ChatC
   return { ...data, choices };
 }
 
+// Some gateways send valid SSE containing already lossy token strings. Keep the
+// workaround local to this chat, endpoint and model, never replay a paid request.
+const damagedStreams = new Set<string>();
+
 export async function* streamOpenAIChat(
   apiKey: string | null,
   request: ModelRequest,
@@ -70,7 +74,11 @@ export async function* streamOpenAIChat(
   const { modelId, messages, sessionId, runId } = request;
   const systemPrompt = [request.accountPrompt, request.skillsPrompt, request.subagentPrompt].filter((part) => Boolean(part?.trim())).join('\n\n');
   const client = createOpenAIClient(baseURL, apiKey, timeoutSeconds * 1000, fetchRequest, sessionId);
-  const { wholeResponse, ...options } = request.options ?? {};
+  const { wholeResponse: configured, ...options } = request.options ?? {};
+  const streamKey = JSON.stringify([sessionId, baseURL, modelId]);
+  const automatic = configured === undefined && damagedStreams.has(streamKey);
+  const wholeResponse = configured ?? automatic;
+  if (automatic) damagedStreams.delete(streamKey); // Restore streaming if the endpoint rejects this format.
   const { stream_options, ...search } = round?.serverSearch?.configure(round.tools, round.searchLimits) ?? {};
   const body: import('openai/resources/chat/completions').ChatCompletionCreateParamsNonStreaming = {
     ...options,
@@ -89,7 +97,8 @@ export async function* streamOpenAIChat(
   const warning = request.adapter?.warning?.(response.headers);
   if (warning) yield { type: 'toolWarning', text: warning };
 
-  let warnedEncoding = false;
+  let previousReplacement = false;
+  let damaged = false;
   let finishReason: string | null = null;
   let content = '';
   const calls = new Map<number, ChatCompletionMessageFunctionToolCall>();
@@ -99,10 +108,14 @@ export async function* streamOpenAIChat(
     if (notice) yield { type: 'toolWarning', text: notice };
     const choice = chunk.choices?.find((item) => item.index === 0);
     if (typeof choice?.delta?.content === 'string' && choice.delta.content) {
-      if (!wholeResponse && !warnedEncoding && choice.delta.content.includes('\uFFFD')) {
-        warnedEncoding = true;
-        yield { type: 'toolWarning', text: 'В ответе есть символ �. Если текст повреждён, включите «Получать ответ целиком» в дополнительных настройках модели.' };
+      const delta = choice.delta.content;
+      if (!damaged && (delta.includes('��') || (previousReplacement && delta.startsWith('�')))) {
+        damaged = true;
+        yield { type: 'toolWarning', text: !wholeResponse && configured === undefined
+          ? 'В потоке модели обнаружено «��». Следующий ответ этой модели в чате запросим целиком, без повтора текущего запроса.'
+          : 'В тексте модели обнаружено «��». Проверьте ответ: часть текста может быть повреждена.' };
       }
+      previousReplacement = delta.endsWith('�');
       if (round) content += choice.delta.content;
       yield { sessionId, runId, type: 'text', text: choice.delta.content };
     }
@@ -128,6 +141,13 @@ export async function* streamOpenAIChat(
       const cached = usage.prompt_tokens_details?.cached_tokens;
       const details = typeof cached === 'number' && Number.isSafeInteger(cached) && cached >= 0 && cached <= usage.prompt_tokens ? { cachedTokens: cached } : {};
       yield { sessionId, runId, type: 'usage', ...details, inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens };
+    }
+  }
+  if (automatic || (damaged && !wholeResponse && configured === undefined)) {
+    damagedStreams.add(streamKey);
+    if (damagedStreams.size > 128) {
+      const oldest = damagedStreams.values().next().value;
+      if (oldest !== undefined) damagedStreams.delete(oldest);
     }
   }
   if (finishReason === 'length') throw new GenerationStopped('output-limit');

@@ -225,7 +225,10 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
             ].filter(Boolean).join('\n\n') || undefined,
             skillsPrompt: skillsContext.systemBlock || undefined,
           };
-          chat.start({ ...modelRequest, readLocal }, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? { enabled: true, team, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start({ ...modelRequest, readLocal }, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? {
+            enabled: true, team, fastModel,
+            wholeResponse: (provider, model) => settings().generation?.[generationKey(provider ?? providerId, model)]?.wholeResponse,
+          } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               if (go) return;
               void nameSession(key).catch(notifyHistoryError);

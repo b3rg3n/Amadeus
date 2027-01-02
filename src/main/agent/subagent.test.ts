@@ -48,7 +48,9 @@ describe('subagents', () => {
       edits: new EditReview(() => {}, () => {}, (_ids, _n, fn) => fn(signal)),
       team: { assignments: { general: { provider: 'p', model: 'a', fallbackModel: 'b' } }, resolve: async () => fixtureConnection },
       emit: () => {}, activity: () => {},
+      wholeResponse: (provider, model) => provider === 'p' && model === 'a',
       stream: (key, req, sig, _, url, round) => {
+        expect(req.options?.wholeResponse).toBe(req.modelId === 'a');
         models.push(req.modelId);
         if (req.modelId === 'a') throw new Error('HTTP 503');
         return streamOpenAIChat(key, req, sig, async () => sse({ delta: { content: 'OK' }, finish_reason: 'stop' }), url, round);

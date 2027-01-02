@@ -76,6 +76,7 @@ export interface SubagentDependencies {
   parentIds: RunIdentity;
   modelId: string;
   fastModel?: string;
+  wholeResponse?: (provider: string | undefined, model: string) => boolean | undefined;
   key: string | null;
   baseURL: string;
   limits?: RunLimits;
@@ -354,6 +355,7 @@ export async function executeSubagent(
     runId: childIds.runId,
     adapter: route?.adapter,
     modelId: chosenModel,
+    options: { wholeResponse: deps.wholeResponse?.(target?.provider, chosenModel) },
     skillsPrompt: deps.rulesSource?.prompt,
     accountPrompt: `${ROLE_PROMPTS[input.role]}${skillBlock}`,
     messages: [{ role: 'user', content: childUserContent }],

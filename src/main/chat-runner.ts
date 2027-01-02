@@ -22,7 +22,7 @@ type ChatConnection = {
   searchLimits?: SearchLimits;
   limits?: import('../shared/run-limits').RunLimits;
   generation?: GenerationAdapter;
-  subagents?: { enabled: boolean; team?: Team; fastModel?: string };
+  subagents?: { enabled: boolean; team?: Team; fastModel?: string; wholeResponse?: (provider: string | undefined, model: string) => boolean | undefined };
   baseURL: string;
   key: string | null | undefined;
 };
@@ -122,6 +122,7 @@ export class ChatRunner {
             parentIds: run.ids,
             modelId: request.modelId,
             fastModel: connection.subagents?.fastModel,
+            wholeResponse: connection.subagents?.wholeResponse,
             key: activeKey,
             baseURL: connection.baseURL,
             limits: connection.limits,

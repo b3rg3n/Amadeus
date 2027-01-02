@@ -39,6 +39,32 @@ it.each([false, true])('не передаёт тело ошибки в собы�
 
 const fixtureConnection = { baseURL: fixtureProfile.baseURL, generation: plusVibeGeneration, key: 'private-key' };
 
+it('при повреждении между токенами меняет транспорт только для следующих раундов этой модели и чата', async () => {
+  const modes: boolean[] = [];
+  const fetchRequest: typeof fetch = async (_, init) => {
+    const { stream } = JSON.parse(String(init?.body));
+    modes.push(stream);
+    if (!stream) return Response.json({ choices: [{ index: 0, message: { content: 'память 🧠' }, finish_reason: 'stop' }] });
+    const chunks = ['в �', '�амять'].map((content, i) => 'data: ' + JSON.stringify({
+      choices: [{ index: 0, delta: { content }, finish_reason: i ? 'stop' : null }],
+    }));
+    return new Response([...chunks, 'data: [DONE]', ''].join('\n\n'), { headers: { 'content-type': 'text/event-stream' } });
+  };
+  async function run(sessionId: string, modelId: string) {
+    const events = [];
+    for await (const event of streamOpenAIChat(null, {
+      sessionId, modelId, runId: 'round', messages: [],
+    }, new AbortController().signal, fetchRequest, fixtureProfile.baseURL, { messages: [], tools: [] })) events.push(event);
+    return events;
+  }
+  expect(await run('first', 'one')).toMatchObject([{ text: 'в �' }, { type: 'toolWarning' }, { text: '�амять' }]);
+  await run('second', 'one');
+  await run('first', 'two');
+  expect(await run('first', 'one')).toMatchObject([{ text: 'память 🧠' }]);
+  await run('first', 'one');
+  expect(modes).toEqual([true, true, true, false, false]);
+});
+
 it.each([false, true])('сохраняет кириллицу при разрыве каждого байта, ответ целиком: %s', async wholeResponse => {
   const content = 'В канализацию попадают стиральные порошки 🧼';
   const choice = { index: 0, finish_reason: 'stop', [wholeResponse ? 'message' : 'delta']: { content } };
