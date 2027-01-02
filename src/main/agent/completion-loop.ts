@@ -125,18 +125,37 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
           while (end < event.calls.length && event.calls[end].function.name === 'run_subagent') end++;
           const batch = event.calls.slice(i, end);
           const results: { call: typeof batch[number]; content: string; durationMs: number }[] = new Array(batch.length);
-          let cursor = 0;
-          const worker = async () => {
-            while (cursor < batch.length) {
-              signal.throwIfAborted();
-              const idx = cursor++;
-              const call = batch[idx];
-              const started = performance.now();
-              const content = await executeTool(ctx, call);
-              results[idx] = { call, content, durationMs: Math.round(performance.now() - started) };
+          const runCall = async (idx: number) => {
+            signal.throwIfAborted();
+            const call = batch[idx];
+            const started = performance.now();
+            const content = await executeTool(ctx, call);
+            results[idx] = { call, content, durationMs: Math.round(performance.now() - started) };
+          };
+          // coder и executor меняют рабочую копию: запускаем их по одному и отдельно от читателей.
+          const isWriter = (call: typeof batch[number]) => {
+            try {
+              const args: unknown = JSON.parse(call.function.arguments);
+              const parsed = args && typeof args === 'object' ? (args as { role?: unknown; session_id?: unknown }) : {};
+              // Продолжение существующей сессии тоже пишущее: его нельзя вести параллельно с другими вызовами.
+              return parsed.role === 'coder' || parsed.role === 'executor' || parsed.session_id !== undefined;
+            } catch {
+              return true;
             }
           };
-          await Promise.all(Array.from({ length: run.team ? 1 : Math.min(MAX_PARALLEL_SUBAGENTS, batch.length) }, worker));
+          const width = run.team ? 3 : MAX_PARALLEL_SUBAGENTS;
+          for (let groupStart = 0; groupStart < batch.length; ) {
+            const writer = isWriter(batch[groupStart]);
+            let groupEnd = groupStart + 1;
+            while (!writer && groupEnd < batch.length && !isWriter(batch[groupEnd])) groupEnd++;
+            const indexes = Array.from({ length: groupEnd - groupStart }, (_, k) => groupStart + k);
+            let cursor = 0;
+            const worker = async () => {
+              while (cursor < indexes.length) await runCall(indexes[cursor++]);
+            };
+            await Promise.all(Array.from({ length: Math.min(width, indexes.length) }, worker));
+            groupStart = groupEnd;
+          }
           signal.throwIfAborted();
           for (const item of results) {
             const result = JSON.parse(item.content);
