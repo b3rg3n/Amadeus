@@ -1,4 +1,4 @@
-import { DICTATION_SECONDS, DICTATION_SAMPLE_RATE as rate } from '../../shared/dictation';
+import { DICTATION_SECONDS, DICTATION_SAMPLE_RATE as rate, WAV_HEADER_BYTES } from '../../shared/dictation';
 import { encodeWav } from './dictation-audio';
 
 // Keep the microphone open across Whisper calls. Prefer a pause near the split.
@@ -43,11 +43,25 @@ export class SpeechBuffer {
     return result;
   }
 
-  flush() {
+  private completed: ArrayBuffer[] = [];
+
+  private snapshot() {
     if (!this.used) return;
     const data = this.samples.subarray(0, this.used);
-    this.used = this.quiet = 0;
     return encodeWav({ length: data.length, numberOfChannels: 1, getChannelData: () => data });
+  }
+
+  preview() {
+    if (!this.paused) return [];
+    const tail = this.snapshot();
+    return tail ? [...this.completed, tail] : [...this.completed];
+  }
+
+  flush() {
+    const audio = this.snapshot();
+    this.used = this.quiet = 0;
+    if (audio) this.completed.push(audio);
+    return audio;
   }
 }
 
@@ -65,9 +79,43 @@ export function captureSpeech(stream: MediaStream, transcribe: (wav: ArrayBuffer
       failed = true;
     }).finally(() => { queued--; });
   }
+  let playback: AudioBufferSourceNode | undefined;
+  function stopPreview() {
+    if (!playback) return;
+    playback.onended = null;
+    playback.stop();
+    playback.disconnect();
+    playback = undefined;
+  }
+  function playPreview(done: () => void) {
+    stopPreview();
+    const chunks = buffer.preview();
+    let index = 0;
+    function next() {
+      const chunk = chunks[index++];
+      if (closed || !chunk) return done();
+      const samples = new Int16Array(chunk, WAV_HEADER_BYTES);
+      const audio = context.createBuffer(1, samples.length, rate);
+      const channel = audio.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+      const source = context.createBufferSource();
+      source.buffer = audio;
+      source.connect(context.destination);
+      source.onended = () => {
+        source.disconnect();
+        if (playback !== source) return;
+        playback = undefined;
+        next();
+      };
+      playback = source;
+      source.start();
+    }
+    next();
+  }
   function close(message = '', discard = false) {
     if (closed) return;
     closed = true;
+    stopPreview();
     stream.getTracks().forEach(track => track.stop());
     void context.close().catch(() => {});
     if (discard) return;
@@ -101,8 +149,11 @@ export function captureSpeech(stream: MediaStream, transcribe: (wav: ArrayBuffer
       stop: () => close(),
       discard: () => close('', true),
       status: () => buffer.status(),
+      playPreview,
+      stopPreview,
       togglePause() {
         if (closed) return;
+        stopPreview();
         const paused = buffer.togglePause();
         stream.getAudioTracks().forEach(track => { track.enabled = !paused; });
       },

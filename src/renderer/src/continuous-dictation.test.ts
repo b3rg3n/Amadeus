@@ -14,6 +14,23 @@ it('делит шесть минут непрерывного звука без 
   expect(buffer.flush()).toBeUndefined();
 });
 
+it('прослушивание на паузе включает прошлый фрагмент и не забирает хвост у Whisper', () => {
+  const buffer = new SpeechBuffer();
+  buffer.push(new Float32Array([0.1]));
+  const first = buffer.flush();
+  buffer.push(new Float32Array([0.2]));
+  expect(buffer.preview()).toEqual([]);
+  buffer.togglePause();
+  const preview = buffer.preview();
+  expect(preview[0]).toBe(first);
+  expect(new Int16Array(preview[1], WAV_HEADER_BYTES)).toEqual(Int16Array.of(6553));
+  buffer.push(new Float32Array([0.9]));
+  buffer.togglePause();
+  buffer.push(new Float32Array([0.3]));
+  buffer.togglePause();
+  expect(new Int16Array(buffer.flush()!, WAV_HEADER_BYTES)).toEqual(Int16Array.of(6553, 9830));
+});
+
 it('выбирает паузу и сохраняет хвост при ручной остановке', () => {
   const buffer = new SpeechBuffer();
   const silence = new Float32Array(1024);

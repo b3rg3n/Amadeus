@@ -7,6 +7,15 @@ function wav(signal: (t: number) => number) {
   return encodeWav({ length: samples.length, numberOfChannels: 1, getChannelData: () => samples });
 }
 
+it('повышение чувствительности позволяет распознать более тихую речь', () => {
+  const pulse = (volume: number) => wav(t => t > 0.3 && t < 0.6 ? volume * Math.sin(2 * Math.PI * 250 * t) : 0);
+  expect(hasSpeech(pulse(0.003), 'high')).toBe(true);
+  expect(hasSpeech(pulse(0.003))).toBe(false);
+  expect(hasSpeech(pulse(0.005))).toBe(true);
+  expect(hasSpeech(pulse(0.005), 'low')).toBe(false);
+  expect(hasSpeech(pulse(0), 'high')).toBe(false);
+});
+
 it('пропускает тишину, гул и короткий щелчок', () => {
   expect(hasSpeech(wav(() => 0))).toBe(false);
   expect(hasSpeech(wav(t => 0.04 * Math.sin(2 * Math.PI * 50 * t)))).toBe(false);

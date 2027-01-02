@@ -43,6 +43,24 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
   const [runtime, setRuntime] = useState<WhisperRuntimeStatus>();
   const [runs, setRuns] = useState<DictationResult[]>([]);
   const testGeneration = useRef(0);
+  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  useEffect(() => {
+    const media = navigator.mediaDevices;
+    if (!visible || !media?.enumerateDevices) return;
+    let request = 0;
+    async function refresh() {
+      const id = ++request;
+      const devices = await media.enumerateDevices().catch(() => []);
+      if (id === request) setInputs(devices.filter(device => device.kind === 'audioinput'
+        && device.deviceId && device.deviceId !== 'default'));
+    }
+    void refresh();
+    media.addEventListener('devicechange', refresh);
+    return () => {
+      request++;
+      media.removeEventListener('devicechange', refresh);
+    };
+  }, [visible, dictation.phase]);
   const testBusy = dictation.owner === 'test' && dictation.phase !== 'idle';
 
   useEffect(() => window.amadeus.onWhisperProgress(setProgress), []);
@@ -170,9 +188,23 @@ export function DictationPanel({ visible, value, saved, saving, onChange, onSave
           onChange={(event) => onChange({ ...value, terms: event.currentTarget.value })} /></label>
         <p>Подсказка помогает модели распознать термины. Whisper учитывает ограниченное число токенов; прописанные слова не подставляются автоматически.</p>
       </details>
+      <label>Микрофон<select value={value.microphone} onChange={event => onChange({ ...value, microphone: event.currentTarget.value })}>
+        <option value="">Системный по умолчанию</option>
+        {value.microphone && !inputs.some(input => input.deviceId === value.microphone) &&
+          <option value={value.microphone}>Выбранный микрофон недоступен</option>}
+        {inputs.map((input, index) => <option key={input.deviceId} value={input.deviceId}>{input.label || `Микрофон ${index + 1}`}</option>)}
+      </select></label>
+      {!inputs.length && <p>Для доступа к списку микрофонов запустите тест записи и разрешите доступ к микрофону.</p>}
+      <label className="dictation-check"><input type="checkbox" checked={value.noiseSuppression}
+        onChange={event => onChange({ ...value, noiseSuppression: event.currentTarget.checked })} />Подавлять фоновый шум при записи</label>
       <label className="dictation-check"><input type="checkbox" checked={value.vad}
         onChange={(event) => onChange({ ...value, vad: event.currentTarget.checked })} />Пропускать записи без речи (VAD)</label>
-      <p>Перед запуском Whisper проверяем звук на признаки голоса. Если пропадают короткие или тихие фразы, отключите проверку.</p>
+      {value.vad && <label>Чувствительность VAD<select value={value.vadSensitivity}
+        onChange={event => onChange({ ...value, vadSensitivity: event.currentTarget.value as DictationSettings['vadSensitivity'] })}>
+        <option value="low">Низкая — для шумного помещения</option>
+        <option value="normal">Обычная</option>
+        <option value="high">Высокая — для тихой речи</option>
+      </select></label>}
       <label className="dictation-check"><input type="checkbox" checked={value.voiceFormatting}
         onChange={(event) => onChange({ ...value, voiceFormatting: event.currentTarget.checked })} />Голосовые команды форматирования</label>
       <p>«Новая строка», «новый абзац», «открыть скобку» и «закрыть скобку» заменяются на переносы и круглые скобки.</p>

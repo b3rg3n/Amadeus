@@ -13,7 +13,7 @@ it('formats spoken line breaks and parentheses only for whole commands', () => {
 it('сохраняет старые настройки без включения VAD и автозамен', () => {
   const old = { terms: 'C#', ignoredPhrases: '' };
   const saved = dictationSettingsSchema.parse(old);
-  expect(saved).toMatchObject({ ...old, vad: false, replacements: '' });
+  expect(saved).toMatchObject({ ...old, vad: false, replacements: '', microphone: '', noiseSuppression: true, vadSensitivity: 'normal' });
   expect(dictationSettingsSchema.parse(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
 });
 

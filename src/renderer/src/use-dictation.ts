@@ -7,7 +7,7 @@ import { joinSpeech } from './text-drafts';
 
 type Recording = { capture?: ReturnType<typeof captureSpeech>; onDiscard?: () => void };
 
-export function useDictation(vad = false) {
+export function useDictation(settings?: DictationSettings) {
   const [available, setAvailable] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
   const [error, setError] = useState('');
@@ -46,7 +46,7 @@ export function useDictation(vad = false) {
 
   async function process(recording: Recording, audio: ArrayBuffer, onTranscript: (result: DictationResult) => void, config?: DictationSettings) {
     if (active.current !== recording) return;
-    if (config?.vad && !hasSpeech(audio)) {
+    if (config?.vad && !hasSpeech(audio, config.vadSensitivity)) {
       setError('VAD не обнаружил речь. Отключите проверку и повторите на той же записи.');
       return;
     }
@@ -105,7 +105,11 @@ export function useDictation(vad = false) {
     setPhase('starting');
     let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const input = config ?? settings;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        deviceId: input?.microphone ? { exact: input.microphone } : undefined,
+        noiseSuppression: input?.noiseSuppression ?? true,
+      } });
       if (active.current !== recording) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -124,7 +128,7 @@ export function useDictation(vad = false) {
           }
           return;
         }
-        if (vad && !hasSpeech(audio)) return;
+        if (input?.vad && !hasSpeech(audio, input.vadSensitivity)) return;
         const result = await window.amadeus.transcribeDictation(audio, config);
         if (active.current !== recording || !result.text) return;
         recognized = true;
@@ -158,7 +162,7 @@ export function useDictation(vad = false) {
     try {
       let text = '';
       for (const chunk of audio) {
-        if (vad && !hasSpeech(chunk)) continue;
+        if (settings?.vad && !hasSpeech(chunk, settings.vadSensitivity)) continue;
         const result = await window.amadeus.transcribeDictation(chunk);
         if (active.current !== recording) return;
         setStats(result.stats);

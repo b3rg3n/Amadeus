@@ -2,7 +2,7 @@ import { DICTATION_SAMPLE_RATE, DICTATION_SECONDS, WAV_HEADER_BYTES } from '../.
 
 // Lightweight VAD for our mono PCM16 WAVs. Analyse 20 ms frames, but keep
 // the entire original chunk (including quiet consonants) if speech is likely.
-export function hasSpeech(audio: ArrayBuffer) {
+export function hasSpeech(audio: ArrayBuffer, sensitivity: 'low' | 'normal' | 'high' = 'normal') {
   const samples = new Int16Array(audio, WAV_HEADER_BYTES);
   const frame = DICTATION_SAMPLE_RATE / 50;
   const levels: number[] = [];
@@ -18,7 +18,8 @@ export function hasSpeech(audio: ArrayBuffer) {
   }
   const sorted = [...levels].sort((a, b) => a - b);
   const floor = sorted[Math.floor(sorted.length * 0.15)] ?? 0;
-  const threshold = Math.max(80, floor * 1.6);
+  const threshold = sensitivity === 'high' ? Math.max(40, floor * 1.3)
+    : sensitivity === 'low' ? Math.max(160, floor * 2.2) : Math.max(80, floor * 1.6);
   // At least four active frames in 120 ms; isolated clicks don't qualify.
   let active = 0;
   for (let i = 0; i < levels.length; i++) {
