@@ -45,3 +45,37 @@ it('читает и ищет только допустимые текстовы�
     await rm(parent, { recursive: true, force: true });
   }
 });
+
+it('поднимает порог до 512 КиБ только для package-lock.json', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'amadeus-lock-'));
+  try {
+    const root = join(parent, 'project');
+    await mkdir(join(root, 'huge'), { recursive: true });
+    await mkdir(join(root, 'secret'), { recursive: true });
+    const lock = `{"lockfileVersion":3,"note":"needle","filler":"${'a'.repeat(100 * 1024)}"}`;
+    const privateKeyHeader = ['-----BEGIN', 'RSA PRIVATE KEY-----'].join(' ');
+    await writeFile(join(root, 'package-lock.json'), lock);
+    await writeFile(join(root, 'big.txt'), `needle ${'b'.repeat(100 * 1024)}`);
+    await writeFile(join(root, 'other.package-lock.json'), `needle ${'c'.repeat(100 * 1024)}`);
+    await writeFile(join(root, 'huge', 'package-lock.json'), `needle ${'d'.repeat(600 * 1024)}`);
+    await writeFile(join(root, 'secret', 'package-lock.json'), `${privateKeyHeader}\n${'e'.repeat(100 * 1024)}`);
+    const tools = new ProjectTools(await realpath(root));
+    const signal = new AbortController().signal;
+    expect(await tools.execute('list_files', {}, signal)).toEqual({ files: ['package-lock.json'], truncated: false });
+    expect(await tools.execute('search_text', { query: 'needle' }, signal))
+      .toMatchObject({ matches: [{ path: 'package-lock.json', line: 1 }], truncated: false });
+    const read = await tools.execute('read_file', { path: 'package-lock.json' }, signal) as { text: string; truncated: boolean };
+    expect(read).toMatchObject({ truncated: true });
+    expect(read.text).toHaveLength(20000);
+    expect(read.text.startsWith('{"lockfileVersion":3,"note":"needle"')).toBe(true);
+    for (const path of ['big.txt', 'other.package-lock.json', 'huge/package-lock.json', 'secret/package-lock.json']) {
+      await expect(tools.execute('read_file', { path }, signal)).rejects.toThrow();
+    }
+    await writeFile(join(root, 'long-lock.txt'), lock);
+    await expect(tools.execute('read_file', { path: 'long-lock.txt' }, signal)).rejects.toThrow();
+    await expect(tools.execute('propose_edit', { path: 'package-lock.json', old_text: 'needle', new_text: 'pin' }, signal))
+      .rejects.toThrow('Результат слишком большой');
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+});
