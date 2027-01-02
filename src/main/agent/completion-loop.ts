@@ -17,6 +17,39 @@ import { ToolContext } from './tool-context';
 import { setTimeout as delay } from 'node:timers/promises';
 import { desktopTools } from './desktop';
 
+// Субагент получает длинные результаты инструментов в сокращённом виде: старые
+// строковые tool messages (кроме последних 3) сохраняют начало и конец.
+const subagentToolLimit = 4000;
+const subagentToolHead = 2300;
+const subagentToolTail = 1400;
+
+function shortenSubagentTool(text: string) {
+  if (text.length <= subagentToolLimit) return text;
+  const start = text.slice(0, subagentToolHead).replace(/[\uD800-\uDBFF]$/, '');
+  const end = text.slice(-subagentToolTail).replace(/^[\uDC00-\uDFFF]/, '');
+  const omitted = text.length - start.length - end.length;
+  return `${start}\n[… ${omitted} characters omitted …]\n[Old tool output shortened for context. Re-read current data if needed.]\n${end}`;
+}
+
+function limitSubagentToolMessages(messages: ChatCompletionMessageParam[]): ChatCompletionMessageParam[] {
+  let recent = 3;
+  let changed = false;
+  const result = messages.slice();
+  for (let i = result.length - 1; i >= 0; i--) {
+    const message = result[i];
+    if (message.role !== 'tool' || typeof message.content !== 'string') continue;
+    if (recent > 0) {
+      recent--;
+      continue;
+    }
+    const content = shortenSubagentTool(message.content);
+    if (content === message.content) continue;
+    result[i] = { ...message, content };
+    changed = true;
+  }
+  return changed ? result : messages;
+}
+
 export async function complete(ctx: AgentContext, stream: typeof streamOpenAIChat, key: string | null, request: ModelRequest, baseURL: string, limits: import('../../shared/run-limits').RunLimits = DEFAULT_LIMITS): Promise<void> {
   const { run, activity, emit } = ctx;
   const tools: ChatCompletionFunctionTool[] | undefined = run.toolsOverride ? [...run.toolsOverride]
@@ -61,8 +94,9 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     signal.throwIfAborted();
     const saved = context?.compact(round);
     if (saved) activity(run.ids, `Контекст агента: сокращены результаты инструментов на ${(saved / 1024).toFixed(1)} КиБ`);
+    const outgoing = run.isSubagent ? limitSubagentToolMessages(messages) : messages;
     const budget = run.mode === 'agent' && (limits.contextTokens || limits.taskTokens || limits.rateRub);
-    const estimate = budget ? Math.ceil(Buffer.byteLength(JSON.stringify({ ...request, messages: tools ? messages : request.messages, tools })) / 3) + (desktop ? 3000 : 0) : 0;
+    const estimate = budget ? Math.ceil(Buffer.byteLength(JSON.stringify({ ...request, messages: tools ? outgoing : request.messages, tools })) / 3) + (desktop ? 3000 : 0) : 0;
     if (budget && ((limits.contextTokens && estimate > limits.contextTokens) || (limits.taskTokens && total + estimate > limits.taskTokens))) {
       activity(run.ids, `Запрос №${round} остановлен до отправки. Оценка входа: ${estimate}, ранее потрачено ≈${total} токенов.`);
       throw new AgentLimitError();
@@ -78,7 +112,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     if (desktop) await delay(round === 1 ? 1200 : 450,undefined,{signal});
     const observation = await desktop?.observe(signal);
     const options = tools && {
-      messages: observation ? [...messages, observation] : messages, searchLimits: run.searchLimits,
+      messages: observation ? [...outgoing, observation] : outgoing, searchLimits: run.searchLimits,
       tools: run.searchFailed || run.searchesUsed >= run.searchLimits.queries ? tools.filter(tool => tool !== webSearchTool) : tools,
       serverSearch: !desktop && !run.team?.assignments.research && run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
     };
