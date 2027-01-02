@@ -280,7 +280,8 @@ export async function executeSubagent(
   try {
     await complete(childCtx, deps.stream, route ? route.key : deps.key, childRequest, route?.baseURL ?? deps.baseURL, childLimits);
     parentSignal.throwIfAborted();
-    const { summary, truncated } = truncateSummary(answer || '[Субагент завершил работу без текстового ответа]');
+    const { summary, truncated } = truncateSummary(answer.trim() ? answer : `[Субагент завершил работу без текстового ответа: раундов ${rounds}/${childLimits.modelRequests}, вызовов инструментов ${toolCalls}/${childLimits.toolCalls}]`);
+    if (!answer.trim()) throw new Error(summary);
     currentStep = 'Завершено';
     publish('done', {
       finishedAt: new Date().toISOString(),
@@ -303,7 +304,8 @@ export async function executeSubagent(
       publish('cancelled', { finishedAt: new Date().toISOString() });
       throw error;
     }
-    const message = error instanceof Error ? error.message : 'Ошибка выполнения субагента.';
+    const rawMessage = error instanceof Error ? error.message.trim() : '';
+    const message = rawMessage || `Ошибка выполнения субагента без описания: раундов ${rounds}/${childLimits.modelRequests}, вызовов инструментов ${toolCalls}/${childLimits.toolCalls}.`;
     currentStep = message;
     publish('error', { finishedAt: new Date().toISOString(), error: message });
     return {
@@ -332,6 +334,7 @@ export async function handleRunSubagent(ctx: AgentContext, input: unknown): Prom
     if (ctx.run.controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
       throw error;
     }
-    return JSON.stringify({ error: error instanceof Error ? error.message : 'Не удалось запустить субагента.' });
+    const message = error instanceof Error ? error.message.trim() : '';
+    return JSON.stringify({ error: message || 'Не удалось запустить субагента.' });
   }
 }
