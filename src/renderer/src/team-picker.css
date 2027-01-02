@@ -7,25 +7,177 @@
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   padding: 10px;
+  color: var(--text);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .team-picker > div {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
 }
-.team-picker span { grid-column: 1 / -1; }
-.team-picker :is(select, input, button) {
+.team-picker .team-picker-role {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.team-picker select,
+.team-picker input,
+.team-picker button {
+  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  background: var(--panel);
-  color: var(--text);
+  min-height: 32px;
+  margin: 0;
+  padding: 6px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  padding: 5px;
+  background-color: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.25;
+}
+.team-picker select,
+.team-picker input {
+  width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.team-picker button:hover { border-color: var(--accent); }
+.team-picker select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image: none;
+  cursor: pointer;
+}
+.team-picker select:disabled,
+.team-picker input:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.team-picker button {
+  cursor: pointer;
+  text-align: center;
+}
+.team-picker button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.team-picker button:not(:disabled):hover {
+  border-color: var(--accent);
+}
+.team-picker :is(select, input, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.team-picker .team-picker-select {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.team-picker .team-picker-select::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: .65;
+  pointer-events: none;
+  transform: translateY(-70%) rotate(45deg);
+}
+.team-picker .team-picker-model {
+  min-width: 0;
+}
+.team-picker .team-picker-model-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.team-picker .team-picker-model-trigger > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-picker .team-picker-arrow {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 3px 0;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: .65;
+  transform: rotate(45deg);
+}
+.team-picker .team-picker-models {
+  position: fixed;
+  inset: auto;
+  top: var(--team-picker-menu-top, auto);
+  bottom: var(--team-picker-menu-bottom, auto);
+  left: var(--team-picker-menu-left, 0px);
+  display: none;
+  width: var(--team-picker-menu-width, 280px);
+  max-width: calc(100vw - 16px);
+  max-height: var(--team-picker-menu-max-height, min(340px, 60vh));
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background-color: var(--panel);
+  color: var(--text);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.22);
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+.team-picker .team-picker-models:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.team-picker .team-picker-models input[type='search'] {
+  flex: none;
+  width: 100%;
+}
+.team-picker .team-picker-model-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.team-picker .team-picker-choice {
+  display: block;
+  flex: none;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-picker .team-picker-choice:not(:disabled):hover {
+  border-color: var(--accent);
+}
+.team-picker .team-picker-choice[aria-selected='true'] {
+  border-color: var(--accent);
+}
+.team-picker .team-picker-empty {
+  padding: 8px;
+  opacity: .7;
+}
