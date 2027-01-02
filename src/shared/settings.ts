@@ -48,7 +48,20 @@ export function updateGeneration(current: Settings['generation'], key: string, o
   return Object.keys(next).length ? next : undefined;
 }
 
+export const roleNames = {
+  explorer: 'Исследование файлов', coder: 'Изменение кода', reviewer: 'Ревью',
+  research: 'Веб-поиск', executor: 'Сборка и тесты', general: 'Анализ и документация',
+};
+export type TeamRole = keyof typeof roleNames;
+export const roles = Object.keys(roleNames) as TeamRole[];
+const target = z.object({ provider: z.string().min(1), model: z.string().trim().min(1).max(1024) });
+const assignments = z.partialRecord(z.enum(roles), target);
+export type Assignments = z.infer<typeof assignments>;
+const team = z.object({ name: z.string().trim().min(1).max(64), assignments });
+
 export const settingsSchema = z.object({
+  teams: z.array(team).optional(),
+  activeTeam: team.optional(),
   generation: z.record(z.string(), generationSchema).optional(),
   fullHistory: z.boolean().optional(),
   aiTitles: z.boolean().default(DEFAULT_SETTINGS.aiTitles),

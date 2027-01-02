@@ -1,3 +1,4 @@
+import { TeamPicker } from './team-picker';
 import { UpdateButton } from './update-button';
 import { Diagnostics } from './diagnostics';
 import { SearchSettings } from './search-settings';
@@ -152,6 +153,7 @@ export function SettingsDialog({
               <UpdateButton label={versionLabel} settings />
               <Diagnostics />
               <ChatBackup disabled={history.busy || !!history.runningId} reload={history.load} />
+              {settings && <TeamPicker manage settings={settings} connections={connections} disabled={settingsBusy || !!history.runningId} save={saveSettings} />}
               {settings ? <AdvancedSettings aiTitles={settings.aiTitles} subagentsEnabled={settings.subagentsEnabled} full={settings.fullHistory} shared={settings.sharedHistory} value={settings.limits} busy={settingsBusy}
                 target={providerId && modelId.trim() ? { key: optionsKey, name: `${activeProfile?.name ?? providerId} · ${modelId}`,
                   options: settings.generation?.[optionsKey], reasoning: model.selectedModel?.capabilities.reasoning } : undefined}

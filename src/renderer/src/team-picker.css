@@ -1,0 +1,31 @@
+.team-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.team-picker > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.team-picker span { grid-column: 1 / -1; }
+.team-picker :is(select, input, button) {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-picker button:hover { border-color: var(--accent); }

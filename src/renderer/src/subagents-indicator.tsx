@@ -4,6 +4,8 @@ const roleLabels: Record<SubagentUpdate['role'], string> = {
   explorer: 'Разведчик',
   research: 'Исследователь',
   reviewer: 'Ревьюер',
+  coder: 'Разработчик',
+  executor: 'Сборка',
   general: 'Аналитик',
 };
 
@@ -20,8 +22,7 @@ function formatTokens(input: number, output: number): string {
   return total >= 1000 ? `${(total / 1000).toFixed(1)}k ток.` : `${total} ток.`;
 }
 
-export function SubagentsIndicator({ items }: { items: SubagentUpdate[] }) {
-  if (!items.length) return null;
+export function SubagentsIndicator({ items, teams }: { teams?: React.ReactNode; items: SubagentUpdate[] }) {
   const runningCount = items.filter((item) => item.status === 'running').length;
   const badgeCount = runningCount > 0 ? runningCount : items.length;
   const label = runningCount > 0
@@ -46,7 +47,7 @@ export function SubagentsIndicator({ items }: { items: SubagentUpdate[] }) {
           <circle cx="15" cy="13.5" r="1" fill="currentColor" stroke="none" />
           <path d="M9.5 17h5" />
         </svg>
-        <span className="subagents-badge">{badgeCount}</span>
+        {badgeCount > 0 && <span className="subagents-badge">{badgeCount}</span>}
       </button>
       <div id="subagents-popover" className="subagents-popover" popover="auto" aria-label="Список субагентов">
         <div className="subagents-popover-head">
@@ -55,6 +56,7 @@ export function SubagentsIndicator({ items }: { items: SubagentUpdate[] }) {
             {runningCount > 0 ? `В работе: ${runningCount} из ${items.length}` : `Готово: ${items.length}`}
           </span>
         </div>
+        {teams}
         <ul className="subagents-list">
           {items.map((item) => {
             const tokens = formatTokens(item.inputTokens, item.outputTokens);

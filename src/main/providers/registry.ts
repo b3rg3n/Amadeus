@@ -55,6 +55,10 @@ export class ProviderRegistry {
     for (const id of this.catalogs.keys()) if (!this.fixed.has(id)) this.catalogs.delete(id);
   }
 
+  ensureCatalog(id: string) {
+    return this.catalogs.get(id) ?? this.refresh(id);
+  }
+
   refresh(id: string) {
     const catalog = this.resolve(id).then(async provider => provider.listModels(await provider.connect()));
     this.catalogs.set(id, catalog);

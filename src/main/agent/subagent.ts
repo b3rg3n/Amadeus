@@ -1,3 +1,4 @@
+import { projectCommandTool, projectShell } from '../system-command';
 import { LocalRules, type RulesSource } from '../project-rules';
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
@@ -23,7 +24,7 @@ export const MAX_SUBAGENT_TOOL_CALLS = 24;
 export const MAX_SUBAGENT_SUMMARY_CHARS = 16_000;
 export const MAX_PARALLEL_SUBAGENTS = 4;
 
-export const subagentRoleSchema = z.enum(['research', 'explorer', 'reviewer', 'general']);
+export const subagentRoleSchema = z.enum(['research', 'explorer', 'reviewer', 'general', 'coder', 'executor']);
 export type SubagentRole = z.infer<typeof subagentRoleSchema>;
 
 export const runSubagentSchema = z.strictObject({
@@ -56,6 +57,8 @@ export const SUBAGENT_SYSTEM_HINT = `<subagents>
 </subagents>`;
 
 const ROLE_PROMPTS: Record<SubagentRole, string> = {
+  coder: 'Ты разработчик. Вноси только запрошенные изменения через инструменты проекта. Сообщи результат и список изменённых файлов.',
+  executor: 'Ты отвечаешь за сборку и тесты. Используй терминал только для запрошенных проверок, не редактируй исходники.',
   explorer: 'Ты субагент-разведчик кодовой базы (read-only). Быстро находи нужные файлы, символы, связи и точные номера строк. Отвечай компактно, структурированно и только по проверенным фактам из файлов.',
   research: 'Ты субагент-исследователь (read-only). Проверяй утверждения по первоисточникам, сравнивай факты и возвращай сжатую выжимку со ссылками или путями к файлам и явным списком пробелов.',
   reviewer: 'Ты субагент-ревьюер (read-only). Ищи реальные баги, регрессии, проблемы безопасности и краевые случаи. Ссылайся на точные пути и строки; отделяй критичное от мелочей.',
@@ -63,6 +66,10 @@ const ROLE_PROMPTS: Record<SubagentRole, string> = {
 };
 
 export interface SubagentDependencies {
+  team?: ActiveRun['team'];
+  autoApproval?: ActiveRun['autoApproval'];
+  confirmCommand?: AgentContext['confirmCommand'];
+  executeProjectCommand?: AgentContext['executeProjectCommand'];
   parentIds: RunIdentity;
   modelId: string;
   fastModel?: string;
@@ -109,16 +116,21 @@ export async function executeSubagent(
 
   parentSignal.throwIfAborted();
 
+  const target = deps.team?.assignments[input.role];
+  const writable = input.role === 'coder' || input.role === 'executor';
+  if (writable && (!target || !deps.projectTools)) return { error: 'Назначьте модель этой роли в режиме агента.' };
+  const route = target && deps.team ? await deps.team.resolve(target.provider, target.model) : undefined;
+  parentSignal.throwIfAborted();
   const childTools: ChatCompletionFunctionTool[] = [];
-  if (deps.projectTools) {
-    childTools.push(...projectToolDefinitions('plan'));
+  if (deps.projectTools && (!deps.team?.assignments.explorer || target)) {
+    childTools.push(...projectToolDefinitions(input.role === 'coder' ? 'agent' : 'plan'));
   }
-  const externalSearch = (input.role === 'research' || input.role === 'general') && deps.search && deps.search.kind === 'external'
-    ? deps.search
-    : false;
-  if (input.role === 'research' || input.role === 'general') {
+  if (input.role === 'executor' && projectShell) childTools.push(projectCommandTool);
+  const web = input.role === 'research' || (input.role === 'general' && !deps.team?.assignments.research);
+  const externalSearch = web && (route ? route.search ?? false : deps.search && deps.search.kind === 'external' && deps.search);
+  if (web) {
     childTools.push(webFetchTool);
-    if (externalSearch) childTools.push(searchTool(externalSearch.maxQueryLength));
+    if (externalSearch && externalSearch.kind === 'external') childTools.push(searchTool(externalSearch.maxQueryLength));
   }
   if (deps.skillsReader) {
     childTools.push(readSkillTool);
@@ -133,7 +145,7 @@ export async function executeSubagent(
     }
   }
 
-  const chosenModel = input.model === 'fast' && deps.fastModel ? deps.fastModel : deps.modelId;
+  const chosenModel = target?.model ?? (input.model === 'fast' && deps.fastModel ? deps.fastModel : deps.modelId);
   const childController = new AbortController();
   const onParentAbort = () => childController.abort(parentSignal.reason);
   if (parentSignal.aborted) {
@@ -147,7 +159,8 @@ export async function executeSubagent(
     logOffset: 0,
     ids: childIds,
     controller: childController,
-    mode: deps.projectTools ? 'plan' : 'chat',
+    reviewIds: deps.parentIds,
+    mode: writable ? 'agent' : deps.projectTools ? 'plan' : 'chat',
     plainChat: false,
     projectTools: deps.projectTools,
     skillsReader: deps.skillsReader,
@@ -156,7 +169,7 @@ export async function executeSubagent(
     searchLimits: deps.searchLimits,
     searchesUsed: 0,
     searchFailed: false,
-    autoApproval: 'ask',
+    autoApproval: deps.autoApproval ?? 'ask',
     isSubagent: true,
     toolsOverride: childTools,
   };
@@ -198,9 +211,9 @@ export async function executeSubagent(
     run: childRun,
     edits: deps.edits,
     fetchPage: deps.fetchPage ?? webFetch,
-    confirmCommand: async () => false,
+    confirmCommand: deps.confirmCommand ?? (async () => false),
     executeCommand: async () => { throw new Error('Команды запрещены для субагента'); },
-    executeProjectCommand: async () => { throw new Error('Терминал запрещён для субагента'); },
+    executeProjectCommand: deps.executeProjectCommand ?? (async () => { throw new Error('Терминал запрещён для субагента'); }),
     emit: (event) => {
       if (event.type === 'text') {
         answer += event.text;
@@ -254,6 +267,7 @@ export async function executeSubagent(
   const childRequest: ModelRequest = {
     sessionId: childIds.sessionId,
     runId: childIds.runId,
+    adapter: route?.adapter,
     modelId: chosenModel,
     skillsPrompt: deps.rulesSource?.prompt,
     accountPrompt: `${ROLE_PROMPTS[input.role]}${skillBlock}`,
@@ -264,7 +278,7 @@ export async function executeSubagent(
   deps.activity(deps.parentIds, `Субагент [${input.role}] «${input.title}» · запуск (${chosenModel})`);
 
   try {
-    await complete(childCtx, deps.stream, deps.key, childRequest, deps.baseURL, childLimits);
+    await complete(childCtx, deps.stream, route ? route.key : deps.key, childRequest, route?.baseURL ?? deps.baseURL, childLimits);
     parentSignal.throwIfAborted();
     const { summary, truncated } = truncateSummary(answer || '[Субагент завершил работу без текстового ответа]');
     currentStep = 'Завершено';

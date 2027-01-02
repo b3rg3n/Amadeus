@@ -1,3 +1,4 @@
+import { teamPrompt, type Team } from './agent/team';
 import { LocalRules } from './project-rules';
 import { DEFAULT_SEARCH, type SearchLimits } from '../shared/search-settings';
 import type { GenerationAdapter } from './providers/generation';
@@ -21,7 +22,7 @@ type ChatConnection = {
   searchLimits?: SearchLimits;
   limits?: import('../shared/run-limits').RunLimits;
   generation?: GenerationAdapter;
-  subagents?: { enabled: boolean; fastModel?: string };
+  subagents?: { enabled: boolean; team?: Team; fastModel?: string };
   baseURL: string;
   key: string | null | undefined;
 };
@@ -104,11 +105,16 @@ export class ChatRunner {
         }
         const canUseSubagents = Boolean(connection.subagents?.enabled) && !run.plainChat && !request.computerUse
           && (run.mode === 'agent' || run.mode === 'plan' || run.mode === 'chat');
-        const subagentPrompt = canUseSubagents ? SUBAGENT_SYSTEM_HINT : undefined;
+        if (canUseSubagents && run.mode === 'agent') run.team = connection.subagents?.team;
+        const subagentPrompt = run.team ? teamPrompt(run.team) : canUseSubagents ? SUBAGENT_SYSTEM_HINT : undefined;
         if (canUseSubagents) {
           const activeKey = key;
           const boundActivity = this.activity.bind(this);
           run.runSubagent = (input, signal) => executeSubagent({
+            team: run.team,
+            autoApproval: run.autoApproval,
+            confirmCommand: this.confirmCommand,
+            executeProjectCommand: this.executeProjectCommand,
             parentIds: run.ids,
             modelId: request.modelId,
             fastModel: connection.subagents?.fastModel,

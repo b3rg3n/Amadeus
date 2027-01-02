@@ -1,3 +1,4 @@
+import { delegated } from './team';
 import type { AgentContext } from './types';
 import type { ChatCompletionMessageFunctionToolCall } from 'openai/resources/chat/completions';
 import { isProjectToolName } from '../project-tools';
@@ -10,6 +11,11 @@ import { handleRunSubagent } from './subagent';
 
 export async function executeTool(ctx: AgentContext, call: ChatCompletionMessageFunctionToolCall): Promise<string> {
   const { name, arguments: raw } = call.function;
+  const owner = delegated(ctx.run.team, name);
+  if (owner) return JSON.stringify({ error: `Используй run_subagent: ${owner}` });
+  if (ctx.run.toolsOverride && !ctx.run.toolsOverride.some(tool => tool.function.name === name)) {
+    return JSON.stringify({ error: 'Инструмент недоступен субагенту' });
+  }
   const terminal = name === 'run_terminal' || name === 'run_command';
   const web = name === 'web_fetch' || name === webSearchTool.function.name;
   const skill = name === 'read_skill';

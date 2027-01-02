@@ -33,7 +33,7 @@ export type SubagentStatus = 'running' | 'done' | 'error' | 'cancelled';
 
 export interface SubagentUpdate {
   id: string;
-  role: 'research' | 'explorer' | 'reviewer' | 'general';
+  role: import('./settings').TeamRole;
   title: string;
   model: string;
   status: SubagentStatus;

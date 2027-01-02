@@ -1,3 +1,4 @@
+import { TeamPicker } from './team-picker';
 import { useSettings } from './use-settings';
 import { useSkills } from './use-skills';
 import { useProvider } from './use-provider';
@@ -150,7 +151,8 @@ function App() {
         <Workspace workspaceRef={layout.workspaceRef} messageInput={messageInput} attachments={attachments}
           session={!!session} empty={!session?.turns.length}>
           {wallpaper.layer}
-          <WorkspaceHeader layout={layout} session={session} project={project} history={history}
+          <WorkspaceHeader teams={settings && <TeamPicker key={JSON.stringify([settings.teams, settings.activeTeam])}
+            settings={settings} connections={connections} disabled={apiDisabled || !!history.runningId} save={saveSettings} />} layout={layout} session={session} project={project} history={history}
             agent={mode === 'agent'} billing={!!activeProfile?.billing} activeOwner={activeOwner} providerId={providerId} />
           <SessionFeed user={accountUser} systemName={systemName} key={session?.id} session={session} stream={history.stream}
             onRollback={!session || rollbackBusy ? undefined : (runId, side, count) => setRollback({

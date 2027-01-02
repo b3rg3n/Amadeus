@@ -109,6 +109,23 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
         || (usesProjectTools(mode) && !allowsProjectTools(model, local))) {
         throw new Error('Поддержка инструментов для этой модели не подтверждена');
       }
+      const assignments = settings().activeTeam?.assignments;
+      const team: import('./agent/team').Team | undefined = mode === 'agent' && settings().subagentsEnabled
+        && !request.data.computerUse && assignments && Object.keys(assignments).length ? {
+          assignments,
+          async resolve(id, selected) {
+            if (id !== providerId) await providers.ensureCatalog(id);
+            const child = await providers.prepare(id, selected);
+            if (child.connection.key === undefined || !allowsProjectTools(child.model, !!child.provider.local)) {
+              throw Error('Проверьте подключение и поддержку инструментов модели субагента.');
+            }
+            return {
+              key: child.connection.key, baseURL: child.connection.baseURL, adapter: child.provider.generation,
+              search: selectSearch(request.data.webSearch, child.model?.capabilities.tools, child.provider,
+                { ...searchEngines, amadeus: account.search() }),
+            };
+          },
+        } : undefined;
       const readLocal = await localReader(request.data.attachments ?? []);
       if (readLocal && (plainChat || mode === 'commands' || request.data.computerUse)) {
         throw Error('Для локального файла нужна модель с инструментами без Computer Use.');
@@ -208,7 +225,7 @@ export function registerChatIpc(handle: Handle, main: MainWindow, services: Chat
             ].filter(Boolean).join('\n\n') || undefined,
             skillsPrompt: skillsContext.systemBlock || undefined,
           };
-          chat.start({ ...modelRequest, readLocal }, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? { enabled: true, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
+          chat.start({ ...modelRequest, readLocal }, { ...connection, rulesSource: skillsContext.rulesSource, subagents: canSubagents ? { enabled: true, team, fastModel } : undefined, desktopHandle: request.data.computerUse ? window.getNativeWindowHandle().readUInt32LE() : undefined, limits, searchLimits: request.data.searchLimits, generation: provider.generation }, mode, projectTools, search, request.data.autoApproval,
             key => {
               if (go) return;
               void nameSession(key).catch(notifyHistoryError);

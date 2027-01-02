@@ -14,6 +14,8 @@ export type ActiveRun = {
   mode: ChatMode;
   plainChat: boolean;
   localRules?: import('../project-rules').LocalRules;
+  team?: import('./team').Team;
+  reviewIds?: RunIdentity;
   isSubagent?: boolean;
   toolsOverride?: import('openai/resources/chat/completions').ChatCompletionFunctionTool[];
   projectTools?: ProjectTools;

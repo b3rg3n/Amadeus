@@ -215,3 +215,34 @@ describe('subagents', () => {
     expect(fetchRequest).toHaveBeenCalledTimes(2);
   });
 });
+
+it('routes assigned writes to a separate provider without giving Main or coder a terminal', async () => {
+  const seen: string[] = [];
+  const fetchRequest = vi.fn<typeof fetch>(async (url, init) => {
+    const body = JSON.parse(String(init?.body));
+    seen.push(body.model);
+    const tools = JSON.stringify(body.tools);
+    if (body.model === 'writer') {
+      expect(String(url)).toContain('child.invalid');
+      expect(tools).toContain('propose_edit');
+      expect(tools).not.toContain('run_terminal');
+      expect(tools).not.toContain('run_subagent');
+    } else {
+      expect(tools).not.toContain('propose_edit');
+      expect(tools).not.toContain('run_terminal');
+    }
+    if (seen.length === 1) return sse({ delta: { tool_calls: [{ index: 0, id: 'sub', type: 'function',
+      function: { name: 'run_subagent', arguments: JSON.stringify({ role: 'coder', title: 'Code', prompt: 'Do it' }) },
+    }] }, finish_reason: 'tool_calls' });
+    return sse({ delta: { content: 'Done' }, finish_reason: 'stop' });
+  });
+  const { input, events, runner } = makeRunner(fetchRequest);
+  const target = { provider: 'other', model: 'writer' };
+  runner.start(input, { ...fixtureConnection, subagents: { enabled: true, team: {
+    assignments: { coder: target, executor: target },
+    resolve: async () => ({ key: null, baseURL: 'https://child.invalid/v1' }),
+  } } }, 'agent', new ProjectTools(process.cwd()));
+  await vi.waitFor(() => expect(events.at(-1)?.type).toBe('done'), { timeout: 5000 });
+  expect(seen).toEqual(['main-model', 'writer', 'main-model']);
+  expect(events.some(e => e.type === 'subagent' && e.subagent.status === 'done')).toBe(true);
+});

@@ -6,6 +6,7 @@ import type { useWorkspace } from './use-workspace';
 import type { useWorkspaceLayout } from './use-workspace-layout';
 
 interface WorkspaceHeaderProps {
+  teams?: React.ReactNode;
   layout: ReturnType<typeof useWorkspaceLayout>;
   session?: Session;
   project?: Project;
@@ -16,7 +17,7 @@ interface WorkspaceHeaderProps {
   providerId: string;
 }
 
-export function WorkspaceHeader({ layout, session, project, history, agent, billing, activeOwner, providerId }: WorkspaceHeaderProps) {
+export function WorkspaceHeader({ teams, layout, session, project, history, agent, billing, activeOwner, providerId }: WorkspaceHeaderProps) {
   const { headerRef, visibleSidebar, toggleSidebar } = layout;
   return (
     <header ref={headerRef} className="workspace-header">
@@ -38,7 +39,7 @@ export function WorkspaceHeader({ layout, session, project, history, agent, bill
         {project?.path && !visibleSidebar && <span className="header-project" title={project.path}>{project.name}</span>}
       </div>
       <div className="header-actions">
-        <SubagentsIndicator items={session && history.subagentsSessionId === session.id ? history.subagents : []} />
+        <SubagentsIndicator teams={teams} items={session && history.subagentsSessionId === session.id ? history.subagents : []} />
         {project?.path && <GitPanel key={project.id} id={project.id} commit={agent} locked={history.busy || !!history.runningId} />}
         {billing && <Billing owner={activeOwner} key={`${providerId}:${activeOwner}`} providerId={providerId} />}
       </div>

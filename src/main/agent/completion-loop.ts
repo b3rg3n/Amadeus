@@ -1,3 +1,4 @@
+import { delegated } from './team';
 import { localTool } from '../local-attachment';
 import { DEFAULT_LIMITS } from '../../shared/run-limits';
 import { usesProjectTools } from '../../shared/chat-mode';
@@ -33,7 +34,11 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     if (tools && run.mode === 'agent' && projectShell) tools.push(projectCommandTool);
     if (tools && run.skillsReader && run.mode !== 'commands') tools.push(readSkillTool);
     if (tools && !run.isSubagent && run.runSubagent && !request.computerUse && run.mode !== 'commands' && run.mode !== 'web') {
-      tools.push(runSubagentTool);
+      if (run.team) {
+        tools.splice(0, tools.length, ...tools.filter(tool => !delegated(run.team, tool.function.name)));
+        tools.push({ ...runSubagentTool, function: { ...runSubagentTool.function,
+          description: 'Delegate to the required team role. Only assigned coder can edit, only assigned executor can run project commands.' } });
+      } else tools.push(runSubagentTool);
     }
   }
   const webSearchTool = tools?.find((tool) => run.search && run.search.kind === 'external' && tool.function.name === 'search_public_web');
@@ -75,7 +80,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
     const options = tools && {
       messages: observation ? [...messages, observation] : messages, searchLimits: run.searchLimits,
       tools: run.searchFailed || run.searchesUsed >= run.searchLimits.queries ? tools.filter(tool => tool !== webSearchTool) : tools,
-      serverSearch: !desktop && run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
+      serverSearch: !desktop && !run.team?.assignments.research && run.search && run.search.kind === 'server' && round === 1 ? run.search : undefined,
     };
     for await (const event of stream(key, request, signal, undefined, baseURL, options, limits.responseSeconds)) {
       signal.throwIfAborted();
@@ -131,7 +136,7 @@ export async function complete(ctx: AgentContext, stream: typeof streamOpenAICha
               results[idx] = { call, content, durationMs: Math.round(performance.now() - started) };
             }
           };
-          await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL_SUBAGENTS, batch.length) }, worker));
+          await Promise.all(Array.from({ length: run.team ? 1 : Math.min(MAX_PARALLEL_SUBAGENTS, batch.length) }, worker));
           signal.throwIfAborted();
           for (const item of results) {
             const result = JSON.parse(item.content);
